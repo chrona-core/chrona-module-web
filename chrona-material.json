@@ -24,6 +24,7 @@
     "delivery.ts",
     "executable-components.bun.test.ts",
     "executable-components.ts",
+    "feedback-link.bun.test.ts",
     "image.bun.test.ts",
     "index.html",
     "index.ts",
