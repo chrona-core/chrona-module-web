@@ -53,7 +53,7 @@ async function request(url, { method = "GET", body, raw = false } = {}) {
   }
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw new Error(error.message || error.code || `请求失败（${response.status}）`);
+    throw Object.assign(new Error(error.message || error.code || `请求失败（${response.status}）`), { code: error.code });
   }
   return raw ? response.blob() : response.json();
 }
