@@ -2,8 +2,8 @@ import { test, expect } from "bun:test";
 import puppeteer from "puppeteer-core";
 import { join } from "node:path";
 
-test("global Settings saves and clears the optional task timeout across viewports", async () => {
-  const bundle = await Bun.build({ entrypoints: [join(import.meta.dir, "src/settings-timeout.browser.test.tsx")], target: "browser", minify: true, define: { "process.env.NODE_ENV": '"production"' } });
+test("global Settings saves and clears the optional task timeout and timer interval across viewports", async () => {
+  const bundle = await Bun.build({ entrypoints: [join(import.meta.dir, "src/settings-timeout.browser-test.tsx")], target: "browser", minify: true, define: { "process.env.NODE_ENV": '"production"' } });
   expect(bundle.success).toBe(true);
   const [script, base, primitives, shell] = await Promise.all([
     bundle.outputs[0]!.text(), Bun.file(join(import.meta.dir, "style.css")).text(),
@@ -25,10 +25,11 @@ test("global Settings saves and clears the optional task timeout across viewport
       page.on("pageerror", error => errors.push(String(error)));
       try {
         await page.setViewport(viewport);
+        await page.evaluateOnNewDocument(() => localStorage.setItem("chrona.web.language", "zh-CN"));
         await page.goto(server.url.href);
         await page.waitForFunction(() => "timeoutSettingsTest" in window);
         const checks = await page.evaluate(() => (window as unknown as { timeoutSettingsTest: { run: () => Promise<string[]> } }).timeoutSettingsTest.run());
-        expect(checks.length).toBe(19);
+        expect(checks.length).toBe(23);
         expect(errors).toEqual([]);
       } finally { await page.close(); }
     }

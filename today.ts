@@ -1,3 +1,4 @@
+import { readItems } from "chrona";
 type Call = (target: string, args?: Record<string, unknown>) => Promise<unknown>;
 type App = { id: string; name: string; description: string | null; status: string; builtin: boolean; activeHash: string | null; origin: string; capabilities: unknown; health: Health };
 type Health = { module: string; moduleId: string; open: boolean; incident: { status: string; lastAt: string } | null; contractFailureCount: number; nextAction: string | null; truncated: boolean };
@@ -10,21 +11,22 @@ function problems(apps: App[]) {
     contractFailures: item.contractFailureCount, nextAction: item.nextAction, since: item.incident?.lastAt ?? null,
   })).sort((a, b) => (b.since ?? "").localeCompare(a.since ?? "")).slice(0, 20);
 }
-async function optionalNotify(call: Call, target: string, args?: Record<string, unknown>) {
+async function optionalSource(call: Call, target: string, args?: Record<string, unknown>) {
   try { return await call(target, args); }
   catch (error) {
-    if (["not_found", "unavailable"].includes((error as { code?: string }).code ?? "")) return null;
-    throw error;
+    console.error(JSON.stringify({ component: "web", event: "today_source_failed", target, error: String(error) }));
+    return null;
   }
 }
-/** Web owns ordering and presentation; upcoming is an empty private page field without a schedule source. */
-export async function todayView(call: Call, sessionsView: () => Promise<unknown[]>) {
-  const [runtime, approvals, notifications, sessions, apps, notificationStatus] = await Promise.all([
-    call("activity.runtime"), call("approvals.list").then(page => (page as { items: unknown }).items), optionalNotify(call, "notify.list", { limit: 20 }),
-    sessionsView().then(items => items.slice(0, 20)), call("modules.list").then(page => (page as { items: unknown }).items), optionalNotify(call, "notify.counts"),
-  ]) as [{ at: string; [key: string]: unknown }, unknown[], { items: { format?: string; [key: string]: unknown }[] } | null, unknown[], App[], { queued: number; failed: number } | null];
-  const { at, ...health } = runtime;
-  return { generatedAt: at, approvals, upcoming: [], updates: (notifications?.items ?? []).map(({ format: _format, ...item }) => item),
+export async function todayView(call: Call, sessionsView: () => Promise<unknown[]>, includeRuntime = true) {
+  const [runtime, approvals, notifications, sessions, apps, notificationStatus, schedule] = await Promise.all([
+    includeRuntime ? call("activity.runtime") : null, readItems(call, "approvals.list"), optionalSource(call, "notify.list", { limit: 20 }),
+    sessionsView().then(items => items.slice(0, 20)), readItems(call, "modules.list", { detail: true }), includeRuntime ? optionalSource(call, "notify.counts") : null,
+    optionalSource(call, "remind.list", { upcoming: true }),
+  ]) as [{ at: string; [key: string]: unknown } | null, unknown[], { items: { format?: string; [key: string]: unknown }[] } | null, unknown[], App[], { queued: number; failed: number } | null, { reminders: {label: string|null; text: string; nextAt: string}[] } | null];
+  const { at, ...health } = runtime ?? { at: new Date().toISOString() };
+  return { generatedAt: at, approvals, upcoming: (schedule?.reminders ?? []).map(row => ({ label: row.label || row.text, at: row.nextAt })),
+    scheduleAvailable: !!schedule, notificationsAvailable: !!notifications, updates: (notifications?.items ?? []).map(({ format: _format, ...item }) => item),
     apps: apps.map(({ id, name, description, status, builtin, activeHash, origin, capabilities }) => ({ id, name, description, status, builtin, activeHash, origin, capabilities })),
-    problems: problems(apps), sessions, health: { ...health, queuedNotifications: notificationStatus?.queued ?? 0, failedNotifications: notificationStatus?.failed ?? 0 } };
+    problems: problems(apps), sessions, ...(runtime ? { health: { ...health, queuedNotifications: notificationStatus?.queued ?? 0, failedNotifications: notificationStatus?.failed ?? 0 } } : {}) };
 }

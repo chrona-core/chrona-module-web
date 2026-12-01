@@ -1,15 +1,25 @@
 import { expect, test } from "bun:test";
 import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { writeBuildHelpers } from "../../module-build-helpers";
+import { writeWorkspaceShims } from "../chrona-module-author/workspace-sdk";
 
 for (const name of ["web", "mcp"]) test(`${name} stage 5/6/7 SDK author test`, async () => {
   const root = await mkdtemp("/tmp/chrona-stages567-author-");
   try {
-    const sdk = resolve(import.meta.dir, "../../../../../../integrations/src/steward/module-sdk");
-    await writeBuildHelpers(root, sdk, { calls: {}, typecheck: resolve(import.meta.dir, "../../../../../../integrations/src/steward/module-typecheck") });
+    const source = resolve(import.meta.dir, name === "web" ? "." : "../chrona-module-mcp");
     const code = join(root, name), data = join(root, "data"), content = join(root, "content");
-    await cp(resolve(import.meta.dir, name === "web" ? "." : "../../external/mcp"), code, { recursive: true });
+    await cp(source, code, {
+      recursive: true,
+      filter: path => !path.split("/").some(part => [".git", ".serena"].includes(part)),
+    });
+    await writeWorkspaceShims(code, {
+      hostSdkDir: resolve(import.meta.dir, "../Chrona/packages/app-sdk"),
+      webSdk: {
+        buildPageJs: await Bun.file(resolve(import.meta.dir, "sdk/build-page.js")).text(),
+        buildPageDts: await Bun.file(resolve(import.meta.dir, "sdk/build-page.d.ts")).text(),
+        webUiDts: await Bun.file(resolve(import.meta.dir, "sdk/web-ui.d.ts")).text(),
+      },
+    });
     await mkdir(data); await mkdir(content);
     const clock = join(root, "clock.js");
     await writeFile(clock, `const RealDate = Date; const fixed = RealDate.parse("2026-11-08T00:00:00Z"); globalThis.Date = class extends RealDate { constructor(...args) { super(...(args.length ? args : [fixed])); } static now() { return fixed; } };`);

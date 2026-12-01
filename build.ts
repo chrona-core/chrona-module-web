@@ -1,11 +1,12 @@
-// Builds src/pages.tsx (React + json-render for system and registered app pages) into the shipped pages.js.
-// Run `bun build.ts` after changing src/ or catalog.ts; committed artifacts need no installation build step.
 import { createHash } from "node:crypto";
-import { lstat, readdir, readFile } from "node:fs/promises";
+import { lstat, readdir, readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
+import { compile, optimize } from "@tailwindcss/node";
+import { Scanner } from "@tailwindcss/oxide";
+import { runtimeImports } from "./runtime-map";
 // This build script is part of the exported source: it must run without the Chrona repository.
 // The release packager validates the generated record against the shared host contract.
-const MODULE_MATERIAL_FILE = "chrona-material.json", MODULE_SOURCE_MAX_BYTES = 1024 * 1024;
+const MODULE_MATERIAL_FILE = "chrona-material.json", MODULE_SOURCE_MAX_BYTES = 2 * 1024 * 1024;
 function isModuleMaterialPath(path: string) {
   return path.length <= 1024 && !/[\\\\:\p{Cc}]/u.test(path) && !path.split("/").some(part => !part || part === "." || part === ".." || part === ".git");
 }
@@ -22,24 +23,36 @@ if (process.argv[2] === "--registration-test-only") {
 
 async function buildWeb() {
   const root = import.meta.dirname;
-  const result = await Bun.build({ entrypoints: [join(root, "src/pages.tsx")], target: "browser", format: "esm", minify: true, define: { "process.env.NODE_ENV": '"production"' } });
-  if (!result.success) throw new Error(result.logs.join("\n"));
-  await Bun.write(join(root, "pages.js"), `// Built from src/pages.tsx by build.ts; do not edit.\n${(await result.outputs[0]!.text()).replace(/[\t ]+$/gm, "")}`);
+  const browser = await Bun.build({ entrypoints: [join(root, "src/main.tsx"), ...Object.values(runtimeImports).map(path => join(root, "src", path.slice(1).replace(/\.js$/, ".ts")))], outdir: join(root, "runtime"), naming: { entry: "[name].js", chunk: "chunk-[hash].js" }, target: "browser", format: "esm", splitting: true, minify: true, define: { "process.env.NODE_ENV": '"production"' } });
+  if (!browser.success) throw new AggregateError(browser.logs, "Cannot build browser runtime");
+  const outputNames = new Set(browser.outputs.map(output => output.path.split("/").at(-1)));
+  for (const name of await readdir(join(root, "runtime"))) {
+    if (/^chunk-[a-z0-9]+\.js$/.test(name) && !outputNames.has(name)) await unlink(join(root, "runtime", name));
+  }
+  const pageSdk = await Bun.build({ entrypoints: [join(root, "sdk/build-page.ts")], target: "bun", format: "esm" });
+  if (!pageSdk.success) throw new AggregateError(pageSdk.logs, "Cannot build Web page SDK");
+  await Bun.write(join(root, "sdk/build-page.js"), await pageSdk.outputs[0]!.text());
 
-  // Build the same-origin stylesheet entirely from maintained sources under the Web CSP.
-  const base = (await Bun.file(join(root, "src/base.css")).text()).trimEnd();
-  await Bun.write(join(root, "style.css"), `${base}\n\n${(await Bun.file(join(root, "src/pages.css")).text()).trimEnd()}\n\n${(await Bun.file(join(root, "shell.css")).text()).trimEnd()}\n`);
+  const runtime = await Bun.build({ entrypoints: [join(root, "index.ts")], target: "bun", format: "esm", packages: "bundle", external: ["chrona"] });
+  if (!runtime.success) throw new AggregateError(runtime.logs, "Cannot build Web runtime");
+  await Bun.write(join(root, "web-runtime.js"), await runtime.outputs[0]!.text());
 
-  // Keep all maintained source, including locks, tests and build inputs; these are the browser artifacts.
-  // Build portable registration support into a separate directory with --registration-test-only.
-  const artifactPaths = ["pages.js", "style.css"];
-  const ignored = new Set([".git", "node_modules", ".venv", ".chrona"]);
+  const theme = await compile(await readFile(join(root, "src/tailwind.css"), "utf8"), { base: root, onDependency: () => undefined });
+  const classes = new Scanner({ sources: [{ base: join(root, "src"), pattern: "**/*.tsx", negated: false }] }).scan();
+  const utilities = optimize(theme.build(classes), { minify: true }).code.replaceAll(/#0000\b/g, "transparent");
+  const css = await Promise.all(["src/tokens.css", "src/base.css", "src/pages.css", "shell.css"].map(path => readFile(join(root, path), "utf8")));
+  await Bun.write(join(root, "style.css"), ["@layer reset, tokens, base, components, module-custom, utilities;", ...css, utilities].join("\n"));
+  const artifactPaths = ["sdk/build-page.js", "style.css", "web-runtime.js", ...browser.outputs.map(output => `runtime/${output.path.split("/").at(-1)}`).sort()];
+  const ignored = new Set([".git", ".serena", "node_modules", "runtime", "pages.js", ".venv", ".chrona"]);
   const source: string[] = [];
   let sourceBytes = 0;
   async function collectSource(relative = "") {
     for (const entry of await readdir(join(root, relative), { withFileTypes: true })) {
-      if (!relative && (ignored.has(entry.name) || entry.name === MODULE_MATERIAL_FILE || artifactPaths.includes(entry.name))) continue;
+      if (!relative && entry.name.endsWith(".browser-test.ts")) continue; // Browser fixtures run from the workspace.
+      if (relative === "integration" && entry.name === "desktop-demo") continue; // The demo has its own module material.
+      if (!relative && (ignored.has(entry.name) || entry.name === MODULE_MATERIAL_FILE)) continue;
       const path = relative ? `${relative}/${entry.name}` : entry.name;
+      if (artifactPaths.includes(path)) continue;
       if (!isModuleMaterialPath(path)) throw new Error(`Unsafe Web material path: ${path}`);
       if (entry.isDirectory()) await collectSource(path);
       else if (entry.isFile()) {
@@ -61,6 +74,6 @@ async function buildWeb() {
     build: { commands: ["bun run build.ts"], toolchain: `Bun ${Bun.version}`, target: "browser" },
   };
   const bytes = JSON.stringify(record, null, 2) + "\n";
-  if (sourceBytes + Buffer.byteLength(bytes) > MODULE_SOURCE_MAX_BYTES) throw new Error("Web source and material record exceed 1 MiB");
+  if (sourceBytes + Buffer.byteLength(bytes) > MODULE_SOURCE_MAX_BYTES) throw new Error("Web source and material record exceed 2 MiB");
   await Bun.write(join(root, MODULE_MATERIAL_FILE), bytes);
 }

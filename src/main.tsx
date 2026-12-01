@@ -1,0 +1,181 @@
+import { feedbackHref } from "./feedback-link";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { AppShell } from "./app-shell";
+import { SystemProviders, SystemView } from "./pages";
+import { ModuleSettingsPanel, useModuleSettings } from "./system/declarative-settings";
+import { Settings2 } from "lucide-react";
+import { PageView } from "./application-pages";
+import { registeredDeps, type Page } from "./registered-page";
+import { emitModuleEvent, WebRequestError } from "./module-host";
+import { ConfirmationProvider, Sheet } from "./overlays";
+import { confirmDiscard, navigate, useLocation, useRouter } from "./router";
+import { translate as t } from "./locale";
+import { QueryStatus } from "./system/query";
+import type { SystemParams } from "./system/page";
+import type { SystemHost } from "./system/adapter";
+import { ToastProvider } from "./steward-ui";
+
+const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: false, refetchOnWindowFocus: false } } });
+type Status = { passwordSet: boolean; authenticated: boolean; canSetup: boolean; requiresSetupLink?: boolean };
+type Bootstrap = { authenticated: boolean; authStatus: Status; pages?: Page[]; modules?: { id: string; name: string }[]; today?: { approvals: unknown[] } } & Record<string, unknown>;
+const aliases = { modules: "modules", pages: "pages", today: "today", runs: "runs", runtime: "runtime", recentChat: "recent-chat" } as const;
+const original = new URL(location.href);
+let setupToken = new URLSearchParams(original.hash.slice(1)).get("setup");
+let setupKey = localStorage.getItem("chrona.accessKey") ?? "";
+if (setupToken !== null) navigate(original.pathname + original.search, true);
+const authEvents = new EventTarget();
+let authEpoch = 0;
+function log(event: string, error: unknown) { console.error(JSON.stringify({ component: "web", event, error: String(error) })); }
+async function request(path: string, options: { method?: string; body?: unknown; raw?: boolean; authorization?: string } = {}) {
+  const epoch = authEpoch;
+  const response = await fetch(`/api/web${path}`, {
+    method: options.method ?? "GET", credentials: "same-origin",
+    headers: { ...(options.body !== undefined ? { "content-type": "application/json" } : {}), ...(options.authorization ? { authorization: options.authorization } : {}) },
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  });
+  if (!response.ok) {
+    if (response.status === 401 && !path.startsWith("/auth/") && epoch === authEpoch) authEvents.dispatchEvent(new Event("change"));
+    const detail = await response.json().catch(error => { log("response_decode_failed", error); return {}; });
+    const message = path === "/auth/login" && response.status === 401 ? t("密码不正确，请重试。") : detail.message ?? detail.error ?? t("请求失败（{{value1}}）", { value1: response.status });
+    throw new WebRequestError(message, response.status, detail.code);
+  }
+  return options.raw ? response.blob() : response.status === 204 ? null : response.json();
+}
+async function bootstrap() {
+  let view = await request("/bootstrap") as Bootstrap;
+  if (!view.authStatus.passwordSet && setupToken !== null) {
+    const token = setupToken;
+    setupToken = null;
+    try {
+      await request("/auth/setup-link", { method: "POST", body: { token } });
+      view = { ...view, authStatus: await request("/auth/status") as Status };
+    } catch (error) { log("setup_link_failed", error); return { ...view, message: "首次设置链接无效、已使用或已过期。请先在安装终端按 Ctrl+C 停止 Chrona，再运行 chrona setup。" }; }
+  }
+  if (!view.authStatus.passwordSet && setupKey) view = { ...view, authStatus: await request("/auth/status", { authorization: `Bearer ${setupKey}` }) as Status };
+  if (view.authStatus.passwordSet) { setupKey = ""; localStorage.removeItem("chrona.accessKey"); }
+  if (!view.authenticated) queryClient.removeQueries({ predicate: query => query.queryKey[0] !== "bootstrap" });
+  else {
+    for (const [key, alias] of Object.entries(aliases)) {
+      if (view[key] !== undefined) queryClient.setQueryData(["system", alias, {}], view[key]);
+    }
+    if (view.today) queryClient.setQueryData(["system", "approvals", {}], view.today.approvals);
+  }
+  return view;
+}
+function invalidate(scopes: string[]) {
+  const keys = new Set(scopes.flatMap(scope => scope === "settings" ? [scope, "providers", "module-settings"] : scope === "modules" ? [scope, "overview", "diagnostics"] : scope === "runs" ? [scope, "runtime"] : [scope]));
+  return queryClient.invalidateQueries({ predicate: query => query.queryKey[0] === "system" && keys.has(String(query.queryKey[1])) });
+}
+function useEvents(authenticated: boolean, epoch: number) {
+  useEffect(() => {
+    if (!authenticated) return;
+    const events = new EventSource("/api/web/events");
+    let connected = false;
+    events.onopen = () => {
+      if (connected) {
+        void invalidate(["today", "approvals", "runs", "modules", "pages", "settings", "recent-chat"]);
+        void queryClient.invalidateQueries({ queryKey: ["chrona-module"] });
+      }
+      connected = true;
+    };
+    events.onmessage = ({ data }) => {
+      try {
+        const event = JSON.parse(data);
+        if (event.type === "system.invalidate") void invalidate(event.scopes);
+        else if (event.type === "module.event") emitModuleEvent(event);
+      } catch (error) { log("sse_event_failed", error); }
+    };
+    events.onerror = () => { if (events.readyState === EventSource.CLOSED) authEvents.dispatchEvent(new Event("change")); };
+    return () => events.close();
+  }, [authenticated, epoch]);
+}
+const host: SystemHost = {
+  web: request,
+  tool: (target, args) => request("/call", { method: "POST", body: { target, args } }),
+  auth: async (path, options = {}) => {
+    if (path === "/status") {
+      if (options.accessKey) setupKey = options.accessKey.trim();
+      return queryClient.fetchQuery({ queryKey: ["bootstrap"], queryFn: bootstrap, staleTime: 0 });
+    }
+    const result = await request(`/auth${path}`, { ...options, authorization: path === "/setup" && setupKey ? `Bearer ${setupKey}` : undefined });
+    authEpoch++;
+    authEvents.dispatchEvent(new Event("change"));
+    return result;
+  },
+};
+function systemRoute(url: URL): SystemParams {
+  const path = url.pathname, [, section, id, sub] = path.split("/");
+  const tab = url.searchParams.get("tab") ?? "overview";
+  if (section === "modules") {
+    if (id === "system" && sub) return { name: "system-app", id: decodeURIComponent(sub), tab, session: url.searchParams.get("session") ?? "" };
+    return id ? { name: "app", id: decodeURIComponent(id), tab, session: "" } : { name: "system-apps" };
+  }
+  if (section === "apps") return { name: "apps" };
+  if (path === "/settings/providers") return { name: "providers", provider: url.searchParams.get("provider") };
+  if (section === "settings") return { name: "settings" };
+  if (section === "activity") return { name: "activity", module: url.searchParams.get("module") ?? "", system: url.searchParams.get("tab") === "system" };
+
+  if (section === "history" || section === "sessions") return { name: "error", message: t("该应用页面尚未登记或暂不可用。") };
+  if (section === "chat" || section === "p") return { name: section === "chat" || id === "chat" ? "chat-unavailable" : "error", message: t("该应用页面尚未登记或暂不可用。") };
+  return { name: "today" };
+}
+const pageLocation = (page: Page) => `/p/${page.module}/${page.id}`;
+function WorkPageSettings({ page }: { page: Page }) {
+  const settings = useModuleSettings(page.moduleId);
+  const [open, setOpen] = useState(false);
+  if (!settings.data?.supported && !settings.data?.credentials.length) return null;
+  return <>
+    <button type="button" className="ui-button shell-page-settings" data-size="icon" data-variant="ghost" aria-label={t("设置")} onClick={() => setOpen(true)}><Settings2 size={17} aria-hidden="true" /></button>
+    {open && <Sheet open title={t("{{value1}}的设置", { value1: page.title })} closeLabel={t("关闭")} className="app-settings-overlay" onClose={() => { void confirmDiscard().then(proceed => { if (proceed) setOpen(false); }); }}>
+      <div className="app-settings-overlay-body"><ModuleSettingsPanel id={page.moduleId} name={page.module} /></div>
+    </Sheet>}
+  </>;
+}
+function App() {
+  useRouter();
+  const location = useLocation();
+  const url = new URL(location, window.location.origin), path = url.pathname;
+  const [epoch, setEpoch] = useState(authEpoch);
+  const state = useQuery({ queryKey: ["bootstrap"], queryFn: bootstrap, staleTime: Infinity });
+  const authenticated = state.data?.authenticated ?? false;
+  useEffect(() => {
+    const refresh = () => { setEpoch(authEpoch); void queryClient.invalidateQueries({ queryKey: ["bootstrap"] }); };
+    authEvents.addEventListener("change", refresh);
+    return () => authEvents.removeEventListener("change", refresh);
+  }, []);
+  useEvents(authenticated, epoch);
+  const read = (tool: string) => ({ queryKey: ["system", tool, {}], queryFn: () => request(`/${tool}`), enabled: authenticated });
+  const pageInventory = useQuery(read("pages"));
+  const pages = (pageInventory.data ?? []) as Page[];
+  const selected = authenticated ? pages.find(page => pageLocation(page) === (path === "/chat" ? "/p/chat/main" : path)) : undefined;
+  useEffect(() => {
+    if (path === "/today") navigate(`/${url.search}${url.hash}`, true);
+    else if (path.startsWith("/apps/")) {
+      const target = path === "/apps/system" ? "/modules" : `/modules${path.slice("/apps".length)}`;
+      navigate(`${target}${url.search}${url.hash}`, true);
+    } else if (path === "/chat/new" || path === "/conversations") {
+      if (path === "/chat/new") url.searchParams.set("new", "1");
+      navigate(`/chat${url.search}${url.hash}`, true);
+    }
+  }, [location]);
+  const deps = useMemo(() => selected ? registeredDeps(selected, request, navigate) : null, [selected]);
+  const params = systemRoute(url);
+  const status = state.data?.authStatus;
+  const mode = !status ? "error" : status.passwordSet ? "login" : status.canSetup ? "setup" : status.requiresSetupLink ? "setup-link" : "bootstrap";
+  let content: ReactNode;
+  if (state.isPending) content = <p className="shell-loading" role="status">{t("加载中……")}</p>;
+  else if (!authenticated) content = <SystemView params={{ name: "login", mode, message: state.error ? String(state.error) : state.data?.message as string | undefined }} host={host} navigate={navigate} />;
+  else if (!selected && (path.startsWith("/p/") || path === "/chat") && (pageInventory.isPending || pageInventory.isError)) {
+    content = <QueryStatus query={{ data: pageInventory.data, error: pageInventory.error?.message ?? "", retry: () => { void pageInventory.refetch(); } }} />;
+  }
+  else if (selected && deps) content = <PageView key={`${selected.moduleId}:${selected.id}:${selected.revision}`} page={selected} deps={deps} />;
+  else content = <SystemView key={params.name} params={params} host={host} navigate={navigate} />;
+  const links: { href: string; label: string }[] = [];
+  const mind = pages.find(page => page.module === "mind" && page.id === "main");
+  if (mind && mind !== selected) links.unshift({ href: feedbackHref(mind, selected, url), label: "反馈此页" });
+  return <AppShell authenticated={authenticated} path={path} pageTitle={selected?.title} pageActions={selected && <SystemProviders host={host}><WorkPageSettings key={pageLocation(selected)} page={selected} /></SystemProviders>} layout={selected?.layout ?? "document"} navigationPages={pages} links={links} logout={async () => { try { await host.auth!("/logout", { method: "POST", body: {} }); } catch (error) { log("logout_failed", error); } }}>{content}</AppShell>;
+}
+
+createRoot(document.getElementById("web-root")!).render(<QueryClientProvider client={queryClient}><ToastProvider><ConfirmationProvider><App /></ConfirmationProvider></ToastProvider></QueryClientProvider>);

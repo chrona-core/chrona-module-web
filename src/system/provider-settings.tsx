@@ -1,0 +1,100 @@
+import { useState } from "react";
+import { ArrowLeft, Laptop, Plus, Server } from "lucide-react";
+import type { ProviderDashboardView, ProviderDriverCard, ProviderHostGroup } from "../../provider-dashboard-types";
+import { useTranslation } from "../locale";
+import { Sheet } from "../overlays";
+import { confirmDiscard } from "../router";
+import { Badge } from "../steward-ui";
+import { Button, PageHeader, PageShell, SectionPanel, StatusBanner } from "../ui";
+import { useAction } from "./action";
+import { ModuleSettingsPanel } from "./declarative-settings";
+import { QueryStatus, useQuery } from "./query";
+import type { RegisteredPage } from "./registered-pages";
+
+type Drawer = { id: string; name: string; title: string };
+const status = {
+  online: { label: "在线", tone: "success" }, offline: { label: "离线", tone: "warning" },
+  missing_credentials: { label: "缺少凭据", tone: "warning" }, disabled: { label: "已停用", tone: "neutral" },
+} as const;
+const capabilityLabels = { conversation: "对话", completion: "补全", images: "图片", resume: "会话续接" } as const;
+
+function DriverCard({ driver, preferred, selected, pending, configure, setDefault }: {
+  driver: ProviderDriverCard; preferred: boolean; selected: boolean; pending: boolean; configure: () => void; setDefault?: () => void;
+}) {
+  const t = useTranslation(), { label, tone } = status[driver.statusState];
+  return <li className="provider-driver" data-provider={driver.id} data-selected={selected || undefined}>
+    <div className="provider-driver-header">
+      <div className="provider-driver-info">
+        <div className="provider-badges"><strong>{driver.name}</strong><Badge variant={tone}>{t(label)}</Badge>{preferred && <Badge variant="info">{t("新对话默认")}</Badge>}</div>
+        <div className="provider-badges">{Object.entries(capabilityLabels).map(([key, title]) => driver.capabilities[key as keyof typeof capabilityLabels] && <Badge key={key}>{t(title)}</Badge>)}</div>
+        {driver.available && !driver.modelsError && <p className="muted">{t("默认模型：{{value1}} · 共 {{value2}} 个可用模型", { value1: driver.defaultModel ?? t("未指定"), value2: `${driver.models.length}${driver.modelsTruncated ? "+" : ""}` })}</p>}
+        {driver.statusReason && <p className="muted">{t(driver.statusReason)}</p>}
+        {driver.modelsError && <p className="muted">{t("模型读取失败：{{value1}}", { value1: t(driver.modelsError) })}</p>}
+      </div>
+      <div className="provider-badges">
+        {setDefault && <Button size="sm" disabled={pending} onClick={setDefault}>{t(preferred ? "恢复自动选择" : "设为默认")}</Button>}
+        <Button size="sm" onClick={configure}>{t("配置")}</Button>
+      </div>
+    </div>
+    {driver.models.length > 0 && <details className="provider-models-disclosure">
+      <summary>{t("查看可用模型（{{value1}}）", { value1: String(driver.models.length) })}</summary>
+      <ul>{driver.models.map(model => <li key={model.id}>
+        <div className="provider-badges"><strong>{model.label}</strong>{model.label !== model.id && <code>{model.id}</code>}{model.id === driver.defaultModel && <Badge variant="info">{t("默认模型")}</Badge>}</div>
+        {model.effort && <div className="provider-badges"><span className="muted">{t("思考强度")}</span>{model.effort.options.map(option => <Badge key={option} variant={option === model.effort?.default ? "info" : "neutral"}>{option}{option === model.effort?.default && ` · ${t("默认")}`}</Badge>)}</div>}
+      </li>)}</ul>
+    </details>}
+  </li>;
+}
+
+function HostSubtitle({ host }: { host: ProviderHostGroup }) {
+  const t = useTranslation(), Icon = host.locality === "local" ? Laptop : Server;
+  const policy = host.directoryPolicy;
+  const subtitle = host.locality === "local" ? [host.hostname, host.platform] : [host.endpoint, host.hostId];
+  return <span className="provider-badges"><Icon size={16} aria-hidden="true" />{subtitle.filter(Boolean).join(" · ")}
+    {policy && <span title={policy.allowedRoots.join("\n")}><Badge>{policy.mode === "unrestricted" ? t("全盘可访问") : t("目录受限（{{value1}} 个根目录）", { value1: String(policy.allowedRoots.length) })}</Badge></span>}
+  </span>;
+}
+
+export function ProviderSettings({ selected }: { selected: string | null }) {
+  const t = useTranslation(), action = useAction();
+  const providers = useQuery<ProviderDashboardView>("providers");
+  const pages = useQuery<RegisteredPage[]>("pages", {}, 30);
+  const [drawer, setDrawer] = useState<Drawer>();
+  const data = providers.data, hosts = data?.hosts ?? [], drivers = hosts.flatMap(host => host.drivers);
+  const remote = data?.remoteModule, chat = data?.chatModule;
+  const online = hosts.filter(host => host.drivers.some(driver => driver.available)).length;
+  const conversations = drivers.filter(driver => driver.available && driver.capabilities.conversation).length;
+  const issues = drivers.some(driver => driver.statusState === "offline" || driver.statusState === "missing_credentials" || driver.modelsError);
+  const preferred = data?.preferred && (drivers.find(driver => driver.id === data.preferred)?.name ?? data.preferred);
+  const manage = (module: { id: string; name: string }, title: string) => setDrawer({ ...module, title });
+  const setDefault = (value: string) => void action.act(async () => {
+    if (!chat) return;
+    await action.call("module-settings-write", { id: chat.id, input: { action: "write", values: { defaultProvider: value } } });
+    providers.retry();
+  });
+  return <PageShell width="standard">
+    <PageHeader level={1} title={t("模型提供方")} actions={<>
+      <a className="ui-button" data-size="sm" href="/settings"><ArrowLeft size={15} aria-hidden="true" />{t("设置")}</a>
+      {remote && <Button size="sm" onClick={() => manage(remote, t("管理远端节点"))}><Plus size={15} aria-hidden="true" />{t("管理远端节点")}</Button>}
+      {pages.data?.some(page => page.module === "chat" && page.id === "main") && <a className="ui-button" data-variant="primary" data-size="sm" href="/p/chat/main">{t("前往对话")}</a>}
+    </>} />
+    <QueryStatus query={providers} />
+    {action.error && <p role="alert">{action.error}</p>}
+    {data && <StatusBanner tone={issues ? "warning" : "neutral"}
+      title={t("在线节点 {{value1}} / {{value2}} · 可用对话提供方 {{value3}} 个", { value1: String(online), value2: String(hosts.length), value3: String(conversations) })}
+      action={chat && preferred && !drivers.some(driver => driver.id === data.preferred && driver.registered && driver.capabilities.conversation) ? <Button size="sm" disabled={action.pending} onClick={() => setDefault("")}>{t("恢复自动选择")}</Button> : undefined}>
+      <span>{t("新对话默认")} · {preferred || t("自动选择")}</span>
+    </StatusBanner>}
+    {hosts.map(host => <SectionPanel key={host.key} title={t(host.hostName)} subtitle={<HostSubtitle host={host} />}
+      action={host.manageModule && <Button size="sm" onClick={() => manage(host.manageModule!, t("管理远端节点"))}>{t("管理节点")}</Button>}>
+      <ul className="provider-driver-list">{host.drivers.map(driver => <DriverCard key={driver.id} driver={driver} selected={driver.id === selected}
+        preferred={driver.id === data?.preferred} pending={action.pending}
+        configure={() => manage({ id: driver.moduleId, name: driver.moduleName }, t("{{value1}}的设置", { value1: driver.name }))}
+        setDefault={chat && driver.registered && driver.capabilities.conversation ? () => setDefault(driver.id === data?.preferred ? "" : driver.id) : undefined} />)}</ul>
+    </SectionPanel>)}
+    {data && !hosts.length && <p className="muted">{t("尚未安装 Provider。可在终端重新运行 chrona setup。")}</p>}
+    {drawer && <Sheet open title={drawer.title} closeLabel={t("关闭")} className="app-settings-overlay" onClose={() => {
+      void confirmDiscard().then(proceed => { if (proceed) { setDrawer(undefined); providers.retry(); } });
+    }}><div className="app-settings-overlay-body"><ModuleSettingsPanel id={drawer.id} name={drawer.name} onSave={providers.retry} /></div></Sheet>}
+  </PageShell>;
+}

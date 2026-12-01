@@ -1,19 +1,34 @@
 {
   "name": "chrona-web",
   "private": true,
-  "scripts": { "build": "bun build.ts" },
+  "scripts": {
+    "build": "bun build.ts",
+    "dev": "bun dev-workbench.ts"
+  },
   "dependencies": {
-    "@json-render/core": "0.21.4",
-    "@json-render/react": "0.21.4",
-    "@json-render/shadcn": "0.21.4",
+    "es-module-lexer": "1.7.0",
+    "hono": "4.13.18",
+    "i18next": "^27.2.2",
     "zod": "4.3.6"
   },
   "devDependencies": {
-    "@tailwindcss/cli": "4.1.17",
+    "@base-ui/react": "1.9.0",
+    "@tailwindcss/node": "4.3.5",
+    "@tailwindcss/oxide": "4.3.5",
+    "@tanstack/react-query": "5.108.4",
+    "@types/bun": "1.3.14",
+    "@types/react": "19.2.2",
+    "@types/react-dom": "19.2.2",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "lucide-react": "1.75.0",
+    "puppeteer-core": "25.19.0",
     "react": "19.2.0",
     "react-dom": "19.2.0",
-    "tailwindcss": "4.1.17",
-    "@types/react": "19.2.2",
-    "@types/react-dom": "19.2.2"
+    "streamdown": "2.8.1",
+    "tailwind-merge": "3.7.0",
+    "tailwindcss": "4.3.5",
+    "tw-animate-css": "1.4.0",
+    "typescript": "5.9.3"
   }
 }

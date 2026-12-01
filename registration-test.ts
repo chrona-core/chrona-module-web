@@ -3,26 +3,28 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
-import { compileModuleOutput, moduleManifestSchema, moduleRuntimeParams } from "@chrona/contracts/steward";
-import { normalizedToolInputSchema, validateToolArgs } from "../../module-tool-contract";
+import { compileModuleOutput, moduleManifestSchema, moduleRuntimeParams } from "../Chrona/packages/contracts/src/steward";
+import { normalizedToolInputSchema, validateToolArgs } from "../Chrona/packages/kernel/src/modules/module-tool-contract";
 import { createPages, type PageTool } from "./pages";
 import webManifest from "./module.json";
 
 type Call = { target: string; args: Record<string, unknown>; result?: unknown; error?: unknown };
-type Activated = (event: { kind: "activated"; id: "activated"; firedAt: string; now: string; params: Record<string, string | number | boolean> }) => unknown;
+type EventBase = { firedAt: string; now: string; params: Record<string, string | number | boolean> };
+type Activated = (event: EventBase & { kind: "activated"; id: "activated" }) => unknown;
+type ToolHandler = (event: EventBase & { kind: "tool"; id: string; args: Record<string, unknown>; caller: { kind: "owner" } }) => { result: unknown } | Promise<{ result: unknown }>;
 class ModelError extends Error {
   constructor(public readonly code: string, message: string) { super(message); this.name = "ModelError"; }
 }
 
 /**
  * Run an app entry's real activated handler against real Web registration and manifest validators.
- * Only the SDK boundary is mocked: no IPC, network, kernel, models or application tool execution.
+ * Only the SDK boundary is mocked. The app's tool handler runs with the production input and output validators.
  * Bundling a private SDK shim avoids Bun mock.module's process-wide import cache. Caller identity
  * and own-tool contracts come from the app manifest, never from registration arguments.
  * Build the portable .mjs in a Chrona checkout with:
  * bun build.ts --registration-test-only /absolute/support-directory
  * Copy that single file beside an ordinary app test and import createRegistrationTest from it.
- * Supported SDK surface: on('activated'), chrona.paths, synchronous chrona.call to web.*, ModelError.
+ * Supported SDK surface: on('activated'), onDisconnect cleanup, chrona.paths, synchronous chrona.call to web.*, ModelError.
  * This is trusted in-process app code, not a sandbox or proof of kernel activation/browser behavior.
  */
 export async function createRegistrationTest(entry: string, options: { manifest?: string; moduleId?: string; hash?: string } = {}) {
@@ -33,17 +35,22 @@ export async function createRegistrationTest(entry: string, options: { manifest?
   const root = await mkdtemp(join(tmpdir(), "chrona-web-registration-"));
   const key = `chrona-registration-test-${randomUUID()}`;
   const caller = { kind: "module", module: manifest.name, moduleId: options.moduleId ?? `${manifest.name}-id`, hash: options.hash ?? "approved-test-version" };
-  // Web requests modules.describe with audience:user, excluding module-only callbacks.
-  const tools = new Map<string, PageTool>(manifest.tools.filter(tool => tool.visibility.some(audience => audience === "owner" || audience === "provider")).map(tool => [tool.name, { inputSchema: normalizedToolInputSchema(tool), moduleId: caller.moduleId }]));
+  // Web requests modules.tools with audience:user, excluding module-only callbacks.
+  const tools = new Map<string, PageTool>(manifest.tools.filter(tool => tool.visibility.includes("owner")).map(tool => [tool.name, { inputSchema: normalizedToolInputSchema(tool), moduleId: caller.moduleId }]));
   const pages = createPages({ dataDir: join(root, "web"), modules: async () => [{ id: caller.moduleId, name: caller.module, activeHash: caller.hash, status: "active" }], tools: async module => module === caller.module ? tools : new Map() });
   const calls: Call[] = [];
   let activated: Activated | undefined;
+  let handleTool: ToolHandler | undefined;
   const disconnectHandlers: (() => void | Promise<void>)[] = [];
   const sdk = {
     ModelError,
     onDisconnect(handler: () => void | Promise<void>) { disconnectHandlers.push(handler); },
-    on(kind: string, handler: Activated) { if (kind === "activated") activated = handler; },
+    on(kind: string, handler: Activated | ToolHandler) {
+      if (kind === "activated") activated = handler as Activated;
+      if (kind === "tool") handleTool = handler as ToolHandler;
+    },
     chrona: {
+      self: Object.freeze({ moduleId: caller.moduleId, name: caller.module, hash: caller.hash }),
       dependencies: { web: "web" },
       paths: { module: dirname(manifestPath), data: join(root, "app"), content: join(root, "content") },
       async call(address: string | { moduleId: string; tool: string }, args: Record<string, unknown> = {}, options?: { mode?: string }) {
@@ -96,6 +103,15 @@ export async function createRegistrationTest(entry: string, options: { manifest?
       async activate() {
         const now = new Date().toISOString();
         await activated!({ kind: "activated", id: "activated", firedAt: now, now, params: moduleRuntimeParams(manifest) });
+      },
+      async callTool(name: string, args: Record<string, unknown> = {}) {
+        const tool = manifest.tools.find(tool => tool.name === name);
+        if (!tool) throw new Error(`Undeclared application tool: ${name}`);
+        if (!tools.has(name)) throw new Error(`Application tool is unavailable to Web: ${name}`);
+        if (!handleTool) throw new Error(`No handler registered for application tool: ${name}`);
+        const now = new Date().toISOString();
+        const reply = await handleTool({ kind: "tool", id: name, args: validateToolArgs(tool, args), caller: { kind: "owner" }, firedAt: now, now, params: moduleRuntimeParams(manifest) });
+        return compileModuleOutput(tool.output).parse(reply.result);
       },
       close,
     };

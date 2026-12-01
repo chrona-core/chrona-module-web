@@ -1,17 +1,28 @@
-import type { Spec } from "@json-render/core";
 import type { SystemHost } from "./system/adapter";
+import type { Args, ModuleHost } from "./module-host";
+import { assets } from "./module-loader";
 
-type Args = Record<string, unknown>;
-export type Source = { tool: string; args?: Args; refresh?: number };
-export type Extension = { revision: string; props?: Record<string, unknown>; events?: string[]; slots?: string[]; tools?: string[] };
-export type Page = { module: string; moduleId?: string; id: string; title: string; purpose?: "settings"; revision?: string; hash?: string; contracts?: Record<string, string>; extensions?: Record<string, Extension>; data: Record<string, Source>; spec: Spec; keyed?: string[]; needs?: Record<string, string[]> };
-export type Deps = { call: (target: string, args: Args) => Promise<unknown>; navigate: (path: string, replace?: boolean) => void; content: (path: string) => Promise<Blob> };
-
-/** Standalone and embedded pages use the same page-pinned HTTP calls and content route. */
-export function registeredDeps(page: Page, web: SystemHost["web"], navigate: Deps["navigate"]): Deps {
+export type Page = { module: string; moduleId: string; id: string; title: string; layout?: "document" | "workspace"; revision: string; hash: string; javascript?: string; css?: string; hasStyle?: boolean; props: Args; tools: string[]; keyed: string[]; content?: { tool: string } };
+export type Deps = Pick<ModuleHost, "navigate" | "call" | "contentUrl">;
+export function registeredDeps(page: Page, web: SystemHost["web"], navigate: ModuleHost["navigate"]): Deps {
   return {
-    call: (target, args) => web("/call", { method: "POST", body: { target, args, page: { module: page.module, id: page.id, revision: page.revision } } }),
+    async call<T>(tool: string, args: Args = {}) {
+      if (!page.tools.includes(tool)) throw new Error(`Undeclared page tool: ${tool}`);
+      const input = page.keyed.includes(tool) && args["request-key"] === undefined ? { ...args, "request-key": crypto.randomUUID() } : args;
+      const result = await web("/call", { method: "POST", body: { target: `${page.module}.${tool}`, args: input, page: { module: page.module, id: page.id, revision: page.revision } } });
+      const error = failure(result);
+      if (error) throw new Error(error);
+      return result && typeof result === "object" && "json" in result && typeof result.json === "string" ? JSON.parse(result.json) as T : result as T;
+    },
     navigate,
-    content: path => web(path, { raw: true }) as Promise<Blob>,
+    contentUrl(ref) {
+      if (!page.content) throw new Error("Page has no content tool");
+      return `${assets(page, "content")}&ref=${encodeURIComponent(ref)}`;
+    },
   };
+}
+export function failure(result: unknown) {
+  if (!result || typeof result !== "object" || !("error" in result) || result.error == null) return null;
+  const error = result.error;
+  return typeof error === "object" && "message" in error ? String(error.message) : String(error);
 }

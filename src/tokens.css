@@ -1,0 +1,47 @@
+@layer tokens {
+  :root {
+    color-scheme: light dark;
+    --bg-canvas: light-dark(#ebefed, #0e1110);
+    --bg-rail: light-dark(#f3f6f4, #131716);
+    --bg-surface: light-dark(#ffffff, #171c1b);
+    --bg-header: light-dark(#f5f8f6, #1c2220);
+    --bg-subtle: light-dark(#e2e8e5, #222927);
+    --bg-elevated: light-dark(#ffffff, #252d2a);
+    --fg-default: light-dark(#111715, #eef4f2);
+    --fg-muted: light-dark(#4f5e59, #98a8a2);
+    --border-subtle: light-dark(#cdd6d2, #2c3633);
+    --border-strong: light-dark(#aebbb5, #3f4d48);
+    --accent: light-dark(#135c4c, #6cd4b8);
+    --accent-hover: light-dark(#0e483b, #85dec6);
+    --accent-soft: light-dark(#dcebe5, #1b362f);
+    --on-accent: #fff;
+    --state-warning-fg: light-dark(#6d4206, #f2c67c);
+    --state-warning-bg: light-dark(#faecd2, #322815);
+    --state-warning-border: light-dark(#e2be74, #66532c);
+    --state-info-fg: light-dark(#1d4a6b, #a6cee8);
+    --state-info-bg: light-dark(#e4eff7, #1e3340);
+    --state-info-border: light-dark(#b4d0e2, #3b5769);
+    --state-success-fg: light-dark(#125735, #94d6ae);
+    --state-success-bg: light-dark(#e1f0e6, #193126);
+    --state-success-border: light-dark(#aed4be, #355645);
+    --state-danger-fg: light-dark(#9e2637, #f47b88);
+    --state-danger-bg: light-dark(#fbe6ea, #3a2127);
+    --state-danger-border: light-dark(#e5b2bb, #6f3d47);
+    --primary-fill: light-dark(#135c4c, #1b725e);
+    --primary-hover: light-dark(#0e483b, #21806a);
+    --danger-fill: light-dark(#a22b3c, #b83242);
+    --danger-on: #fff;
+    --scrim: oklch(0.18 0.02 165 / .54);
+    --panel-shadow: light-dark(0 1px 2px oklch(0.18 0.02 165 / .06), 0 1px 2px oklch(0.05 0.01 165 / .38));
+    --float-shadow: 0 14px 36px oklch(0.1 0.02 165 / .24);
+    --font-sans: Inter, "Noto Sans SC", system-ui, -apple-system, sans-serif;
+    --font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
+    --fg: var(--fg-default); --bg: var(--bg-canvas); --card: var(--bg-surface);
+    --muted: var(--fg-muted); --line: var(--border-subtle);
+    --surface-tint: var(--accent-soft); --selection: var(--bg-subtle);
+    --heading: var(--font-sans); --sign-in-error: var(--state-danger-fg);
+    --workspace-tint: var(--accent-soft); --workspace-add: var(--state-success-bg); --workspace-remove: var(--state-danger-bg);
+  }
+  :root[data-theme="light"], :root:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
+  :root[data-theme="dark"], :root:has(> head > meta[name="color-scheme"][content="dark"]) { color-scheme: dark; }
+}

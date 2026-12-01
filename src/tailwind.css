@@ -1,0 +1,30 @@
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@theme inline {
+  --color-popover: var(--card);
+  --color-popover-foreground: var(--fg);
+  --color-card: var(--card);
+  --color-card-foreground: var(--fg);
+  --color-muted: var(--rail);
+  --color-background: var(--card);
+  --color-foreground: var(--fg);
+  --color-primary: var(--accent);
+  --color-primary-foreground: var(--on-accent);
+  --color-accent: var(--selection);
+  --color-accent-foreground: var(--fg);
+  --color-secondary: var(--rail);
+  --color-secondary-foreground: var(--fg);
+  --color-muted-foreground: var(--muted);
+  --color-border: var(--line);
+  --color-input: var(--line);
+  --color-ring: var(--accent);
+  --color-destructive: var(--state-danger-fg);
+}
+
+:where([data-slot="button"], [data-slot="input"], [data-slot="textarea"], [data-slot="native-select"], [data-slot="dropdown-menu-content"]) {
+  box-sizing: border-box;
+  border-width: 0;
+  border-style: solid;
+  border-color: var(--line);
+}
+:where(button[data-slot]) { appearance: none; background-color: transparent; color: inherit; font-family: inherit; }
+:where([data-slot="button"], [data-slot="native-select"], [data-slot="dropdown-menu-item"]) { cursor: pointer; }

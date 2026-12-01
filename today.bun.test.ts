@@ -8,6 +8,7 @@ function fixture(failure?: { target: string; code: string }) {
     calls.push([target, args]);
     if (target === failure?.target) throw Object.assign(new Error("read failed"), { code: failure.code });
     switch (target) {
+      case "remind.list": return {reminders:[{label:"meeting",nextAt:"2026-11-09T00:00:00Z"}]};
       case "activity.runtime": return { at: "2026-11-08T00:00:00Z", queuedRuns: 2 };
       case "approvals.list": return { items: [{ id: "approval" }], nextCursor: null };
       case "notify.list": return { items: [{ id: "notice", format: "private", body: "提醒" }] };
@@ -23,11 +24,11 @@ function fixture(failure?: { target: string; code: string }) {
 test("Today composes app facts and foreground sessions without a schedule API or horizon", async () => {
   const f = fixture(), sessions = Array.from({ length: 25 }, (_, id) => ({ id }));
   const view = await todayView(f.call, async () => sessions);
-  expect(view).toMatchObject({ generatedAt: "2026-11-08T00:00:00Z", upcoming: [], approvals: [{ id: "approval" }], updates: [{ id: "notice", body: "提醒" }],
+  expect(view).toMatchObject({ generatedAt: "2026-11-08T00:00:00Z", upcoming: [{label:"meeting",at:"2026-11-09T00:00:00Z"}], approvals: [{ id: "approval" }], updates: [{ id: "notice", body: "提醒" }],
     problems: [{ module: "example", incidentStatus: "unresolved", contractFailures: 2 }], health: { queuedRuns: 2, queuedNotifications: 3, failedNotifications: 1 } });
   expect(view.updates[0]).not.toHaveProperty("format");
   expect(view.sessions).toEqual(sessions.slice(0, 20));
-  expect(f.calls.filter(([target]) => target === "modules.list")).toEqual([["modules.list", undefined]]);
+  expect(f.calls.filter(([target]) => target === "modules.list")).toEqual([["modules.list", { detail: true }]]);
   expect(f.calls.some(([target]) => target === "modules.health")).toBe(false);
   expect(f.calls.some(([target]) => target.startsWith("schedules.") || target.startsWith("modules.build-"))).toBe(false);
 });
@@ -38,8 +39,9 @@ for (const target of ["notify.list", "notify.counts"]) {
     if (target === "notify.list") expect(view.updates).toEqual([]);
     else expect(view.health).toMatchObject({ queuedNotifications: 0, failedNotifications: 0 });
   });
-  test.each(["forbidden", "failed", "invalid"])(`Today exposes unexpected ${target} %s`, async code => {
-    await expect(todayView(fixture({ target, code }).call, async () => [])).rejects.toMatchObject({ code });
+  test.each(["forbidden", "failed", "invalid", "timeout"])(`Today preserves approvals when ${target} returns %s`, async code => {
+    const view = await todayView(fixture({target,code}).call,async()=>[]);
+    expect(view.approvals).toEqual([{id:'approval'}]);
   });
 }
 test("Today exposes app health and foreground conversation read failures", async () => {

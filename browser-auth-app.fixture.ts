@@ -1,0 +1,16 @@
+import { expect } from "bun:test";
+import { join } from "node:path";
+import { mkdir } from "node:fs/promises";
+import { createWebRequestHandler } from "./http";
+const dataDir = join(process.argv[2]!, "entry"); await mkdir(dataDir);
+const options = { dataDir, apiKey: "entry-test-key", serve: async () => Response.json({ owner: "web" }) };
+const handler = await createWebRequestHandler(options), origin = "http://localhost";
+expect((await handler(new Request(`${origin}/api/web/modules`))).status).toBe(401);
+const setup = await handler(new Request(`${origin}/api/web/auth/setup`, { method: "POST", headers: { origin, authorization: "Bearer entry-test-key", "content-type": "application/json" }, body: JSON.stringify({ password: "entry-test-password-12345" }) }));
+expect(setup.status).toBe(200);
+const cookie = setup.headers.get("set-cookie")!.split(";", 1)[0]!;
+const restarted = await createWebRequestHandler(options);
+expect((await restarted(new Request(`${origin}/api/web/modules`, { headers: { cookie } }))).status).toBe(200);
+expect((await restarted(new Request(`${origin}/api/web/modules`))).status).toBe(401);
+expect((await restarted(new Request(`${origin}/api/web/modules`, { headers: { origin: "https://other.example", cookie } }))).status).toBe(403);
+expect((await restarted(new Request(`${origin}/`))).status).toBe(200);

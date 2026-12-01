@@ -1,0 +1,16 @@
+{
+  "name": "@chrona/web-ui",
+  "private": true,
+  "type": "module",
+  "types": "./web-ui.d.ts",
+  "exports": {
+    ".": {
+      "types": "./web-ui.d.ts",
+      "default": "./index.ts"
+    },
+    "./build-page": {
+      "types": "./build-page.d.ts",
+      "default": "./build-page.js"
+    }
+  }
+}

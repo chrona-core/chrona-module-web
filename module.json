@@ -1,25 +1,24 @@
 {
   "name": "web",
   "description": "Chrona's web page: today, conversations and apps; its data API at /api/web makes routed calls for the user.",
-  "entry": "index.ts",
+  "entry": "web-entry.ts",
   "keepAlive": true,
   "listen": [
     "/",
     "/api/web"
   ],
   "effects": [],
-  "authority": "owner",
+  "scopes": ["owner:tools", "approvals:resolve", "modules:lifecycle", "secrets:manage", "settings:manage", "activity:manage", "activity:read"],
   "uses": [
-    "agent.read",
-    "agent.stop",
-    "agent.run",
-    "agent.write",
+    "agent.providers",
+    "agent.inspect",
     "activity.runtime",
     "activity.runs",
     "approvals.list",
     "approvals.resolve",
     "modules.health",
     "notify.list",
+    "remind.list",
     "notify.counts",
     "settings.get",
     "settings.update",
@@ -27,11 +26,53 @@
     "secrets.set",
     "secrets.remove",
     "modules.list",
-    "modules.describe",
-    "notify.activity",
-    "*"
+    "modules.tools",
+    "notify.activity"
   ],
   "tools": [
+    {
+      "name": "publish",
+      "description": "Deliver an ephemeral event from the calling module to connected Web sessions.",
+      "visibility": [
+        "modules"
+      ],
+      "idempotent": true,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string",
+            "description": "Topic from 1 to 120 characters."
+          },
+          "payload": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": true
+          },
+          "invalidate": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "topic"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "subscribers": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "subscribers"
+        ],
+        "additionalProperties": false
+      }
+    },
     {
       "name": "today",
       "description": "The web application's overview, shared with owner clients.",
@@ -74,6 +115,8 @@
               "additionalProperties": true
             }
           },
+          "scheduleAvailable": { "type": "boolean" },
+          "notificationsAvailable": { "type": "boolean" },
           "upcoming": {
             "type": "array",
             "items": {
@@ -217,173 +260,6 @@
       }
     },
     {
-      "name": "reply",
-      "description": "A reply in one of this page's conversations, pushed by Chrona.",
-      "visibility": [
-        "modules"
-      ],
-      "output": {
-        "type": "object",
-        "properties": {
-          "pages": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "pages"
-        ],
-        "additionalProperties": false
-      },
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "session": {
-            "type": "string"
-          },
-          "message": {
-            "type": "string"
-          },
-          "text": {
-            "type": "string"
-          },
-          "workspace": {
-            "type": "string"
-          },
-          "attachments": {
-            "type": "string"
-          },
-          "in-reply-to": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "session",
-          "message",
-          "text"
-        ]
-      }
-    },
-    {
-      "name": "component-set",
-      "description": "Register trusted same-page ESM for the active caller. No CSS isolation: scope selectors under an app root; inherit --fg/--bg/--card (not --foreground/--background). Host header/section rules affect components. Call web.catalog for theme/layout/testing rules; complete activated JS/CSS example ships in Web source UI-DEVELOPMENT.md. Use returned type verbatim, then re-register pages. Prefer shared declarative components unless browser APIs are needed.",
-      "visibility": [
-        "modules"
-      ],
-      "idempotent": true,
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "javascript": {
-            "type": "string",
-            "description": "Self-contained ESM without imports. Default synchronous mount(element,{props,emit,call,children?,slots?}) returns cleanup or {update?,destroy?}, not Promise. Trusted same-origin code; release listeners/media/URLs on destroy. Activated example: source UI-DEVELOPMENT.md; rules: web.catalog."
-          },
-          "css": {
-            "type": "string",
-            "description": "Same-document CSS, no isolation. Scope all selectors under an app root; host header/section styles enter components. Pair --fg with --card/--bg; dark mode uses prefers-color-scheme. No global body/:root/tag rules. Full collision/theme rules: web.catalog and source UI-DEVELOPMENT.md."
-          },
-          "props": {
-            "type": "object",
-            "properties": {},
-            "additionalProperties": true,
-            "description": "Strict object JSON schema with type, properties, required and additionalProperties:false. Web validates supported keywords and bounds."
-          },
-          "events": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "slots": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "tools": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "name",
-          "javascript",
-          "props"
-        ]
-      },
-      "output": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string",
-            "description": "Exact page element type with the actual caller module prefix, such as music:Player. Use this value verbatim."
-          },
-          "revision": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "type",
-          "revision"
-        ],
-        "additionalProperties": false
-      },
-      "examples": [
-        {
-          "description": "Minimal same-page scoped panel; use returned type in page-set. Complete activated registration and cleanup example: UI-DEVELOPMENT.md.",
-          "args": {
-            "name": "Player",
-            "javascript": "export default function mount(element){const root=document.createElement('div');root.className='music-panel';root.textContent='音乐';element.append(root);return ()=>root.remove();}",
-            "css": ".music-panel { color:var(--fg); background:var(--card); min-width:0; overflow-wrap:anywhere; }",
-            "props": {
-              "type": "object",
-              "properties": {},
-              "additionalProperties": false
-            }
-          }
-        }
-      ]
-    },
-    {
-      "name": "component-remove",
-      "description": "Remove a component owned by the real active approved caller. Dependent pages become unavailable.",
-      "visibility": [
-        "modules"
-      ],
-      "idempotent": true,
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "name"
-        ]
-      },
-      "output": {
-        "type": "object",
-        "properties": {
-          "removed": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "removed"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
       "name": "page-set",
       "output": {
         "type": "object",
@@ -391,17 +267,17 @@
           "id": {
             "type": "string"
           },
-          "catalog": {
+          "revision": {
             "type": "string"
           }
         },
         "required": [
           "id",
-          "catalog"
+          "revision"
         ],
         "additionalProperties": false
       },
-      "description": "Register a caller-owned page on every activation. Prefer shared catalog components or declarative templates; use exact component-set returned type for browser controls. layout controls content, shell/theme stay Web-owned. Call web.catalog for theme, CSS collision, height and validation rules; full activated example: version source UI-DEVELOPMENT.md. Props/events/slots, active hash, revision and declared own tool contracts are checked and pinned.",
+      "description": "Register an executable React component and its scoped stylesheet for the active application version.",
       "visibility": [
         "modules"
       ],
@@ -424,12 +300,6 @@
             ],
             "description": "document: centered max-width 64rem and padding; workspace: full main width without padding, still inside host navigation. Only shared Workspace computes remaining viewport height; arbitrary components must size themselves. Avoid fixed 900px/100vh assumptions. See web.catalog and UI-DEVELOPMENT.md."
           },
-          "components": {
-            "type": "object",
-            "properties": {},
-            "additionalProperties": true,
-            "description": "App-private declarative templates keyed by the actual caller module name plus :Name (for example music:Card); app is only a placeholder. See web.catalog."
-          },
           "content": {
             "type": "object",
             "properties": {
@@ -443,30 +313,37 @@
             "additionalProperties": false,
             "description": "Own visible tool accepting {ref}, returning null or {base64,mime} for bounded raster images; see web.catalog."
           },
-          "data": {
-            "type": "object",
-            "properties": {},
-            "additionalProperties": true,
-            "description": "{ name: { tool, args?, refresh? } }"
-          },
-          "spec": {
-            "type": "object",
-            "properties": {},
-            "additionalProperties": true,
-            "description": "json-render spec { root, elements }"
-          },
-          "purpose": {
+          "javascript": {
             "type": "string",
-            "enum": [
-              "settings"
-            ],
-            "description": "Marks this app-owned settings page for navigation; at most one settings page per app."
+            "description": "ESM with a default React component and imports limited to the browser import map."
+          },
+          "css": {
+            "type": "string"
+          },
+          "props": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": true
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": {
+            "type": "string",
+            "description": "Display description, at most 160 characters."
+          },
+          "icon": {
+            "type": "string",
+            "description": "Lowercase application icon slug, at most 41 characters."
           }
         },
         "required": [
           "id",
           "title",
-          "spec"
+          "javascript"
         ]
       }
     },
@@ -519,6 +396,14 @@
                 },
                 "updatedAt": {
                   "type": "string"
+                },
+                "description": {
+                  "type": "string",
+                  "description": "Display description, at most 160 characters."
+                },
+                "icon": {
+                  "type": "string",
+                  "description": "Lowercase application icon slug, at most 41 characters."
                 }
               },
               "required": [
@@ -551,208 +436,66 @@
       "output": {
         "type": "object",
         "properties": {
-          "catalog": {
+          "runtime": {
             "type": "string"
           },
           "components": {
-            "type": "object",
-            "additionalProperties": true
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "rules": {
             "type": "array",
             "items": {
               "type": "string"
             }
+          },
+          "sdk": {
+            "type": "object",
+            "properties": {
+              "buildPageJs": { "type": "string" },
+              "buildPageDts": { "type": "string" },
+              "webUiDts": { "type": "string" },
+              "runtimeImports": {
+                "type": "object",
+                "additionalProperties": { "type": "string" }
+              }
+            },
+            "required": ["buildPageJs", "buildPageDts", "webUiDts", "runtimeImports"],
+            "additionalProperties": false
           }
         },
         "required": [
-          "catalog",
+          "runtime",
           "components",
           "rules"
         ],
         "additionalProperties": false
       },
-      "description": "Discover shared component props/events and UI development rules: theme variables, same-page CSS collisions/scoping, document/workspace height and registration versus host-browser validation. Full activated JS/CSS example and checklist ship in Web version source UI-DEVELOPMENT.md; obtain exact source via Author.",
+      "description": "Discover shared component props/events, UI development rules, and (when sdk: true) the active Web page builder and TypeScript declarations.",
       "visibility": [
-        "modules",
-        "provider"
+        "modules"
       ],
       "idempotent": true,
       "parameters": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "sdk": {
+            "type": "boolean",
+            "description": "When true, include active build-page.js, build-page.d.ts, web-ui.d.ts and runtimeImports for authoring workspaces."
+          }
+        },
         "required": []
-      }
-    },
-    {
-      "name": "settings",
-      "description": "Read or update web owned memory preferences. Omitted fields keep their values; provider null disables memory.",
-      "visibility": [
-        "owner"
-      ],
-      "idempotent": true,
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "settings": {
-            "type": "string",
-            "description": "JSON partial preferences: provider (app slug or null), autoRecall and autoRetain (booleans)."
-          }
-        }
-      },
-      "output": {
-        "anyOf": [
-          {
-            "type": "object",
-            "required": [
-              "provider",
-              "autoRecall",
-              "autoRetain"
-            ],
-            "properties": {
-              "provider": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "autoRecall": {
-                "type": "boolean"
-              },
-              "autoRetain": {
-                "type": "boolean"
-              }
-            },
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "required": [
-              "ignored"
-            ],
-            "properties": {
-              "ignored": {
-                "const": "no caller"
-              }
-            },
-            "additionalProperties": false
-          }
-        ]
-      }
-    },
-    {
-      "name": "ui-settings",
-      "description": "Read or save Web-owned conversation memory settings.",
-      "visibility": [
-        "owner"
-      ],
-      "idempotent": true,
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "provider": {
-            "type": "string"
-          },
-          "auto-recall": {
-            "type": "boolean"
-          },
-          "auto-retain": {
-            "type": "boolean"
-          }
-        }
-      },
-      "output": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "provider": {
-                "type": "string"
-              },
-              "autoRecall": {
-                "type": "boolean"
-              },
-              "autoRetain": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "provider",
-              "autoRecall",
-              "autoRetain"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "ignored": {
-                "const": "no caller"
-              }
-            },
-            "required": [
-              "ignored"
-            ],
-            "additionalProperties": false
-          }
-        ]
-      }
-    },
-    {
-      "name": "ui-preferences",
-      "description": "Read provider-owned saved preferences or delete one preference.",
-      "visibility": [
-        "owner"
-      ],
-      "idempotent": true,
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "forget": {
-            "type": "string"
-          }
-        }
-      },
-      "output": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "items": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "additionalProperties": true
-                }
-              }
-            },
-            "required": [
-              "items"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "ignored": {
-                "const": "no caller"
-              }
-            },
-            "required": [
-              "ignored"
-            ],
-            "additionalProperties": false
-          }
-        ]
       }
     }
   ],
   "content": true,
   "data": {
-    "schema": 1
+    "schema": 2,
+    "migrate": "migrate-storage.ts"
   },
   "tests": [
     "test.ts"
-  ],
-  "activated": true
+  ]
 }
