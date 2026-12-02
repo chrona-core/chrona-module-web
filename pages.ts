@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parse } from "es-module-lexer/js";
 import { z } from "zod";
-import { inlineReact, pageSourceLimit, runtimeImports } from "./runtime-map";
+import { inlineReact, pageJavascriptLimit, runtimeImports } from "./runtime-map";
 
 export type Caller = { kind: string; module?: string; moduleId?: string; hash?: string };
 export type ModuleState = { id: string; name: string; status: string; activeHash: string | null };
@@ -11,11 +11,14 @@ type Schema = { properties?: Record<string, unknown>; required?: string[]; [key:
 export type PageTool = { inputSchema: Schema; moduleId: string };
 export type Deps = { dataDir: string; moduleDir?: string; modules: () => Promise<ModuleState[]>; tools: (module: string) => Promise<Map<string, PageTool>>; toolInventory?: () => Promise<(PageTool & { target: string | { moduleId: string; tool: string }; label?: string })[]>; now?: () => Date };
 const slug = z.string().regex(/^[a-z][a-z0-9-]{0,40}$/);
+export const vendorJavascriptFile = /^vendor-(?:0|[1-9]\d*)\.js$/;
+const customCssLimit = 6 * 1024;
 export const pageDefinition = z.object({
   id: slug, title: z.string().trim().min(1).max(80),
   layout: z.enum(["document", "workspace"]).default("document"),
   description: z.string().trim().max(160).optional(), icon: slug.optional(),
-  javascript: z.string().min(1), css: z.string().optional(),
+  javascript: z.string().min(1), css: z.string().optional(), vendorCss: z.string().optional(),
+  vendorJavascript: z.record(z.string().regex(vendorJavascriptFile), z.string().min(1)).optional(),
   props: z.record(z.string(), z.unknown()).default({}),
   tools: z.array(slug).refine(items => new Set(items).size === items.length, "Duplicate tools").default([]),
   content: z.object({ tool: slug }).strict().optional(),
@@ -42,13 +45,19 @@ const fingerprint = (schema: Schema) => createHash("sha256").update(JSON.stringi
 export function pageErrors(input: unknown): string[] {
   const parsed = pageDefinition.safeParse(input);
   if (!parsed.success) return parsed.error.issues.map(issue => `${issue.path.join(".")}: ${issue.message}`);
-  const { javascript, css } = parsed.data;
-  if (Buffer.byteLength(javascript) + Buffer.byteLength(css ?? "") > pageSourceLimit) return ["页面 JavaScript 与 CSS 合计不得超过 256 KiB"];
-  if (inlineReact.test(javascript)) return ["页面不得内联 React 或 ReactDOM"];
+  const { javascript, css, vendorCss, vendorJavascript = {} } = parsed.data;
+  if (Buffer.byteLength(javascript) > pageJavascriptLimit) return ["页面 JavaScript 不得超过 256 KiB"];
+  if (Buffer.byteLength(css ?? "") > customCssLimit) return ["模块自写 CSS 不得超过 6 KiB"];
+  if (vendorCss && /@(?:import|scope)\b/i.test(vendorCss)) return ["第三方 CSS 须在 Web 限定作用域前完成打包"];
+  const allowed = new Set([...Object.keys(runtimeImports), ...Object.keys(vendorJavascript).map(name => `./${name}`)]);
   try {
-    const source = new Bun.Transpiler({ loader: "js" }).scan(javascript);
-    const [imports] = parse(javascript);
-    if (!source.exports.includes("default") || source.imports.some(item => !Object.hasOwn(runtimeImports, item.path)) || imports.some(item => item.d !== -2 && (!item.n || !Object.hasOwn(runtimeImports, item.n)))) return ["页面须默认导出 React 组件，且只可导入 Chrona 共享运行时"];
+    const transpiler = new Bun.Transpiler({ loader: "js" });
+    for (const text of [javascript, ...Object.values(vendorJavascript)]) {
+      if (inlineReact.test(text)) return ["页面不得内联 React 或 ReactDOM"];
+      const source = transpiler.scan(text);
+      const [imports] = parse(text);
+      if ((text === javascript && !source.exports.includes("default")) || source.imports.some(item => !allowed.has(item.path)) || imports.some(item => item.d !== -2 && (!item.n || !allowed.has(item.n)))) return ["页面须默认导出 React 组件，且只可导入已登记依赖与 Chrona 共享运行时"];
+    }
   } catch (error) {
     console.error(JSON.stringify({ component: "web", event: "invalid_page_source", error: String(error) }));
     return ["页面 JavaScript 无效"];
@@ -152,8 +161,8 @@ export function createPages(deps: Deps) {
       const results = await Promise.allSettled((await load()).map(async page => {
         try { await validate(page, states, tools); }
         catch (error) { if ((error as { code?: string }).code === "conflict") return null; throw error; }
-        const { javascript, css, contracts, ...metadata } = page;
-        if (withRevision) return { ...metadata, hasStyle: !!css };
+        const { javascript, css, vendorCss, vendorJavascript, contracts, ...metadata } = page;
+        if (withRevision) return { ...metadata, hasStyle: Boolean(css || vendorCss), ...(vendorJavascript && Object.keys(vendorJavascript).length ? { hasVendorJavascript: true } : {}) };
         const { module, moduleId, id, title, description, icon } = page;
         return { module, moduleId, id, title, ...(description ? { description } : {}), ...(icon ? { icon } : {}) };
       }));
@@ -177,7 +186,7 @@ export async function describeCatalog(options: { sdk?: boolean; moduleDir?: stri
     "Import { buildChronaPage } from \"@chrona/web-ui/build-page\" in build.ts to bundle a default React component wrapped with defineChronaPage. Import UI and data hooks from \"@chrona/web-ui\". The browser import map supplies React, React DOM, Query and icons.",
     "author.template variant:page supplies complete locked sources and workspace shims (.chrona/, bunfig.toml, tsconfig.json) and writes dist/page.js with bun run build.",
     "Keep list rows compact (ItemRow: max 1 inline primary button + RowActionMenu ⋯ for secondary/destructive actions), cap feeds with BoundedList, and collapse healthy/empty states to a single-line StatusBanner.",
-    "Register page-set {id,title,description?,icon?,layout,javascript,css?,props?,tools?,content?} from the active version. Use the module settings tool for management settings, and verify both themes, both languages, and 1440×900, 1024×768 and 390×844 viewports.",
+    "Register page-set {id,title,description?,icon?,layout,javascript,css?,vendorCss?,vendorJavascript?,props?,tools?,content?} from the active version. Use the module settings tool for management settings, and verify both themes, both languages, and 1440×900, 1024×768 and 390×844 viewports.",
   ] };
   if (!options.sdk) return base;
   const root = options.moduleDir ?? import.meta.dirname;

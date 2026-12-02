@@ -4,7 +4,9 @@
 
 ## 构建与登记
 
-从 `@chrona/web-ui` 导入组件，默认导出 React 组件或 `defineChronaPage(Component)`。使用 `@chrona/web-ui/build-page` 的 `buildChronaPage({ entry, module, css })` 生成 `javascript` 和可选 `css`，保留共享运行时的 ESM 导入。页面源码和样式合计上限为 256 KiB。
+从 `@chrona/web-ui` 导入组件，默认导出 React 组件或 `defineChronaPage(Component)`。使用 `@chrona/web-ui/build-page` 的 `buildChronaPage({ entry, module, css })` 生成 `javascript` 和可选 `css`，保留共享运行时的 ESM 导入。模块自写浏览器端 JS 的构建产物上限为 256 KiB。自写 CSS 单独适用 6 KiB、主题颜色和字号规则。
+
+需要分开交付 npm 依赖时，在 `package.json` 的 `chronaPageVendorJavascript` 中按导入路径列出所需导出，例如 `{ "some-package": ["default", "namedExport"] }`，可用 `["*"]` 导出模块的全部命名导出。直接依赖须由 `bun.lock` 锁定。构建时将包根目录传入 `vendorRoot`，把返回的 `vendorJavascript` 保存为 `dist/` 下对应的文件，并在 `page-set` 同时传入这些文件的内容。使用动态 `import()` 时，浏览器在执行导入后再请求对应依赖文件。依赖样式可通过 `vendorStyles` 构建，随 `vendorCss` 注册，并以 `chronaPageVendorStyles` 记录对应的包入口供 Author 校验。
 
 在应用 `activated` 处理器中调用 `web.page-set`，声明 `id`、`title`、`layout: "document" | "workspace"`、所用的应用 `tools` 及构建结果。可附 `description`、`icon`、JSON `props` 和 `content: { tool }`。模块管理设置通过 owner `settings` 工具提供。构建器合并 CSS 并拒绝 `@import`，Web 在样式响应中统一加上 `module-custom` 层及应用和修订号作用域。CSS 使用组件类和语义 token。
 

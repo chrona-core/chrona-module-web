@@ -28,7 +28,9 @@ function pageComponent(page: Page, attempt: number) {
   const cached = resolved.get(key) ?? components.get(key);
   if (cached) return cached;
   const component = lazy(async () => {
-    const url = `${assets(page, "source")}${attempt ? `&attempt=${attempt}` : ""}`;
+    const url = page.hasVendorJavascript
+      ? `/api/web/pages/${encodeURIComponent(page.module)}/${encodeURIComponent(page.id)}/${encodeURIComponent(page.revision)}/source${attempt ? `?attempt=${attempt}` : ""}`
+      : `${assets(page, "source")}${attempt ? `&attempt=${attempt}` : ""}`;
     const [module] = await Promise.all([import(url), styleFor(page)]);
     if (typeof module.default !== "function") throw new Error(t("页面需要默认导出 React 组件"));
     resolved.set(key, module.default);

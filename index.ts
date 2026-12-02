@@ -1,7 +1,7 @@
 import { applicationCall, chrona, on, readItems } from "chrona";
 import { z } from "zod";
 import { settingsAction, settingsActionResult, settingsView as declarativeSettingsView } from "./declarative-settings";
-import { createPages, pageToolNames, type Caller, type ModuleState, type PageTool } from "./pages";
+import { createPages, pageToolNames, vendorJavascriptFile, type Caller, type ModuleState, type PageTool } from "./pages";
 import { todayView } from "./today";
 import { settingsView, updateSettings } from "./settings";
 import { appOverview, systemApps } from "./app-overview";
@@ -301,13 +301,19 @@ function apiError(error: unknown) {
   const { code = "failed", message = "failed" } = error as { code?: string; message?: string };
   return Response.json({ code, message }, { status: STATUS[code] ?? 502 });
 }
-async function pageSourceResponse(request: Request, module: string, id: string, style: boolean) {
+async function pageSourceResponse(request: Request, module: string, id: string, asset: string, revision?: string) {
   try {
     const page = await pages.get(module, id);
     if (!page) throw Object.assign(new Error("页面不存在"), { code: "not_found" });
-    if (new URL(request.url).searchParams.get("revision") !== page.revision) throw Object.assign(new Error("页面版本已变化"), { code: "conflict" });
-    const css = page.css ? `@layer module-custom { @scope ([data-chrona-app=${JSON.stringify(page.module)}][data-chrona-revision=${JSON.stringify(page.revision)}]) {\n${page.css}\n} }` : "";
-    return new Response(style ? css : page.javascript, { headers: {
+    if ((revision ?? new URL(request.url).searchParams.get("revision")) !== page.revision) throw Object.assign(new Error("页面版本已变化"), { code: "conflict" });
+    const style = asset === "style";
+    let body = asset === "source" ? page.javascript : page.vendorJavascript && Object.hasOwn(page.vendorJavascript, asset) ? page.vendorJavascript[asset] : undefined;
+    if (style) {
+      const stylesheet = [page.vendorCss, page.css].filter(Boolean).join("\n");
+      body = stylesheet ? `@layer module-custom { @scope ([data-chrona-app=${JSON.stringify(page.module)}][data-chrona-revision=${JSON.stringify(page.revision)}]) {\n${stylesheet}\n} }` : "";
+    }
+    if (body === undefined) throw Object.assign(new Error("页面资源不存在"), { code: "not_found" });
+    return new Response(body, { headers: {
       "content-type": style ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8", "cache-control": "private, max-age=31536000, immutable", "x-content-type-options": "nosniff",
     } });
   } catch (error) { return apiError(error); }
@@ -317,8 +323,11 @@ function resourceResponse(request: Request, path: string[]) {
   if (parts === "events") return events();
 
   if (path.length === 4 && path[0] === "pages") {
-    if (path[3] === "source" || path[3] === "style") return pageSourceResponse(request, path[1]!, path[2]!, path[3] === "style");
+    if (path[3] === "source" || path[3] === "style") return pageSourceResponse(request, path[1]!, path[2]!, path[3]);
     if (path[3] === "content") return pageContentResponse(request, path[1]!, path[2]!);
+  }
+  if (path.length === 5 && path[0] === "pages" && (path[4] === "source" || vendorJavascriptFile.test(path[4]!))) {
+    return pageSourceResponse(request, path[1]!, path[2]!, path[4]!, path[3]!);
   }
 }
 async function apiResponse(request: Request, path: string[]) {

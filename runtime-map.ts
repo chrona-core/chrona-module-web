@@ -10,4 +10,4 @@ export const runtimeImports = {
 
 export const importMap = JSON.stringify({ imports: runtimeImports });
 export const inlineReact = /__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE|reconcilerVersion/;
-export const pageSourceLimit = 256 * 1024;
+export const pageJavascriptLimit = 256 * 1024;

@@ -2,7 +2,7 @@
 // index.ts
 import { applicationCall, chrona, on, readItems as readItems5 } from "chrona";
 
-// node_modules/zod/v4/core/core.js
+// ../chrona-module-web/node_modules/zod/v4/core/core.js
 var NEVER = Object.freeze({
   status: "aborted"
 });
@@ -78,7 +78,7 @@ function config(newConfig) {
     Object.assign(globalConfig, newConfig);
   return globalConfig;
 }
-// node_modules/zod/v4/core/util.js
+// ../chrona-module-web/node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
   const numericValues = Object.values(entries).filter((v) => typeof v === "number");
   const values = Object.entries(entries).filter(([k, _]) => numericValues.indexOf(+k) === -1).map(([_, v]) => v);
@@ -470,7 +470,7 @@ function issue(...args) {
   return { ...iss };
 }
 
-// node_modules/zod/v4/core/errors.js
+// ../chrona-module-web/node_modules/zod/v4/core/errors.js
 var initializer = (inst, def) => {
   inst.name = "$ZodError";
   Object.defineProperty(inst, "_zod", {
@@ -536,7 +536,7 @@ function formatError(error, mapper = (issue) => issue.message) {
   return fieldErrors;
 }
 
-// node_modules/zod/v4/core/parse.js
+// ../chrona-module-web/node_modules/zod/v4/core/parse.js
 var _parse = (_Err) => (schema, value, _ctx, _params) => {
   const ctx = _ctx ? Object.assign(_ctx, { async: false }) : { async: false };
   const result = schema._zod.run({ value, issues: [] }, ctx);
@@ -613,7 +613,7 @@ var _safeEncodeAsync = (_Err) => async (schema, value, _ctx) => {
 var _safeDecodeAsync = (_Err) => async (schema, value, _ctx) => {
   return _safeParseAsync(_Err)(schema, value, _ctx);
 };
-// node_modules/zod/v4/core/regexes.js
+// ../chrona-module-web/node_modules/zod/v4/core/regexes.js
 var cuid = /^[cC][^\s-]{8,}$/;
 var cuid2 = /^[0-9a-z]+$/;
 var ulid = /^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/;
@@ -669,7 +669,7 @@ var boolean = /^(?:true|false)$/i;
 var lowercase = /^[^A-Z]*$/;
 var uppercase = /^[^a-z]*$/;
 
-// node_modules/zod/v4/core/checks.js
+// ../chrona-module-web/node_modules/zod/v4/core/checks.js
 var $ZodCheck = /* @__PURE__ */ $constructor("$ZodCheck", (inst, def) => {
   var _a;
   inst._zod ?? (inst._zod = {});
@@ -1058,7 +1058,7 @@ var $ZodCheckOverwrite = /* @__PURE__ */ $constructor("$ZodCheckOverwrite", (ins
   };
 });
 
-// node_modules/zod/v4/core/doc.js
+// ../chrona-module-web/node_modules/zod/v4/core/doc.js
 class Doc {
   constructor(args = []) {
     this.content = [];
@@ -1096,14 +1096,14 @@ class Doc {
   }
 }
 
-// node_modules/zod/v4/core/versions.js
+// ../chrona-module-web/node_modules/zod/v4/core/versions.js
 var version = {
   major: 4,
   minor: 3,
   patch: 6
 };
 
-// node_modules/zod/v4/core/schemas.js
+// ../chrona-module-web/node_modules/zod/v4/core/schemas.js
 var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
   var _a;
   inst ?? (inst = {});
@@ -2471,7 +2471,7 @@ function handleRefineResult(result, payload, input, inst) {
     payload.issues.push(issue(_iss));
   }
 }
-// node_modules/zod/v4/core/registries.js
+// ../chrona-module-web/node_modules/zod/v4/core/registries.js
 var _a;
 var $output = Symbol("ZodOutput");
 var $input = Symbol("ZodInput");
@@ -2521,7 +2521,7 @@ function registry() {
 }
 (_a = globalThis).__zod_globalRegistry ?? (_a.__zod_globalRegistry = registry());
 var globalRegistry = globalThis.__zod_globalRegistry;
-// node_modules/zod/v4/core/api.js
+// ../chrona-module-web/node_modules/zod/v4/core/api.js
 function _string(Class, params) {
   return new Class({
     type: "string",
@@ -2970,7 +2970,7 @@ function _check(fn, params) {
   ch._zod.check = fn;
   return ch;
 }
-// node_modules/zod/v4/core/to-json-schema.js
+// ../chrona-module-web/node_modules/zod/v4/core/to-json-schema.js
 function initializeContext(params) {
   let target = params?.target ?? "draft-2020-12";
   if (target === "draft-4")
@@ -3315,7 +3315,7 @@ var createStandardJSONSchemaMethod = (schema, io, processors = {}) => (params) =
   extractDefs(ctx, schema);
   return finalize(ctx, schema);
 };
-// node_modules/zod/v4/core/json-schema-processors.js
+// ../chrona-module-web/node_modules/zod/v4/core/json-schema-processors.js
 var formatMap = {
   guid: "uuid",
   url: "uri",
@@ -3641,7 +3641,7 @@ var optionalProcessor = (schema, ctx, _json, params) => {
   const seen = ctx.seen.get(schema);
   seen.ref = def.innerType;
 };
-// node_modules/zod/v4/classic/iso.js
+// ../chrona-module-web/node_modules/zod/v4/classic/iso.js
 var ZodISODateTime = /* @__PURE__ */ $constructor("ZodISODateTime", (inst, def) => {
   $ZodISODateTime.init(inst, def);
   ZodStringFormat.init(inst, def);
@@ -3671,7 +3671,7 @@ function duration2(params) {
   return _isoDuration(ZodISODuration, params);
 }
 
-// node_modules/zod/v4/classic/errors.js
+// ../chrona-module-web/node_modules/zod/v4/classic/errors.js
 var initializer2 = (inst, issues) => {
   $ZodError.init(inst, issues);
   inst.name = "ZodError";
@@ -3706,7 +3706,7 @@ var ZodRealError = $constructor("ZodError", initializer2, {
   Parent: Error
 });
 
-// node_modules/zod/v4/classic/parse.js
+// ../chrona-module-web/node_modules/zod/v4/classic/parse.js
 var parse3 = /* @__PURE__ */ _parse(ZodRealError);
 var parseAsync2 = /* @__PURE__ */ _parseAsync(ZodRealError);
 var safeParse2 = /* @__PURE__ */ _safeParse(ZodRealError);
@@ -3720,7 +3720,7 @@ var safeDecode = /* @__PURE__ */ _safeDecode(ZodRealError);
 var safeEncodeAsync = /* @__PURE__ */ _safeEncodeAsync(ZodRealError);
 var safeDecodeAsync = /* @__PURE__ */ _safeDecodeAsync(ZodRealError);
 
-// node_modules/zod/v4/classic/schemas.js
+// ../chrona-module-web/node_modules/zod/v4/classic/schemas.js
 var ZodType = /* @__PURE__ */ $constructor("ZodType", (inst, def) => {
   $ZodType.init(inst, def);
   Object.assign(inst["~standard"], {
@@ -4379,7 +4379,7 @@ import { createHash } from "crypto";
 import { mkdir, readFile, rename, writeFile } from "fs/promises";
 import { join } from "path";
 
-// node_modules/es-module-lexer/dist/lexer.asm.js
+// ../chrona-module-web/node_modules/es-module-lexer/dist/lexer.asm.js
 var e;
 var a;
 var r;
@@ -6427,10 +6427,12 @@ var runtimeImports = {
 };
 var importMap = JSON.stringify({ imports: runtimeImports });
 var inlineReact = /__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE|reconcilerVersion/;
-var pageSourceLimit = 256 * 1024;
+var pageJavascriptLimit = 256 * 1024;
 
 // pages.ts
 var slug = string2().regex(/^[a-z][a-z0-9-]{0,40}$/);
+var vendorJavascriptFile = /^vendor-(?:0|[1-9]\d*)\.js$/;
+var customCssLimit = 6 * 1024;
 var pageDefinition = object({
   id: slug,
   title: string2().trim().min(1).max(80),
@@ -6439,6 +6441,8 @@ var pageDefinition = object({
   icon: slug.optional(),
   javascript: string2().min(1),
   css: string2().optional(),
+  vendorCss: string2().optional(),
+  vendorJavascript: record(string2().regex(vendorJavascriptFile), string2().min(1)).optional(),
   props: record(string2(), unknown()).default({}),
   tools: array(slug).refine((items) => new Set(items).size === items.length, "Duplicate tools").default([]),
   content: object({ tool: slug }).strict().optional()
@@ -6458,16 +6462,24 @@ function pageErrors(input) {
   const parsed = pageDefinition.safeParse(input);
   if (!parsed.success)
     return parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
-  const { javascript, css } = parsed.data;
-  if (Buffer.byteLength(javascript) + Buffer.byteLength(css ?? "") > pageSourceLimit)
-    return ["\u9875\u9762 JavaScript \u4E0E CSS \u5408\u8BA1\u4E0D\u5F97\u8D85\u8FC7 256 KiB"];
-  if (inlineReact.test(javascript))
-    return ["\u9875\u9762\u4E0D\u5F97\u5185\u8054 React \u6216 ReactDOM"];
+  const { javascript, css, vendorCss, vendorJavascript = {} } = parsed.data;
+  if (Buffer.byteLength(javascript) > pageJavascriptLimit)
+    return ["\u9875\u9762 JavaScript \u4E0D\u5F97\u8D85\u8FC7 256 KiB"];
+  if (Buffer.byteLength(css ?? "") > customCssLimit)
+    return ["\u6A21\u5757\u81EA\u5199 CSS \u4E0D\u5F97\u8D85\u8FC7 6 KiB"];
+  if (vendorCss && /@(?:import|scope)\b/i.test(vendorCss))
+    return ["\u7B2C\u4E09\u65B9 CSS \u987B\u5728 Web \u9650\u5B9A\u4F5C\u7528\u57DF\u524D\u5B8C\u6210\u6253\u5305"];
+  const allowed = new Set([...Object.keys(runtimeImports), ...Object.keys(vendorJavascript).map((name) => `./${name}`)]);
   try {
-    const source = new Bun.Transpiler({ loader: "js" }).scan(javascript);
-    const [imports] = parse4(javascript);
-    if (!source.exports.includes("default") || source.imports.some((item) => !Object.hasOwn(runtimeImports, item.path)) || imports.some((item) => item.d !== -2 && (!item.n || !Object.hasOwn(runtimeImports, item.n))))
-      return ["\u9875\u9762\u987B\u9ED8\u8BA4\u5BFC\u51FA React \u7EC4\u4EF6\uFF0C\u4E14\u53EA\u53EF\u5BFC\u5165 Chrona \u5171\u4EAB\u8FD0\u884C\u65F6"];
+    const transpiler = new Bun.Transpiler({ loader: "js" });
+    for (const text of [javascript, ...Object.values(vendorJavascript)]) {
+      if (inlineReact.test(text))
+        return ["\u9875\u9762\u4E0D\u5F97\u5185\u8054 React \u6216 ReactDOM"];
+      const source = transpiler.scan(text);
+      const [imports] = parse4(text);
+      if (text === javascript && !source.exports.includes("default") || source.imports.some((item) => !allowed.has(item.path)) || imports.some((item) => item.d !== -2 && (!item.n || !allowed.has(item.n))))
+        return ["\u9875\u9762\u987B\u9ED8\u8BA4\u5BFC\u51FA React \u7EC4\u4EF6\uFF0C\u4E14\u53EA\u53EF\u5BFC\u5165\u5DF2\u767B\u8BB0\u4F9D\u8D56\u4E0E Chrona \u5171\u4EAB\u8FD0\u884C\u65F6"];
+    }
   } catch (error) {
     console.error(JSON.stringify({ component: "web", event: "invalid_page_source", error: String(error) }));
     return ["\u9875\u9762 JavaScript \u65E0\u6548"];
@@ -6602,9 +6614,9 @@ function createPages(deps) {
               return null;
             throw error;
           }
-          const { javascript, css, contracts, ...metadata } = page;
+          const { javascript, css, vendorCss, vendorJavascript, contracts, ...metadata } = page;
           if (withRevision)
-            return { ...metadata, hasStyle: !!css };
+            return { ...metadata, hasStyle: Boolean(css || vendorCss), ...vendorJavascript && Object.keys(vendorJavascript).length ? { hasVendorJavascript: true } : {} };
           const { module, moduleId, id, title, description, icon } = page;
           return { module, moduleId, id, title, ...description ? { description } : {}, ...icon ? { icon } : {} };
         }));
@@ -6637,7 +6649,7 @@ async function describeCatalog(options = {}) {
     'Import { buildChronaPage } from "@chrona/web-ui/build-page" in build.ts to bundle a default React component wrapped with defineChronaPage. Import UI and data hooks from "@chrona/web-ui". The browser import map supplies React, React DOM, Query and icons.',
     "author.template variant:page supplies complete locked sources and workspace shims (.chrona/, bunfig.toml, tsconfig.json) and writes dist/page.js with bun run build.",
     "Keep list rows compact (ItemRow: max 1 inline primary button + RowActionMenu \u22EF for secondary/destructive actions), cap feeds with BoundedList, and collapse healthy/empty states to a single-line StatusBanner.",
-    "Register page-set {id,title,description?,icon?,layout,javascript,css?,props?,tools?,content?} from the active version. Use the module settings tool for management settings, and verify both themes, both languages, and 1440\xD7900, 1024\xD7768 and 390\xD7844 viewports."
+    "Register page-set {id,title,description?,icon?,layout,javascript,css?,vendorCss?,vendorJavascript?,props?,tools?,content?} from the active version. Use the module settings tool for management settings, and verify both themes, both languages, and 1440\xD7900, 1024\xD7768 and 390\xD7844 viewports."
   ] };
   if (!options.sdk)
     return base;
@@ -6785,7 +6797,7 @@ function decodeBase64(value, limit = MAX_ATTACHMENT_BYTES) {
   return bytes;
 }
 
-// node_modules/hono/dist/http-exception.js
+// ../chrona-module-web/node_modules/hono/dist/http-exception.js
 var HTTPException = class extends Error {
   res;
   status;
@@ -6804,15 +6816,15 @@ var HTTPException = class extends Error {
   }
 };
 
-// node_modules/hono/dist/request/constants.js
+// ../chrona-module-web/node_modules/hono/dist/request/constants.js
 var GET_MATCH_RESULT = Symbol();
 
-// node_modules/hono/dist/utils/buffer.js
+// ../chrona-module-web/node_modules/hono/dist/utils/buffer.js
 var bufferToFormData = (arrayBuffer, contentType) => {
   return new Response(arrayBuffer, { headers: { "Content-Type": contentType.replace(/^[^;]+/, (mediaType) => mediaType.toLowerCase()) } }).formData();
 };
 
-// node_modules/hono/dist/utils/body.js
+// ../chrona-module-web/node_modules/hono/dist/utils/body.js
 var MAX_NESTED_OBJECTS = 1e4;
 var isRawRequest = (request) => ("headers" in request);
 var parseBody = async (request, options = Object.create(null)) => {
@@ -6891,7 +6903,7 @@ var throwNestingLimitExceeded = () => {
   throw new Error("Nesting limit exceeded");
 };
 
-// node_modules/hono/dist/utils/url.js
+// ../chrona-module-web/node_modules/hono/dist/utils/url.js
 var splitPath = (path) => {
   const paths = path.split("/");
   if (paths[0] === "")
@@ -7099,7 +7111,7 @@ var getQueryParams = (url, key) => {
 };
 var decodeURIComponent_ = decodeURIComponent;
 
-// node_modules/hono/dist/request.js
+// ../chrona-module-web/node_modules/hono/dist/request.js
 var HonoRequest = class {
   raw;
   #validatedData;
@@ -7206,7 +7218,7 @@ var HonoRequest = class {
   }
 };
 
-// node_modules/hono/dist/utils/html.js
+// ../chrona-module-web/node_modules/hono/dist/utils/html.js
 var HtmlEscapedCallbackPhase = {
   Stringify: 1,
   BeforeStream: 2,
@@ -7243,7 +7255,7 @@ var resolveCallback = async (str, phase, preserveCallbacks, context, buffer) => 
     return resStr;
 };
 
-// node_modules/hono/dist/context.js
+// ../chrona-module-web/node_modules/hono/dist/context.js
 var TEXT_PLAIN = "text/plain; charset=UTF-8";
 var setDefaultContentType = (contentType, headers) => {
   return {
@@ -7410,7 +7422,7 @@ var Context = class {
   };
 };
 
-// node_modules/hono/dist/compose.js
+// ../chrona-module-web/node_modules/hono/dist/compose.js
 var compose = (middleware, onError, onNotFound) => {
   return (context, next) => {
     let index = -1;
@@ -7447,11 +7459,11 @@ var compose = (middleware, onError, onNotFound) => {
   };
 };
 
-// node_modules/hono/dist/helper/route/index.js
+// ../chrona-module-web/node_modules/hono/dist/helper/route/index.js
 var matchedRoutes = (c) => c.req[GET_MATCH_RESULT][0].map(([[, route]]) => route);
 var routePath = (c, index) => matchedRoutes(c).at(index ?? c.req.routeIndex)?.path ?? "";
 
-// node_modules/hono/dist/router.js
+// ../chrona-module-web/node_modules/hono/dist/router.js
 var METHODS = [
   "get",
   "post",
@@ -7465,10 +7477,10 @@ var MESSAGE_MATCHER_IS_ALREADY_BUILT = "Can not add a route since the matcher is
 var UnsupportedPathError = class extends Error {
 };
 
-// node_modules/hono/dist/utils/constants.js
+// ../chrona-module-web/node_modules/hono/dist/utils/constants.js
 var COMPOSED_HANDLER = "__COMPOSED_HANDLER";
 
-// node_modules/hono/dist/utils/mount.js
+// ../chrona-module-web/node_modules/hono/dist/utils/mount.js
 var countTrailingSlashes = (path) => {
   let index = path.length;
   while (index > 0 && path.charCodeAt(index - 1) === 47)
@@ -7523,7 +7535,7 @@ var createMountedRequest = (c, pathPrefix, routePath) => {
   return new Request(url, c.req.raw);
 };
 
-// node_modules/hono/dist/hono-base.js
+// ../chrona-module-web/node_modules/hono/dist/hono-base.js
 var notFoundHandler = (c) => {
   return c.text("404 Not Found", 404);
 };
@@ -7735,10 +7747,10 @@ var Hono = class Hono {
   };
 };
 
-// node_modules/hono/dist/router/utils.js
+// ../chrona-module-web/node_modules/hono/dist/router/utils.js
 var createNullObject = () => Object.create(null);
 
-// node_modules/hono/dist/router/reg-exp-router/matcher.js
+// ../chrona-module-web/node_modules/hono/dist/router/reg-exp-router/matcher.js
 var emptyParam = [];
 function match(method, path) {
   const matchers = this.buildAllMatchers();
@@ -7757,7 +7769,7 @@ function match(method, path) {
   return match(method, path);
 }
 
-// node_modules/hono/dist/router/reg-exp-router/node.js
+// ../chrona-module-web/node_modules/hono/dist/router/reg-exp-router/node.js
 var LABEL_REG_EXP_STR = "[^/]+";
 var ONLY_WILDCARD_REG_EXP_STR = "[^]*";
 var TAIL_WILDCARD_REG_EXP_STR = "(?:|/[^]*)";
@@ -7858,7 +7870,7 @@ var Node = class Node {
   }
 };
 
-// node_modules/hono/dist/router/reg-exp-router/trie.js
+// ../chrona-module-web/node_modules/hono/dist/router/reg-exp-router/trie.js
 var Trie = class {
   #context = { varIndex: 0 };
   #root = new Node;
@@ -7936,7 +7948,7 @@ var Trie = class {
   }
 };
 
-// node_modules/hono/dist/router/reg-exp-router/router.js
+// ../chrona-module-web/node_modules/hono/dist/router/reg-exp-router/router.js
 function endsWithWildcard(keys) {
   const tail = keys[keys.length - 1];
   return tail === "[^]*" || tail === "(?:|/[^]*)";
@@ -8029,7 +8041,7 @@ var RegExpRouter = class {
   }
 };
 
-// node_modules/hono/dist/router/smart-router/router.js
+// ../chrona-module-web/node_modules/hono/dist/router/smart-router/router.js
 var SmartRouter = class {
   name = "SmartRouter";
   #routers = [];
@@ -8082,7 +8094,7 @@ var SmartRouter = class {
   }
 };
 
-// node_modules/hono/dist/router/trie-router/node.js
+// ../chrona-module-web/node_modules/hono/dist/router/trie-router/node.js
 var emptyParams = createNullObject();
 var order = 0;
 var Node2 = class Node {
@@ -8221,7 +8233,7 @@ var Node2 = class Node {
   }
 };
 
-// node_modules/hono/dist/router/trie-router/router.js
+// ../chrona-module-web/node_modules/hono/dist/router/trie-router/router.js
 var TrieRouter = class {
   name = "TrieRouter";
   #node = new Node2;
@@ -8234,7 +8246,7 @@ var TrieRouter = class {
   }
 };
 
-// node_modules/hono/dist/hono.js
+// ../chrona-module-web/node_modules/hono/dist/hono.js
 var Hono2 = class extends Hono {
   constructor(options = {}) {
     super(options);
@@ -8251,7 +8263,7 @@ import { createHash as createHash3, randomBytes as randomBytes2, timingSafeEqual
 import { readFileSync, unlinkSync } from "fs";
 import { join as join3 } from "path";
 
-// node_modules/hono/dist/middleware/body-limit/index.js
+// ../chrona-module-web/node_modules/hono/dist/middleware/body-limit/index.js
 var ERROR_MESSAGE = "Payload Too Large";
 var bodyLimit = (options) => {
   const onError = options.onError || (() => {
@@ -8288,7 +8300,7 @@ var bodyLimit = (options) => {
   };
 };
 
-// node_modules/hono/dist/utils/cookie.js
+// ../chrona-module-web/node_modules/hono/dist/utils/cookie.js
 var validCookieNameRegEx = /^[\w!#$%&'*.^`|~+-]+$/;
 var relaxedCookieNameRegEx = /^[!#-:<>-[\]-~]+$/;
 var validCookieValueRegEx = /^[ !#-:<-[\]-~]*$/;
@@ -8388,7 +8400,7 @@ var serialize = (name, value, opt) => {
   return _serialize(name, value, opt);
 };
 
-// node_modules/hono/dist/helper/cookie/index.js
+// ../chrona-module-web/node_modules/hono/dist/helper/cookie/index.js
 var getCookie = (c, key, prefix) => {
   const cookie = c.req.raw.headers.get("Cookie");
   if (typeof key === "string") {
@@ -9596,17 +9608,25 @@ function apiError(error) {
   const { code = "failed", message = "failed" } = error;
   return Response.json({ code, message }, { status: STATUS[code] ?? 502 });
 }
-async function pageSourceResponse(request, module, id, style) {
+async function pageSourceResponse(request, module, id, asset, revision) {
   try {
     const page = await pages.get(module, id);
     if (!page)
       throw Object.assign(new Error("\u9875\u9762\u4E0D\u5B58\u5728"), { code: "not_found" });
-    if (new URL(request.url).searchParams.get("revision") !== page.revision)
+    if ((revision ?? new URL(request.url).searchParams.get("revision")) !== page.revision)
       throw Object.assign(new Error("\u9875\u9762\u7248\u672C\u5DF2\u53D8\u5316"), { code: "conflict" });
-    const css = page.css ? `@layer module-custom { @scope ([data-chrona-app=${JSON.stringify(page.module)}][data-chrona-revision=${JSON.stringify(page.revision)}]) {
-${page.css}
+    const style = asset === "style";
+    let body = asset === "source" ? page.javascript : page.vendorJavascript && Object.hasOwn(page.vendorJavascript, asset) ? page.vendorJavascript[asset] : undefined;
+    if (style) {
+      const stylesheet = [page.vendorCss, page.css].filter(Boolean).join(`
+`);
+      body = stylesheet ? `@layer module-custom { @scope ([data-chrona-app=${JSON.stringify(page.module)}][data-chrona-revision=${JSON.stringify(page.revision)}]) {
+${stylesheet}
 } }` : "";
-    return new Response(style ? css : page.javascript, { headers: {
+    }
+    if (body === undefined)
+      throw Object.assign(new Error("\u9875\u9762\u8D44\u6E90\u4E0D\u5B58\u5728"), { code: "not_found" });
+    return new Response(body, { headers: {
       "content-type": style ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8",
       "cache-control": "private, max-age=31536000, immutable",
       "x-content-type-options": "nosniff"
@@ -9621,9 +9641,12 @@ function resourceResponse(request, path) {
     return events();
   if (path.length === 4 && path[0] === "pages") {
     if (path[3] === "source" || path[3] === "style")
-      return pageSourceResponse(request, path[1], path[2], path[3] === "style");
+      return pageSourceResponse(request, path[1], path[2], path[3]);
     if (path[3] === "content")
       return pageContentResponse(request, path[1], path[2]);
+  }
+  if (path.length === 5 && path[0] === "pages" && (path[4] === "source" || vendorJavascriptFile.test(path[4]))) {
+    return pageSourceResponse(request, path[1], path[2], path[4], path[3]);
   }
 }
 async function apiResponse(request, path) {

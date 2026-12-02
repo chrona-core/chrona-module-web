@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { buildChronaPage } from "./sdk/build-page";
 import { createPages, pageErrors, type ModuleState, type PageTool } from "./pages";
 import { systemCall } from "./src/system/adapter";
 import { toolArguments } from "./src/system/forms";
@@ -34,6 +36,41 @@ test("page metadata survives restart and executable payloads stay within the byt
   const { revision } = await f.pages.tool("page-set", { ...input, description: "  Project status  ", icon: "folder", css }, f.caller) as { revision: string };
   expect(await createPages(f.deps).get("alpha", "main")).toMatchObject({ revision, description: "Project status", icon: "folder", css });
   await expect(f.pages.tool("page-set", { ...input, css: "x".repeat(256 * 1024) }, f.caller)).rejects.toMatchObject({ code: "invalid" });
+});
+test("the page builder counts dynamically imported local code and emits npm dependencies separately", async () => {
+  const root = await mkdtemp("/tmp/chrona-page-build-"); dirs.push(root);
+  const entry = join(root, "page.js");
+  const payload = `export const payload = "${"x".repeat(256 * 1024)}";`;
+  const vendor = { "fixture-dependency": ["payload"] };
+  await Bun.write(join(root, "package.json"), JSON.stringify({ dependencies: { "fixture-dependency": "1.0.0" }, chronaPageVendorJavascript: vendor }));
+  await Bun.write(join(root, "bun.lock"), "{}");
+  await Bun.write(join(root, "node_modules/fixture-dependency/package.json"), '{"name":"fixture-dependency","main":"index.js"}');
+  await Bun.write(join(root, "node_modules/fixture-dependency/index.js"), payload);
+  await Bun.write(entry, 'export default () => import("fixture-dependency");');
+  const bundled = await buildChronaPage({ entry, module: "alpha", vendorRoot: root });
+  expect(Buffer.byteLength(bundled.javascript)).toBeLessThan(256 * 1024);
+  expect(Buffer.byteLength(bundled.vendorJavascript!["vendor-0.js"]!)).toBeGreaterThan(256 * 1024);
+  expect(pageErrors({ ...input, ...bundled })).toEqual([]);
+
+  await Bun.write(join(root, "local.js"), payload);
+  await Bun.write(entry, 'export default () => import("./local.js");');
+  await expect(buildChronaPage({ entry, module: "alpha", vendorRoot: root })).rejects.toThrow("Page JavaScript exceeds 256 KiB");
+});
+test("registered dependency files and styles have a separate byte count from the page entry", async () => {
+  const f = await fixture();
+  const javascript = 'export default () => import("./vendor-0.js");';
+  const vendorJavascript = { "vendor-0.js": 'export const payload = "' + 'x'.repeat(256 * 1024) + '";' };
+  const vendorCss = '.vendor { color: #fff; }'.repeat(350);
+  await f.pages.tool("page-set", { ...input, javascript, vendorJavascript, vendorCss }, f.caller);
+  expect(await f.pages.get("alpha", "main")).toMatchObject({ javascript, vendorJavascript, vendorCss });
+  const [metadata] = await f.pages.list(true);
+  expect(metadata).toMatchObject({ hasStyle: true, hasVendorJavascript: true });
+  expect(metadata).not.toHaveProperty("vendorJavascript");
+  for (const patch of [
+    { vendorJavascript: {} },
+    { vendorJavascript: { "vendor-0.js": 'export const load = () => import("../another-page/vendor-0.js");' } },
+    { javascript: `/*${'x'.repeat(256 * 1024)}*/${javascript}` },
+  ]) await expect(f.pages.tool("page-set", { ...input, javascript, vendorJavascript, ...patch }, f.caller)).rejects.toMatchObject({ code: "invalid" });
 });
 test("pause, resume, restart, owner replacement and rollback retain exact version ownership", async () => {
   const f = await fixture(); await f.pages.tool("page-set", input, f.caller);
