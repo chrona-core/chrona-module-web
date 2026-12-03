@@ -374,15 +374,14 @@ describe("browser auth request boundaries", () => {
     }
   });
 
-  test("bounds bad attempts globally and per endpoint, then recovers after the window", async () => {
+  test("isolates valid login attempts by socket peer and recovers after the window", async () => {
     const f = await fixture("key");
     for (let i = 0; i < 10; i++) expect((await f.post("setup", { password: "short" }, { authorization: "Bearer key" })).status).toBe(400);
-    const limited = await f.post("setup", { password }, { authorization: "Bearer key" });
-    expect(limited.status).toBe(429); expect(limited.headers.get("retry-after")).toBe("300");
-    f.advance(5 * 60_000);
     expect((await f.post("setup", { password }, { authorization: "Bearer key" })).status).toBe(200);
     for (let i = 0; i < 10; i++) expect((await f.post("login", { password: "wrong password" })).status).toBe(401);
-    expect((await f.post("login", { password })).status).toBe(429);
+    const limited = await f.post("login", { password }, { "x-forwarded-for": "203.0.113.23" });
+    expect(limited.status).toBe(429); expect(limited.headers.get("retry-after")).toBe("300");
+    expect((await f.post("login", { password }, {}, "203.0.113.23")).status).toBe(200);
     f.advance(5 * 60_000);
     expect((await f.post("login", { password })).status).toBe(200);
   });

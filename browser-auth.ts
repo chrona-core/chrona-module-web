@@ -66,15 +66,19 @@ async function input(c: AuthContext) {
   } finally { reader.releaseLock(); }
   try { return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown; } catch { return null; }
 }
-/** Fixed-size counters bound hashing globally and per endpoint without attacker-controlled peer maps. */
 function createAttemptLimiter(now: () => number) {
-  let start = now(), total = 0;
+  const windowMs = 5 * 60_000;
+  let start = now();
   const attempts = new Map<string, number>();
-  return (path: string) => {
-    if (now() - start >= 5 * 60_000) { start = now(); total = 0; attempts.clear(); }
-    const count = attempts.get(path) ?? 0;
-    if (total >= 30 || count >= 10) return false;
-    total++; attempts.set(path, count + 1);
+  return (c: AuthContext, path: string) => {
+    const at = now();
+    if (at - start >= windowMs) { start = at; attempts.clear(); }
+    const peer = c.env?.server?.requestIP?.(c.req.raw)?.address ?? "unknown";
+    const key = `${path}:${peer}`, count = attempts.get(key) ?? 0;
+    if (count >= 10) return false;
+    // Cap memory independently of the store's bounded password-verification queue.
+    if (!count && attempts.size >= 4096) attempts.delete(attempts.keys().next().value!);
+    attempts.set(key, count + 1);
     return true;
   };
 }
@@ -114,7 +118,7 @@ export async function createBrowserAuth(options: { dataDir: string; apiKey?: str
   router.get("/status", c => c.json(status(c)));
   router.post("/setup-link", async c => {
     if (store.passwordSet()) return c.json({ error: "A browser password is already configured" }, 409);
-    if (!allowAttempt("setup-link")) return c.json({ error: "Too many setup attempts" }, 429);
+    if (!allowAttempt(c, "setup-link")) return c.json({ error: "Too many setup attempts" }, 429);
     const value = await input(c);
     if (value === "too_large") return c.json({ error: "Authentication request is too large" }, 413);
     const token = z.object({ token: setupToken }).strict().safeParse(value);
@@ -143,12 +147,12 @@ export async function createBrowserAuth(options: { dataDir: string; apiKey?: str
   });
   for (const operation of ["setup", "login", "password"] as const) router.post(`/${operation}`, async c => {
     if (operation === "setup" && !canSetup(c)) return c.json({ error: "Owner setup authorization required" }, 403);
-    if (!allowAttempt(operation)) { c.header("Retry-After", "300"); return c.json({ error: "Too many authentication attempts; try again later" }, 429); }
     if (operation === "password" && !store.authenticated(sessionToken(c))) return c.json({ error: "Password session required" }, 401);
     const value = await input(c);
     if (value === "too_large") return c.json({ error: "Authentication request is too large" }, 413);
     const parsed = operationSchemas[operation].safeParse(value);
     if (!parsed.success) return c.json({ error: "Expected a JSON password between 10 and 256 characters" }, 400);
+    if (!allowAttempt(c, operation)) { c.header("Retry-After", "300"); return c.json({ error: "Too many authentication attempts; try again later" }, 429); }
     try {
       let token: string;
       if (operation === "setup") {
