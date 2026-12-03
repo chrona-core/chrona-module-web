@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { House, Grid2X2, MessageCircle, Settings2, PanelLeftClose, PanelLeftOpen, Monitor, Moon, Sun } from "lucide-react";
+import { House, Grid2X2, MessageCircle, Settings2, PanelLeftClose, PanelLeftOpen, Monitor, Moon, Sun, Cpu } from "lucide-react";
 import { Menu } from "@base-ui/react/menu";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { Button } from "./controls";
@@ -12,11 +12,13 @@ const primaryNavigation = [
   { href: "/", label: "今日", Icon: House },
   { href: "/chat", label: "对话", Icon: MessageCircle },
   { href: "/apps", label: "应用", Icon: Grid2X2 },
+  { href: "/settings/providers", label: "模型", Icon: Cpu },
 ];
 const mobileNavigation = [...primaryNavigation, { href: "/settings", label: "设置", Icon: Settings2 }];
 function activeNavigation(path: string) {
   if (path === "/" || path === "/today") return "/";
   if (path.startsWith("/chat") || path === "/p/chat/main") return "/chat";
+  if (path === "/settings/providers") return "/settings/providers";
   if (path.startsWith("/settings")) return "/settings";
   if (/^\/(activity|history|sessions|modules)(\/|$)/.test(path)) return "/activity";
   return "/apps";
@@ -72,7 +74,7 @@ export function AppShell({ authenticated, path, pageTitle, pageActions, layout, 
   const [pinDialogOpen, setPinDialogOpen] = useState(false);
   const current = activeNavigation(path);
   const title = mobileNavigation.find(item => item.href === current)?.label ?? "系统与活动";
-  const context = pageTitle ? `${t("应用")} / ${pageTitle}` : t(title);
+  const context = pageTitle ? `${t("应用")} / ${pageTitle}` : path.startsWith("/modules/") || path === "/settings/providers" ? t(title) : "";
   useEffect(() => { document.title = authenticated ? `${pageTitle ?? t(title)} · Chrona` : "Chrona"; }, [authenticated, pageTitle, title, t]);
   const toggleRail = () => {
     if (window.matchMedia("(min-width: 768px) and (max-width: 1120px)").matches) {

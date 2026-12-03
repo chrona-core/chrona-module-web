@@ -15,12 +15,10 @@ var runtimeImports = {
 };
 var importMap = JSON.stringify({ imports: runtimeImports });
 var inlineReact = /__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE|reconcilerVersion/;
+var pageCustomCssLimit = 64 * 1024;
 var pageJavascriptLimit = 256 * 1024;
 
 // sdk/build-page.ts
-var customCssLimit = 6 * 1024;
-var rawColorPattern = /#[0-9a-f]{3,8}(?![\da-z_-])|\b(?:rgba?|hsla?)\s*\(/i;
-var tinyFontPattern = /font-size\s*:\s*(?:(?:[0-9]|1[01])(?:\.\d+)?px|0?\.[0-6]\d*rem)\b/i;
 var vendorSpecifier = /^(?:@[\w-][\w.-]*\/)?[\w-][\w.-]*(?:\/[\w-][\w.-]*)*$/;
 var exportName = /^(?:[$A-Z_a-z][$\w]*|\*)$/;
 var javascriptLoaders = new Set(["js", "jsx", "ts", "tsx"]);
@@ -95,14 +93,8 @@ async function buildChronaPage({ entry, module, css, vendorStyles = [], vendorRo
     throw new Error("Bundle CSS imports before scoping");
   const stylesheet = styles.join(`
 `).trim();
-  if (stylesheet) {
-    if (Buffer.byteLength(stylesheet) > customCssLimit)
-      throw new Error("Custom page CSS exceeds 6 KiB; compose @chrona/web-ui slot components instead");
-    if (rawColorPattern.test(stylesheet))
-      throw new Error("Custom page CSS must use semantic var(--*) tokens instead of hard-coded colors");
-    if (tinyFontPattern.test(stylesheet))
-      throw new Error("Custom page CSS must keep font-size >= 12px (0.75rem)");
-  }
+  if (Buffer.byteLength(stylesheet) > pageCustomCssLimit)
+    throw new Error("Custom page CSS exceeds 64 KiB");
   const vendorParts = await Promise.all(vendorStyles.map(async (specifier) => {
     if (!/^(?:@[\w.-]+\/)?[\w-][\w.-]*\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.css$/.test(specifier))
       throw new Error("Vendor CSS must name a package stylesheet export");

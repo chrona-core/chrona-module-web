@@ -58,6 +58,6 @@ export function Credentials({ props }: { props: { permissions: Permissions; glob
   return <ul className="plain">{props.permissions.secrets.map(secret => {
     const shared = (props.global?.secrets?.find(row => row.name === secret.name)?.modules ?? []).filter(name => name !== props.permissions.module);
     return <li key={secret.name}><SecretHeader secret={secret} shared={shared} />
-      {secret.description ? <p className="muted">{secret.description}</p> : null}{secret.name !== "qq_bot" ? <SecretForm secret={secret} /> : null}{secret.oauth ? <OAuthPanel secret={secret} /> : null}</li>;
+      {secret.description ? <p className="muted">{secret.description}</p> : null}<SecretForm secret={secret} />{secret.oauth ? <OAuthPanel secret={secret} /> : null}</li>;
   })}</ul>;
 }

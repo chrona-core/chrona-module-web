@@ -8,8 +8,8 @@ import { ModuleSettingsPanel, useModuleSettings } from "./system/declarative-set
 import { Settings2 } from "lucide-react";
 import { PageView } from "./application-pages";
 import { registeredDeps, type Page } from "./registered-page";
-import { emitModuleEvent, WebRequestError } from "./module-host";
-import { ConfirmationProvider, Sheet } from "./overlays";
+import { emitModuleEvent, WebRequestError, type ModuleModalRequest } from "./module-host";
+import { ConfirmationProvider, ModuleModalOverlay, Sheet } from "./overlays";
 import { confirmDiscard, navigate, useLocation, useRouter } from "./router";
 import { translate as t } from "./locale";
 import { QueryStatus } from "./system/query";
@@ -122,14 +122,13 @@ function systemRoute(url: URL): SystemParams {
   return { name: "today" };
 }
 const pageLocation = (page: Page) => `/p/${page.module}/${page.id}`;
-function WorkPageSettings({ page }: { page: Page }) {
+function WorkPageSettings({ page, open, setOpen }: { page: Page; open: boolean; setOpen: (open: boolean) => void }) {
   const settings = useModuleSettings(page.moduleId);
-  const [open, setOpen] = useState(false);
   if (!settings.data?.supported && !settings.data?.credentials.length) return null;
   return <>
     <button type="button" className="ui-button shell-page-settings" data-size="icon" data-variant="ghost" aria-label={t("设置")} onClick={() => setOpen(true)}><Settings2 size={17} aria-hidden="true" /></button>
     {open && <Sheet open title={t("{{value1}}的设置", { value1: page.title })} closeLabel={t("关闭")} className="app-settings-overlay" onClose={() => { void confirmDiscard().then(proceed => { if (proceed) setOpen(false); }); }}>
-      <div className="app-settings-overlay-body"><ModuleSettingsPanel id={page.moduleId} name={page.module} /></div>
+      <div className="app-settings-overlay-body"><ModuleSettingsPanel id={page.moduleId} name={page.module} onSave={() => emitModuleEvent({ type: "module.event", moduleId: page.moduleId, module: page.module, topic: "settings.saved", payload: null, at: new Date().toISOString() })} /></div>
     </Sheet>}
   </>;
 }
@@ -138,6 +137,9 @@ function App() {
   const location = useLocation();
   const url = new URL(location, window.location.origin), path = url.pathname;
   const [epoch, setEpoch] = useState(authEpoch);
+  const [settingsLocation, setSettingsLocation] = useState<string>();
+  useEffect(() => setSettingsLocation(undefined), [location]);
+  const [modal, setModal] = useState<{ origin: string; request: ModuleModalRequest } | null>(null);
   const state = useQuery({ queryKey: ["bootstrap"], queryFn: bootstrap, staleTime: Infinity });
   const authenticated = state.data?.authenticated ?? false;
   useEffect(() => {
@@ -160,7 +162,14 @@ function App() {
       navigate(`/chat${url.search}${url.hash}`, true);
     }
   }, [location]);
-  const deps = useMemo(() => selected ? registeredDeps(selected, request, navigate) : null, [selected]);
+  const activeModal = authenticated && modal?.origin === location ? modal.request : undefined;
+  const modalInventory = useQuery({ ...read("pages?surface=modal"), enabled: Boolean(activeModal) });
+  const modalPage = activeModal && (modalInventory.data as Page[] | undefined)?.find(page => page.module === activeModal.module && page.id === activeModal.id);
+  const deps = useMemo(() => selected ? { ...registeredDeps(selected, request, navigate),
+    openSettings: () => setSettingsLocation(location),
+    openModal: (request: ModuleModalRequest) => setModal({ origin: location, request }),
+    closeModal: () => setModal(null),
+  } : null, [selected, location]);
   const params = systemRoute(url);
   const status = state.data?.authStatus;
   const mode = !status ? "error" : status.passwordSet ? "login" : status.canSetup ? "setup" : status.requiresSetupLink ? "setup-link" : "bootstrap";
@@ -175,7 +184,10 @@ function App() {
   const links: { href: string; label: string }[] = [];
   const mind = pages.find(page => page.module === "mind" && page.id === "main");
   if (mind && mind !== selected) links.unshift({ href: feedbackHref(mind, selected, url), label: "反馈此页" });
-  return <AppShell authenticated={authenticated} path={path} pageTitle={selected?.title} pageActions={selected && <SystemProviders host={host}><WorkPageSettings key={pageLocation(selected)} page={selected} /></SystemProviders>} layout={selected?.layout ?? "document"} navigationPages={pages} links={links} logout={async () => { try { await host.auth!("/logout", { method: "POST", body: {} }); } catch (error) { log("logout_failed", error); } }}>{content}</AppShell>;
+  return <AppShell authenticated={authenticated} path={path} pageTitle={selected?.title} pageActions={selected && <SystemProviders host={host}><WorkPageSettings key={pageLocation(selected)} page={selected} open={settingsLocation === location} setOpen={open => setSettingsLocation(open ? location : undefined)} /></SystemProviders>} layout={selected?.layout ?? "document"} navigationPages={pages} links={links} logout={async () => { try { await host.auth!("/logout", { method: "POST", body: {} }); } catch (error) { log("logout_failed", error); } }}>{content}{activeModal && <ModuleModalOverlay request={activeModal} title={modalPage?.title} loading={modalInventory.isPending} onClose={() => setModal(null)}>
+    {modalPage && <PageView key={`${modalPage.revision}:${JSON.stringify(activeModal.props)}`} page={{ ...modalPage, props: { ...modalPage.props, ...activeModal.props } }}
+      deps={{ ...registeredDeps(modalPage, request, navigate), closeModal: () => setModal(null) }} />}
+  </ModuleModalOverlay>}</AppShell>;
 }
 
 createRoot(document.getElementById("web-root")!).render(<QueryClientProvider client={queryClient}><ToastProvider><ConfirmationProvider><App /></ConfirmationProvider></ToastProvider></QueryClientProvider>);

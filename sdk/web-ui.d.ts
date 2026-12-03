@@ -11,6 +11,10 @@ export type ModuleEvent = {
   payload: unknown;
   at: string;
 };
+export type ModuleModalRequest = {
+  module: string; id: string; title?: string; description?: string; size?: "md" | "lg" | "xl";
+  props?: Args; fallbackCopyText?: string;
+};
 export type ModuleHost = {
   module: string;
   moduleId: string;
@@ -21,6 +25,9 @@ export type ModuleHost = {
   call<T = unknown>(tool: string, args?: Args): Promise<T>;
   navigate(path: string, replace?: boolean): void;
   contentUrl(ref: string): string;
+  openSettings?: () => void;
+  openModal?: (request: ModuleModalRequest) => void;
+  closeModal?: () => void;
 };
 
 type QueryBase<T> = {
@@ -80,6 +87,7 @@ export type PendingReceipt = { requestKey: string; tool: string; args: Args };
 
 export declare const defineChronaPage: <P = Record<string, unknown>>(component: ComponentType<P>) => ComponentType<P>;
 export declare function useModuleHost(): ModuleHost;
+export declare function useModuleModal(): Pick<ModuleHost, "openModal" | "closeModal">;
 export declare function useLocale(): Locale;
 export declare function useTranslation(): (message: string, values?: Record<string, unknown>) => string;
 export declare function useLocation(): string;
@@ -276,7 +284,7 @@ export declare function Tabs(props: {
 export declare function Table(props: { columns: string[]; rows: ReactNode[][]; caption?: string }): ReactNode;
 export declare const DataTable: typeof Table;
 export declare function SplitPane(props: { sidebar: ReactNode; children: ReactNode }): ReactNode;
-export declare function Markdown(props: { content: string }): ReactNode;
+export declare function Markdown(props: { content: string; onLinkClick?: (href: string, event: React.MouseEvent<HTMLAnchorElement>) => boolean | void }): ReactNode;
 export declare function Badge(props: {
   children: ReactNode;
   variant?: "neutral" | "accent" | "warning" | "info" | "success" | "danger";
@@ -322,6 +330,7 @@ export type WorkspaceProps = {
   sidebarLabel?: string;
   mainLabel?: string;
   sidebarOpen?: boolean;
+  onSidebarOpenChange?: (open: boolean) => void;
   mobileSidebarOpen?: boolean;
   breadcrumb?: string;
   title?: string;
@@ -344,14 +353,14 @@ export type PanelProps = { tone?: "default" | "question" | "muted" };
 export declare function Panel(props: PanelProps & { children?: ReactNode }): ReactNode;
 export type ScrollAreaProps = { label?: string; follow?: boolean };
 export declare function ScrollArea(props: ScrollAreaProps & { children?: ReactNode }): ReactNode;
-export type MessageProps = { author: string; time?: string; tone?: "default" | "user" | "notice" };
+export type MessageProps = { author: string; time?: string; tone?: "default" | "user" | "notice"; actions?: ReactNode };
 export declare function Message(props: MessageProps & { children?: ReactNode }): ReactNode;
 export type CodeDiffProps = { filename?: string; diff: string };
 export declare function CodeDiff(props: CodeDiffProps & { children?: ReactNode }): ReactNode;
 export type ActionOptionProps = { label: string; description?: string; selected?: boolean; disabled?: boolean; compact?: boolean };
 export declare function ActionOption(props: ActionOptionProps & { onClick?: () => void; children?: ReactNode }): ReactNode;
 
-export declare function UserBubble(props: { author: string; children: ReactNode }): ReactNode;
+export declare function UserBubble(props: { author: string; time?: string; actions?: ReactNode; children: ReactNode }): ReactNode;
 export declare function TraceList(props: { children: ReactNode; title: string }): ReactNode;
 export declare function AttachmentChip(props: { href: string; label: string }): ReactNode;
 export declare const ConversationKit: {

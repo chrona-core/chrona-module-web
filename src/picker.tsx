@@ -1,6 +1,7 @@
 import { Combobox } from "@base-ui/react/combobox";
-import { Search } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Search, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "./locale";
 
 export type PickerGroup<T> = {
   id: string;
@@ -43,7 +44,11 @@ export function FilterablePicker<T>({
   searchValue, onSearchChange, searchPlaceholder, searchLabel, autoFocusSearch, emptyText,
   loading, loadingText, toolbar, footer, renderItem, className,
 }: FilterablePickerProps<T>) {
+  const t = useTranslation();
   const [query, setQuery] = useState("");
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const scrolled = useRef(false);
   const search = searchValue ?? query;
   const term = search.trim().toLocaleLowerCase();
   const equal = isItemEqual ?? ((a, b) => getKey(a) === getKey(b));
@@ -51,6 +56,18 @@ export function FilterablePicker<T>({
   const visible = loading ? [] : groups.map(group => ({ ...group, items: term && matchText
     ? group.items.filter(item => matchText(item).toLocaleLowerCase().includes(term)) : group.items,
   })).filter(group => group.items.length || group.notice != null);
+  useEffect(() => {
+    if (loading || scrolled.current || value === null) return;
+    const target = viewportRef.current?.querySelector<HTMLElement>("[data-selected]");
+    if (!target) return;
+    scrolled.current = true;
+    target.scrollIntoView({ block: "nearest" });
+  }, [loading, value, visible]);
+  const clearSearch = () => {
+    if (searchValue === undefined) setQuery("");
+    onSearchChange?.("");
+    inputRef.current?.focus();
+  };
   return <div className={className ? `ui-picker ${className}` : "ui-picker"}>
     {toolbar != null && <div className="ui-picker-toolbar">{toolbar}</div>}
     <Combobox.Root<T> inline open items={groups} filteredItems={visible} value={value}
@@ -63,9 +80,10 @@ export function FilterablePicker<T>({
       <div className="ui-picker-box">
         <div className="ui-picker-search">
           <Search size={15} aria-hidden="true" />
-          <Combobox.Input autoFocus={autoFocusSearch} aria-label={searchLabel ?? searchPlaceholder} placeholder={searchPlaceholder} />
+          <Combobox.Input ref={inputRef} autoFocus={autoFocusSearch} aria-label={searchLabel ?? searchPlaceholder} placeholder={searchPlaceholder} />
+          {search && <button type="button" className="ui-picker-clear" aria-label={t("清空筛选")} onClick={clearSearch}><X size={14} aria-hidden="true" /></button>}
         </div>
-        <div className="ui-picker-viewport" aria-busy={loading || undefined}>
+        <div ref={viewportRef} className="ui-picker-viewport" aria-busy={loading || undefined}>
           {loading ? <div className="ui-picker-notice" role="status">{loadingText}</div> : !visible.some(group => group.items.length) && <div className="ui-picker-notice" role="status">{emptyText}</div>}
           <Combobox.List className="ui-picker-list">{(group: PickerGroup<T>) => <Combobox.Group key={group.id} items={group.items}>
             {(group.label != null || group.badge != null) && <Combobox.GroupLabel className="ui-picker-group-label">{group.label}<span>{group.badge}</span></Combobox.GroupLabel>}

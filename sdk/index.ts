@@ -1,8 +1,8 @@
 export * from "../src/ui";
 export { FilterablePicker, type FilterablePickerProps, type PickerGroup } from "../src/picker";
 export * from "../src/steward-ui";
-export { defineChronaPage, useModuleHost, useModuleQuery, useModuleMutation, useModuleEvent, useLocale } from "../src/module-host";
-export type { Args, ModuleHost, ModuleEvent } from "../src/module-host";
+export { defineChronaPage, useModuleHost, useModuleModal, useModuleQuery, useModuleMutation, useModuleEvent, useLocale } from "../src/module-host";
+export type { Args, ModuleHost, ModuleModalRequest, ModuleEvent } from "../src/module-host";
 export { useIdempotentMutation, ReceiptStatus } from "../src/receipts";
 export { useLocation, useUnsavedChanges } from "../src/router";
 export { useConfirmation } from "../src/overlays";

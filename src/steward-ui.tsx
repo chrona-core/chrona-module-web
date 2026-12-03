@@ -48,7 +48,7 @@ function Toasts() {
   return <Toast.Portal><Toast.Viewport className="ui-toast-viewport">{toasts.map(toast => <Toast.Root key={toast.id} toast={toast} className="ui-toast"><div><Toast.Title /><Toast.Description /></div><Toast.Close className="ui-toast-close" aria-label={t("关闭")}>×</Toast.Close></Toast.Root>)}</Toast.Viewport></Toast.Portal>;
 }
 export function ToastProvider({ children }: { children: ReactNode }) { return <Toast.Provider>{children}<Toasts /></Toast.Provider>; }
-export function UserBubble({ author, children }: { author: string; children: ReactNode }) { return <Message author={author} tone="user">{children}</Message>; }
+export function UserBubble({ author, time, actions, children }: { author: string; time?: string; actions?: ReactNode; children: ReactNode }) { return <Message author={author} time={time} actions={actions} tone="user">{children}</Message>; }
 export function TraceList({ children, title }: { children: ReactNode; title: string }) { return <Disclosure className="ui-trace" title={title}>{children}</Disclosure>; }
 export function AttachmentChip({ href, label }: { href: string; label: string }) { return <a href={href} className="ui-badge" download>{label}</a>; }
 export const ConversationKit = { MessageScroller: ScrollArea, MessageItem: Message, UserBubble, TraceList, QuestionnaireCard: DecisionCard, AttachmentChip, ComposerBox: Composer };

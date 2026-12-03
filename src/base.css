@@ -8,11 +8,11 @@
   :where(a) { color: var(--accent); text-decoration: none; }
   :where(a:hover) { text-decoration: underline; }
   :where(button, input, select, textarea) { font: inherit; color: inherit; }
-  :where(h1) { font: 650 20px/28px var(--font-sans); letter-spacing: -.01em; }
+  :where(h1) { font: 650 20px/28px var(--font-sans); letter-spacing: -.012em; }
   :where(h2) { font: 600 15px/22px var(--font-sans); }
   :where(h3, h4) { font: 600 14px/20px var(--font-sans); }
   :where(small) { font-size: max(12px, .875em); }
-  :where(code, pre) { font-family: var(--font-mono); font-size: 12.5px; }
+  :where(code, pre) { font-family: var(--font-mono); font-size: 13px; }
   :where(pre) { white-space: pre-wrap; overflow-wrap: anywhere; }
   :where(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
   :where(img, video, canvas) { max-inline-size: 100%; }
@@ -29,9 +29,9 @@
   .ui-button[data-variant="ghost"], .ui-button[data-variant="link"] { background: transparent; border-color: transparent; }
   .ui-button[data-variant="ghost"]:hover:not(:disabled) { background: var(--bg-subtle); }
   .ui-button[data-variant="link"] { color: var(--accent); text-decoration: underline; min-height: auto; padding-inline: 4px; }
-  .ui-button[data-size="xs"], .ui-button[data-size="icon-sm"] { min-height: 28px; font-size: 12.5px; padding: 3px 8px; }
-  .ui-button[data-size="icon-sm"] { inline-size: 28px; padding-inline: 0; }
-  .ui-button[data-size="sm"] { min-height: 30px; font-size: 13px; padding: 4px 10px; }
+  .ui-button[data-size="xs"], .ui-button[data-size="icon-sm"] { min-height: 30px; font-size: 12.5px; padding: 3px 8px; }
+  .ui-button[data-size="icon-sm"] { inline-size: 30px; padding-inline: 0; }
+  .ui-button[data-size="sm"] { min-height: 32px; font-size: 13.5px; padding: 4px 10px; }
   .ui-button[data-size="lg"] { min-height: 42px; padding-inline: 16px; }
   .ui-button[data-size="icon"] { inline-size: 34px; padding-inline: 0; }
   .ui-spinner { inline-size: 13px; block-size: 13px; border: 2px solid currentColor; border-inline-end-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
@@ -66,6 +66,9 @@
   .ui-tabs > button:hover, .renderer-view-tabs > button:hover { color: var(--fg); }
   .ui-tabs [data-active], .ui-tabs [aria-selected="true"], .renderer-view-tabs [data-active] { color: var(--accent); border-block-end-color: var(--accent); }
   .ui-backdrop { position: fixed; inset: 0; background: var(--scrim); z-index: 30; }
+  .ui-module-modal.ui-module-modal-lg { width: min(60rem, calc(100% - 28px)); }
+  .ui-module-modal.ui-module-modal-xl { width: min(80rem, calc(100% - 28px)); }
+  .ui-module-modal-path { overflow-wrap: anywhere; }
   .ui-dialog { position: fixed; z-index: 31; inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: min(32rem, calc(100% - 28px)); max-height: calc(100dvh - 32px); overflow: auto; border: 1px solid var(--border-strong); border-radius: 12px; padding: 18px 20px; background: var(--bg-elevated); color: var(--fg); box-shadow: var(--float-shadow); }
   .ui-dialog > h2 { margin-block: 0 12px; font-size: 16px; }
   .ui-dialog-actions { justify-content: flex-end; margin-block-start: 16px; }
@@ -120,7 +123,7 @@
   .transcript { overflow: auto; max-height: 64vh; }
   .messages, .approval { display: grid; gap: 8px; }
   .bubble, .notification-body, .history-message { white-space: pre-wrap; overflow-wrap: anywhere; }
-  .markdown { line-height: 1.65; font-size: 14.5px; }
+  .markdown { line-height: 1.7; font-size: 15px; }
   .markdown [data-streamdown="table-wrapper"] { margin-block: 12px; border: 1px solid var(--line); border-radius: 8px; }
   .markdown [data-streamdown="table-wrapper"] > div { overflow: auto; border-radius: inherit; }
   .markdown [data-streamdown="table"] { inline-size: 100%; border-collapse: collapse; }
@@ -128,6 +131,12 @@
   .markdown [data-streamdown="table"] :is(th, td) { min-inline-size: 5em; padding: 8px 12px; border-block-end: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
   .markdown [data-streamdown="table"] :is(th, td):not([align]) { text-align: start; }
   .markdown [data-streamdown="table-body"] tr:last-child td { border-block-end: 0; }
+  @media (pointer: coarse) {
+    .ui-button[data-size="xs"], .ui-button[data-size="icon-sm"] { min-height: 36px; }
+    .ui-button[data-size="icon-sm"] { inline-size: 36px; }
+    .ui-button[data-size="sm"], .ui-button[data-size="icon"] { min-height: 38px; }
+    .ui-button[data-size="icon"] { inline-size: 38px; }
+  }
   @media (max-width: 767px) {
     .ui-sheet-backdrop { z-index: 20; }
     .ui-alert-backdrop { z-index: 40; }

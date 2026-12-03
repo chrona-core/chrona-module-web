@@ -4,12 +4,19 @@ import { getLocale, subscribeLocale } from "./locale";
 
 export type Args = Record<string, unknown>;
 export type ModuleEvent = { type: "module.event"; moduleId: string; module: string; topic: string; payload: unknown; at: string };
+export type ModuleModalRequest = {
+  module: string; id: string; title?: string; description?: string; size?: "md" | "lg" | "xl";
+  props?: Args; fallbackCopyText?: string;
+};
 export type ModuleHost = {
   module: string; moduleId: string; hash: string; id: string; revision: string;
   props: Args;
   call<T = unknown>(tool: string, args?: Args): Promise<T>;
   navigate(path: string, replace?: boolean): void;
   contentUrl(ref: string): string;
+  openSettings?: () => void;
+  openModal?: (request: ModuleModalRequest) => void;
+  closeModal?: () => void;
 };
 export const ModuleHostContext = createContext<ModuleHost | null>(null);
 export const ModuleHostProvider = ModuleHostContext.Provider;
@@ -17,6 +24,10 @@ export function useModuleHost() {
   const host = useContext(ModuleHostContext);
   if (!host) throw new Error("A module host is required");
   return host;
+}
+export function useModuleModal() {
+  const { openModal, closeModal } = useModuleHost();
+  return { openModal, closeModal };
 }
 export const defineChronaPage = (component: ComponentType) => component;
 const watchers = new Set<(event: ModuleEvent) => void>();

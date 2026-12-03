@@ -76,7 +76,7 @@ export function ProviderSettings({ selected }: { selected: string | null }) {
     <PageHeader level={1} title={t("模型提供方")} actions={<>
       <a className="ui-button" data-size="sm" href="/settings"><ArrowLeft size={15} aria-hidden="true" />{t("设置")}</a>
       {remote && <Button size="sm" onClick={() => manage(remote, t("管理远端节点"))}><Plus size={15} aria-hidden="true" />{t("管理远端节点")}</Button>}
-      {pages.data?.some(page => page.module === "chat" && page.id === "main") && <a className="ui-button" data-variant="primary" data-size="sm" href="/p/chat/main">{t("前往对话")}</a>}
+      {pages.data?.some(page => page.module === "chat" && page.id === "main") && <a className="ui-button" data-variant="primary" data-size="sm" href="/chat">{t("前往对话")}</a>}
     </>} />
     <QueryStatus query={providers} />
     {action.error && <p role="alert">{action.error}</p>}

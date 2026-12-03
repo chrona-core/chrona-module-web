@@ -2,7 +2,7 @@
 // index.ts
 import { applicationCall, chrona, on, readItems as readItems5 } from "chrona";
 
-// ../chrona-module-web/node_modules/zod/v4/core/core.js
+// node_modules/zod/v4/core/core.js
 var NEVER = Object.freeze({
   status: "aborted"
 });
@@ -78,7 +78,7 @@ function config(newConfig) {
     Object.assign(globalConfig, newConfig);
   return globalConfig;
 }
-// ../chrona-module-web/node_modules/zod/v4/core/util.js
+// node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
   const numericValues = Object.values(entries).filter((v) => typeof v === "number");
   const values = Object.entries(entries).filter(([k, _]) => numericValues.indexOf(+k) === -1).map(([_, v]) => v);
@@ -470,7 +470,7 @@ function issue(...args) {
   return { ...iss };
 }
 
-// ../chrona-module-web/node_modules/zod/v4/core/errors.js
+// node_modules/zod/v4/core/errors.js
 var initializer = (inst, def) => {
   inst.name = "$ZodError";
   Object.defineProperty(inst, "_zod", {
@@ -536,7 +536,7 @@ function formatError(error, mapper = (issue) => issue.message) {
   return fieldErrors;
 }
 
-// ../chrona-module-web/node_modules/zod/v4/core/parse.js
+// node_modules/zod/v4/core/parse.js
 var _parse = (_Err) => (schema, value, _ctx, _params) => {
   const ctx = _ctx ? Object.assign(_ctx, { async: false }) : { async: false };
   const result = schema._zod.run({ value, issues: [] }, ctx);
@@ -613,7 +613,7 @@ var _safeEncodeAsync = (_Err) => async (schema, value, _ctx) => {
 var _safeDecodeAsync = (_Err) => async (schema, value, _ctx) => {
   return _safeParseAsync(_Err)(schema, value, _ctx);
 };
-// ../chrona-module-web/node_modules/zod/v4/core/regexes.js
+// node_modules/zod/v4/core/regexes.js
 var cuid = /^[cC][^\s-]{8,}$/;
 var cuid2 = /^[0-9a-z]+$/;
 var ulid = /^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/;
@@ -669,7 +669,7 @@ var boolean = /^(?:true|false)$/i;
 var lowercase = /^[^A-Z]*$/;
 var uppercase = /^[^a-z]*$/;
 
-// ../chrona-module-web/node_modules/zod/v4/core/checks.js
+// node_modules/zod/v4/core/checks.js
 var $ZodCheck = /* @__PURE__ */ $constructor("$ZodCheck", (inst, def) => {
   var _a;
   inst._zod ?? (inst._zod = {});
@@ -1058,7 +1058,7 @@ var $ZodCheckOverwrite = /* @__PURE__ */ $constructor("$ZodCheckOverwrite", (ins
   };
 });
 
-// ../chrona-module-web/node_modules/zod/v4/core/doc.js
+// node_modules/zod/v4/core/doc.js
 class Doc {
   constructor(args = []) {
     this.content = [];
@@ -1096,14 +1096,14 @@ class Doc {
   }
 }
 
-// ../chrona-module-web/node_modules/zod/v4/core/versions.js
+// node_modules/zod/v4/core/versions.js
 var version = {
   major: 4,
   minor: 3,
   patch: 6
 };
 
-// ../chrona-module-web/node_modules/zod/v4/core/schemas.js
+// node_modules/zod/v4/core/schemas.js
 var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
   var _a;
   inst ?? (inst = {});
@@ -2471,7 +2471,7 @@ function handleRefineResult(result, payload, input, inst) {
     payload.issues.push(issue(_iss));
   }
 }
-// ../chrona-module-web/node_modules/zod/v4/core/registries.js
+// node_modules/zod/v4/core/registries.js
 var _a;
 var $output = Symbol("ZodOutput");
 var $input = Symbol("ZodInput");
@@ -2521,7 +2521,7 @@ function registry() {
 }
 (_a = globalThis).__zod_globalRegistry ?? (_a.__zod_globalRegistry = registry());
 var globalRegistry = globalThis.__zod_globalRegistry;
-// ../chrona-module-web/node_modules/zod/v4/core/api.js
+// node_modules/zod/v4/core/api.js
 function _string(Class, params) {
   return new Class({
     type: "string",
@@ -2970,7 +2970,7 @@ function _check(fn, params) {
   ch._zod.check = fn;
   return ch;
 }
-// ../chrona-module-web/node_modules/zod/v4/core/to-json-schema.js
+// node_modules/zod/v4/core/to-json-schema.js
 function initializeContext(params) {
   let target = params?.target ?? "draft-2020-12";
   if (target === "draft-4")
@@ -3315,7 +3315,7 @@ var createStandardJSONSchemaMethod = (schema, io, processors = {}) => (params) =
   extractDefs(ctx, schema);
   return finalize(ctx, schema);
 };
-// ../chrona-module-web/node_modules/zod/v4/core/json-schema-processors.js
+// node_modules/zod/v4/core/json-schema-processors.js
 var formatMap = {
   guid: "uuid",
   url: "uri",
@@ -3641,7 +3641,7 @@ var optionalProcessor = (schema, ctx, _json, params) => {
   const seen = ctx.seen.get(schema);
   seen.ref = def.innerType;
 };
-// ../chrona-module-web/node_modules/zod/v4/classic/iso.js
+// node_modules/zod/v4/classic/iso.js
 var ZodISODateTime = /* @__PURE__ */ $constructor("ZodISODateTime", (inst, def) => {
   $ZodISODateTime.init(inst, def);
   ZodStringFormat.init(inst, def);
@@ -3671,7 +3671,7 @@ function duration2(params) {
   return _isoDuration(ZodISODuration, params);
 }
 
-// ../chrona-module-web/node_modules/zod/v4/classic/errors.js
+// node_modules/zod/v4/classic/errors.js
 var initializer2 = (inst, issues) => {
   $ZodError.init(inst, issues);
   inst.name = "ZodError";
@@ -3706,7 +3706,7 @@ var ZodRealError = $constructor("ZodError", initializer2, {
   Parent: Error
 });
 
-// ../chrona-module-web/node_modules/zod/v4/classic/parse.js
+// node_modules/zod/v4/classic/parse.js
 var parse3 = /* @__PURE__ */ _parse(ZodRealError);
 var parseAsync2 = /* @__PURE__ */ _parseAsync(ZodRealError);
 var safeParse2 = /* @__PURE__ */ _safeParse(ZodRealError);
@@ -3720,7 +3720,7 @@ var safeDecode = /* @__PURE__ */ _safeDecode(ZodRealError);
 var safeEncodeAsync = /* @__PURE__ */ _safeEncodeAsync(ZodRealError);
 var safeDecodeAsync = /* @__PURE__ */ _safeDecodeAsync(ZodRealError);
 
-// ../chrona-module-web/node_modules/zod/v4/classic/schemas.js
+// node_modules/zod/v4/classic/schemas.js
 var ZodType = /* @__PURE__ */ $constructor("ZodType", (inst, def) => {
   $ZodType.init(inst, def);
   Object.assign(inst["~standard"], {
@@ -4342,11 +4342,13 @@ var key = string2().min(1);
 var values = record(key, unknown());
 var banner = object({ tone: _enum(["info", "warning", "danger", "success"]), text: string2() });
 var common = { key, label: string2(), description: string2().optional(), immutableOnEdit: boolean2().optional() };
+var secretScalar = object({ ...common, kind: literal("secret"), secretName: key, secretField: key, plain: boolean2().optional(), configured: boolean2(), placeholder: string2().optional(), required: boolean2().optional(), allowClear: boolean2().optional(), clearField: key.optional() });
+var condition = object({ field: key, equals: union([string2(), boolean2()]) });
 var scalar = discriminatedUnion("kind", [
   object({ ...common, kind: literal("string"), placeholder: string2().optional(), required: boolean2().optional(), monospace: boolean2().optional() }),
   object({ ...common, kind: literal("number"), placeholder: string2().optional(), required: boolean2().optional(), min: number2().optional(), max: number2().optional(), step: number2().positive().optional() }),
-  object({ ...common, kind: literal("boolean") }),
-  object({ ...common, kind: literal("select"), options: array(object({ value: string2(), label: string2(), description: string2().optional() })), allowCustom: boolean2().optional(), placeholder: string2().optional() })
+  object({ ...common, kind: literal("boolean"), defaultValue: boolean2().optional() }),
+  object({ ...common, kind: literal("select"), options: array(object({ value: string2(), label: string2(), description: string2().optional() })), allowCustom: boolean2().optional(), required: boolean2().optional(), placeholder: string2().optional() })
 ]);
 var collection = object({
   ...common,
@@ -4357,29 +4359,38 @@ var collection = object({
   addLabel: string2().optional(),
   emptyText: string2().optional(),
   fields: array(scalar),
-  secretBinding: object({ secretName: key, fieldFromItemKey: literal(true), inputLabel: string2(), inputDescription: string2().optional(), requiredOnCreate: boolean2().optional() }).optional(),
+  validate: boolean2().optional(),
+  secretBinding: object({ secretName: key, fieldFromItemKey: literal(true), inputLabel: string2(), inputDescription: string2().optional(), requiredOnCreate: boolean2().optional(), when: condition.optional() }).optional(),
+  oauthBinding: object({ secretName: key, provider: _enum(["google", "microsoft"]), scopes: array(string2().min(1)).min(1), accountFromItemKey: literal(true), authorizeLabel: string2().optional(), when: condition.optional() }).optional(),
   rowAction: object({ id: key, label: string2() }).optional()
 });
+var credentialField = object({ name: key, label: key, description: string2().optional(), saved: boolean2(), optional: boolean2().optional(), plain: boolean2().optional() });
 var settingsView = object({
   version: literal(1),
   banners: array(banner).optional(),
   values,
-  sections: array(object({ id: key, title: string2(), description: string2().optional(), banners: array(banner).optional(), fields: array(union([scalar, collection])) }))
+  managedCredentials: array(key).optional(),
+  credentialFields: record(key, array(credentialField)).optional(),
+  sections: array(object({ id: key, title: string2(), description: string2().optional(), banners: array(banner).optional(), validate: boolean2().optional(), fields: array(union([scalar, secretScalar, collection])) }))
 });
+var write = object({ action: literal("write"), values }).strict();
+var upsert = object({ action: literal("upsert-item"), collection: key, item: values }).strict();
+var remove = object({ action: literal("delete-item"), collection: key, itemKey: key }).strict();
 var settingsAction = discriminatedUnion("action", [
-  object({ action: literal("write"), values }).strict(),
-  object({ action: literal("upsert-item"), collection: key, item: values }).strict(),
-  object({ action: literal("delete-item"), collection: key, itemKey: key }).strict(),
+  write,
+  upsert,
+  remove,
+  object({ action: literal("validate"), input: discriminatedUnion("action", [write, upsert, remove]) }).strict(),
   object({ action: literal("item-action"), collection: key, itemKey: key, actionId: key }).strict()
 ]);
-var settingsActionResult = object({ ok: boolean2(), message: string2(), view: settingsView.optional() });
+var settingsActionResult = object({ ok: boolean2(), message: string2(), credentialField: key.optional(), view: settingsView.optional() });
 
 // pages.ts
 import { createHash } from "crypto";
 import { mkdir, readFile, rename, writeFile } from "fs/promises";
 import { join } from "path";
 
-// ../chrona-module-web/node_modules/es-module-lexer/dist/lexer.asm.js
+// node_modules/es-module-lexer/dist/lexer.asm.js
 var e;
 var a;
 var r;
@@ -6427,16 +6438,17 @@ var runtimeImports = {
 };
 var importMap = JSON.stringify({ imports: runtimeImports });
 var inlineReact = /__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE|reconcilerVersion/;
+var pageCustomCssLimit = 64 * 1024;
 var pageJavascriptLimit = 256 * 1024;
 
 // pages.ts
 var slug = string2().regex(/^[a-z][a-z0-9-]{0,40}$/);
 var vendorJavascriptFile = /^vendor-(?:0|[1-9]\d*)\.js$/;
-var customCssLimit = 6 * 1024;
 var pageDefinition = object({
   id: slug,
   title: string2().trim().min(1).max(80),
   layout: _enum(["document", "workspace"]).default("document"),
+  surface: _enum(["page", "modal"]).optional(),
   description: string2().trim().max(160).optional(),
   icon: slug.optional(),
   javascript: string2().min(1),
@@ -6465,8 +6477,8 @@ function pageErrors(input) {
   const { javascript, css, vendorCss, vendorJavascript = {} } = parsed.data;
   if (Buffer.byteLength(javascript) > pageJavascriptLimit)
     return ["\u9875\u9762 JavaScript \u4E0D\u5F97\u8D85\u8FC7 256 KiB"];
-  if (Buffer.byteLength(css ?? "") > customCssLimit)
-    return ["\u6A21\u5757\u81EA\u5199 CSS \u4E0D\u5F97\u8D85\u8FC7 6 KiB"];
+  if (Buffer.byteLength(css ?? "") > pageCustomCssLimit)
+    return ["\u6A21\u5757\u81EA\u5199 CSS \u4E0D\u5F97\u8D85\u8FC7 64 KiB"];
   if (vendorCss && /@(?:import|scope)\b/i.test(vendorCss))
     return ["\u7B2C\u4E09\u65B9 CSS \u987B\u5728 Web \u9650\u5B9A\u4F5C\u7528\u57DF\u524D\u5B8C\u6210\u6253\u5305"];
   const allowed = new Set([...Object.keys(runtimeImports), ...Object.keys(vendorJavascript).map((name) => `./${name}`)]);
@@ -6603,10 +6615,10 @@ function createPages(deps) {
         throw fail(`Unknown tool ${name}`, "not_found");
       });
     },
-    list(withRevision = false) {
+    list(withRevision = false, surface = "page") {
       return read(async () => {
         const states = await modules(), tools = listTools(deps);
-        const results = await Promise.allSettled((await load()).map(async (page) => {
+        const results = await Promise.allSettled((await load()).filter((page) => (page.surface ?? "page") === surface).map(async (page) => {
           try {
             await validate(page, states, tools);
           } catch (error) {
@@ -6645,11 +6657,11 @@ function createPages(deps) {
 }
 async function describeCatalog(options = {}) {
   const base = { runtime: "react", components: ["PageShell", "PageHeader", "FilterBar", "PageGrid", "SectionPanel", "SectionCard", "StatusBanner", "ItemRow", "RowActionMenu", "BoundedList", "SettingsForm", "SettingRow", "StickyFormBar", "SplitWorkspace", "DecisionCard", "DataTable", "StatCard", "SettingsSection", "FieldGroup", "Button", "Input", "Textarea", "Select", "FilterablePicker", "Dialog", "AlertDialog", "Sheet", "Tabs", "Badge", "Markdown", "ConversationKit"], rules: [
-    "Compose slot components first (PageHeader + FilterBar + SectionPanel + ItemRow / BoundedList / SettingsForm / SplitWorkspace) with zero custom CSS by default. Custom CSS in buildChronaPage is capped at 6 KiB and rejects hard-coded colors and font-size < 12px.",
+    "Compose slot components first (PageHeader + FilterBar + SectionPanel + ItemRow / BoundedList / SettingsForm / SplitWorkspace) with zero custom CSS by default. Custom CSS in buildChronaPage is capped at 64 KiB. Prefer semantic color tokens for themed elements.",
     'Import { buildChronaPage } from "@chrona/web-ui/build-page" in build.ts to bundle a default React component wrapped with defineChronaPage. Import UI and data hooks from "@chrona/web-ui". The browser import map supplies React, React DOM, Query and icons.',
     "author.template variant:page supplies complete locked sources and workspace shims (.chrona/, bunfig.toml, tsconfig.json) and writes dist/page.js with bun run build.",
     "Keep list rows compact (ItemRow: max 1 inline primary button + RowActionMenu \u22EF for secondary/destructive actions), cap feeds with BoundedList, and collapse healthy/empty states to a single-line StatusBanner.",
-    "Register page-set {id,title,description?,icon?,layout,javascript,css?,vendorCss?,vendorJavascript?,props?,tools?,content?} from the active version. Use the module settings tool for management settings, and verify both themes, both languages, and 1440\xD7900, 1024\xD7768 and 390\xD7844 viewports."
+    "Register page-set {id,title,description?,icon?,layout,surface?,javascript,css?,vendorCss?,vendorJavascript?,props?,tools?,content?} from the active version. Use the module settings tool for management settings, and verify both themes, both languages, and 1440\xD7900, 1024\xD7768 and 390\xD7844 viewports."
   ] };
   if (!options.sdk)
     return base;
@@ -6797,7 +6809,7 @@ function decodeBase64(value, limit = MAX_ATTACHMENT_BYTES) {
   return bytes;
 }
 
-// ../chrona-module-web/node_modules/hono/dist/http-exception.js
+// node_modules/hono/dist/http-exception.js
 var HTTPException = class extends Error {
   res;
   status;
@@ -6816,15 +6828,15 @@ var HTTPException = class extends Error {
   }
 };
 
-// ../chrona-module-web/node_modules/hono/dist/request/constants.js
+// node_modules/hono/dist/request/constants.js
 var GET_MATCH_RESULT = Symbol();
 
-// ../chrona-module-web/node_modules/hono/dist/utils/buffer.js
+// node_modules/hono/dist/utils/buffer.js
 var bufferToFormData = (arrayBuffer, contentType) => {
   return new Response(arrayBuffer, { headers: { "Content-Type": contentType.replace(/^[^;]+/, (mediaType) => mediaType.toLowerCase()) } }).formData();
 };
 
-// ../chrona-module-web/node_modules/hono/dist/utils/body.js
+// node_modules/hono/dist/utils/body.js
 var MAX_NESTED_OBJECTS = 1e4;
 var isRawRequest = (request) => ("headers" in request);
 var parseBody = async (request, options = Object.create(null)) => {
@@ -6903,7 +6915,7 @@ var throwNestingLimitExceeded = () => {
   throw new Error("Nesting limit exceeded");
 };
 
-// ../chrona-module-web/node_modules/hono/dist/utils/url.js
+// node_modules/hono/dist/utils/url.js
 var splitPath = (path) => {
   const paths = path.split("/");
   if (paths[0] === "")
@@ -7111,7 +7123,7 @@ var getQueryParams = (url, key) => {
 };
 var decodeURIComponent_ = decodeURIComponent;
 
-// ../chrona-module-web/node_modules/hono/dist/request.js
+// node_modules/hono/dist/request.js
 var HonoRequest = class {
   raw;
   #validatedData;
@@ -7218,7 +7230,7 @@ var HonoRequest = class {
   }
 };
 
-// ../chrona-module-web/node_modules/hono/dist/utils/html.js
+// node_modules/hono/dist/utils/html.js
 var HtmlEscapedCallbackPhase = {
   Stringify: 1,
   BeforeStream: 2,
@@ -7255,7 +7267,7 @@ var resolveCallback = async (str, phase, preserveCallbacks, context, buffer) => 
     return resStr;
 };
 
-// ../chrona-module-web/node_modules/hono/dist/context.js
+// node_modules/hono/dist/context.js
 var TEXT_PLAIN = "text/plain; charset=UTF-8";
 var setDefaultContentType = (contentType, headers) => {
   return {
@@ -7422,7 +7434,7 @@ var Context = class {
   };
 };
 
-// ../chrona-module-web/node_modules/hono/dist/compose.js
+// node_modules/hono/dist/compose.js
 var compose = (middleware, onError, onNotFound) => {
   return (context, next) => {
     let index = -1;
@@ -7459,11 +7471,11 @@ var compose = (middleware, onError, onNotFound) => {
   };
 };
 
-// ../chrona-module-web/node_modules/hono/dist/helper/route/index.js
+// node_modules/hono/dist/helper/route/index.js
 var matchedRoutes = (c) => c.req[GET_MATCH_RESULT][0].map(([[, route]]) => route);
 var routePath = (c, index) => matchedRoutes(c).at(index ?? c.req.routeIndex)?.path ?? "";
 
-// ../chrona-module-web/node_modules/hono/dist/router.js
+// node_modules/hono/dist/router.js
 var METHODS = [
   "get",
   "post",
@@ -7477,10 +7489,10 @@ var MESSAGE_MATCHER_IS_ALREADY_BUILT = "Can not add a route since the matcher is
 var UnsupportedPathError = class extends Error {
 };
 
-// ../chrona-module-web/node_modules/hono/dist/utils/constants.js
+// node_modules/hono/dist/utils/constants.js
 var COMPOSED_HANDLER = "__COMPOSED_HANDLER";
 
-// ../chrona-module-web/node_modules/hono/dist/utils/mount.js
+// node_modules/hono/dist/utils/mount.js
 var countTrailingSlashes = (path) => {
   let index = path.length;
   while (index > 0 && path.charCodeAt(index - 1) === 47)
@@ -7535,7 +7547,7 @@ var createMountedRequest = (c, pathPrefix, routePath) => {
   return new Request(url, c.req.raw);
 };
 
-// ../chrona-module-web/node_modules/hono/dist/hono-base.js
+// node_modules/hono/dist/hono-base.js
 var notFoundHandler = (c) => {
   return c.text("404 Not Found", 404);
 };
@@ -7747,10 +7759,10 @@ var Hono = class Hono {
   };
 };
 
-// ../chrona-module-web/node_modules/hono/dist/router/utils.js
+// node_modules/hono/dist/router/utils.js
 var createNullObject = () => Object.create(null);
 
-// ../chrona-module-web/node_modules/hono/dist/router/reg-exp-router/matcher.js
+// node_modules/hono/dist/router/reg-exp-router/matcher.js
 var emptyParam = [];
 function match(method, path) {
   const matchers = this.buildAllMatchers();
@@ -7769,7 +7781,7 @@ function match(method, path) {
   return match(method, path);
 }
 
-// ../chrona-module-web/node_modules/hono/dist/router/reg-exp-router/node.js
+// node_modules/hono/dist/router/reg-exp-router/node.js
 var LABEL_REG_EXP_STR = "[^/]+";
 var ONLY_WILDCARD_REG_EXP_STR = "[^]*";
 var TAIL_WILDCARD_REG_EXP_STR = "(?:|/[^]*)";
@@ -7870,7 +7882,7 @@ var Node = class Node {
   }
 };
 
-// ../chrona-module-web/node_modules/hono/dist/router/reg-exp-router/trie.js
+// node_modules/hono/dist/router/reg-exp-router/trie.js
 var Trie = class {
   #context = { varIndex: 0 };
   #root = new Node;
@@ -7948,7 +7960,7 @@ var Trie = class {
   }
 };
 
-// ../chrona-module-web/node_modules/hono/dist/router/reg-exp-router/router.js
+// node_modules/hono/dist/router/reg-exp-router/router.js
 function endsWithWildcard(keys) {
   const tail = keys[keys.length - 1];
   return tail === "[^]*" || tail === "(?:|/[^]*)";
@@ -8041,7 +8053,7 @@ var RegExpRouter = class {
   }
 };
 
-// ../chrona-module-web/node_modules/hono/dist/router/smart-router/router.js
+// node_modules/hono/dist/router/smart-router/router.js
 var SmartRouter = class {
   name = "SmartRouter";
   #routers = [];
@@ -8094,7 +8106,7 @@ var SmartRouter = class {
   }
 };
 
-// ../chrona-module-web/node_modules/hono/dist/router/trie-router/node.js
+// node_modules/hono/dist/router/trie-router/node.js
 var emptyParams = createNullObject();
 var order = 0;
 var Node2 = class Node {
@@ -8233,7 +8245,7 @@ var Node2 = class Node {
   }
 };
 
-// ../chrona-module-web/node_modules/hono/dist/router/trie-router/router.js
+// node_modules/hono/dist/router/trie-router/router.js
 var TrieRouter = class {
   name = "TrieRouter";
   #node = new Node2;
@@ -8246,7 +8258,7 @@ var TrieRouter = class {
   }
 };
 
-// ../chrona-module-web/node_modules/hono/dist/hono.js
+// node_modules/hono/dist/hono.js
 var Hono2 = class extends Hono {
   constructor(options = {}) {
     super(options);
@@ -8263,7 +8275,7 @@ import { createHash as createHash3, randomBytes as randomBytes2, timingSafeEqual
 import { readFileSync, unlinkSync } from "fs";
 import { join as join3 } from "path";
 
-// ../chrona-module-web/node_modules/hono/dist/middleware/body-limit/index.js
+// node_modules/hono/dist/middleware/body-limit/index.js
 var ERROR_MESSAGE = "Payload Too Large";
 var bodyLimit = (options) => {
   const onError = options.onError || (() => {
@@ -8300,7 +8312,7 @@ var bodyLimit = (options) => {
   };
 };
 
-// ../chrona-module-web/node_modules/hono/dist/utils/cookie.js
+// node_modules/hono/dist/utils/cookie.js
 var validCookieNameRegEx = /^[\w!#$%&'*.^`|~+-]+$/;
 var relaxedCookieNameRegEx = /^[!#-:<>-[\]-~]+$/;
 var validCookieValueRegEx = /^[ !#-:<-[\]-~]*$/;
@@ -8400,7 +8412,7 @@ var serialize = (name, value, opt) => {
   return _serialize(name, value, opt);
 };
 
-// ../chrona-module-web/node_modules/hono/dist/helper/cookie/index.js
+// node_modules/hono/dist/helper/cookie/index.js
 var getCookie = (c, key, prefix) => {
   const cookie = c.req.raw.headers.get("Cookie");
   if (typeof key === "string") {
@@ -8897,19 +8909,22 @@ async function input(c) {
   }
 }
 function createAttemptLimiter(now) {
-  let start = now(), total = 0;
+  const windowMs = 5 * 60000;
+  let start = now();
   const attempts = new Map;
-  return (path) => {
-    if (now() - start >= 5 * 60000) {
-      start = now();
-      total = 0;
+  return (c, path) => {
+    const at = now();
+    if (at - start >= windowMs) {
+      start = at;
       attempts.clear();
     }
-    const count = attempts.get(path) ?? 0;
-    if (total >= 30 || count >= 10)
+    const peer = c.env?.server?.requestIP?.(c.req.raw)?.address ?? "unknown";
+    const key = `${path}:${peer}`, count = attempts.get(key) ?? 0;
+    if (count >= 10)
       return false;
-    total++;
-    attempts.set(path, count + 1);
+    if (!count && attempts.size >= 4096)
+      attempts.delete(attempts.keys().next().value);
+    attempts.set(key, count + 1);
     return true;
   };
 }
@@ -8949,7 +8964,7 @@ async function createBrowserAuth(options) {
   router.post("/setup-link", async (c) => {
     if (store.passwordSet())
       return c.json({ error: "A browser password is already configured" }, 409);
-    if (!allowAttempt("setup-link"))
+    if (!allowAttempt(c, "setup-link"))
       return c.json({ error: "Too many setup attempts" }, 429);
     const value = await input(c);
     if (value === "too_large")
@@ -8991,10 +9006,6 @@ async function createBrowserAuth(options) {
     router.post(`/${operation}`, async (c) => {
       if (operation === "setup" && !canSetup(c))
         return c.json({ error: "Owner setup authorization required" }, 403);
-      if (!allowAttempt(operation)) {
-        c.header("Retry-After", "300");
-        return c.json({ error: "Too many authentication attempts; try again later" }, 429);
-      }
       if (operation === "password" && !store.authenticated(sessionToken(c)))
         return c.json({ error: "Password session required" }, 401);
       const value = await input(c);
@@ -9003,6 +9014,10 @@ async function createBrowserAuth(options) {
       const parsed = operationSchemas[operation].safeParse(value);
       if (!parsed.success)
         return c.json({ error: "Expected a JSON password between 10 and 256 characters" }, 400);
+      if (!allowAttempt(c, operation)) {
+        c.header("Retry-After", "300");
+        return c.json({ error: "Too many authentication attempts; try again later" }, 429);
+      }
       try {
         let token;
         if (operation === "setup") {
@@ -9179,13 +9194,13 @@ async function modelCatalog(call, provider) {
     return { defaultModel: null, models: [], modelsError: reason(error) };
   }
 }
-async function discover(call, modules, name, tool, ownerOnly = false) {
+async function discover(call, modules, name, tool, ownerOnly = false, requireReadOnly = true) {
   const module = modules.find((row) => row.name === name && row.status === "active" && row.activeHash);
   if (!module?.activeHash)
     return null;
   const target = { moduleId: module.id, tool };
   const exact = contract.safeParse(await bounded(call("modules.tools", { target }, { timeoutMs: 2500 }), 2500));
-  if (!exact.success || !exact.data.admission.readOnly || !exact.data.admission.visibility.includes("owner") || ownerOnly && exact.data.admission.visibility.length !== 1)
+  if (!exact.success || requireReadOnly && !exact.data.admission.readOnly || !exact.data.admission.visibility.includes("owner") || ownerOnly && exact.data.admission.visibility.length !== 1)
     return null;
   return { link: { id: module.id, name: module.name }, target, pin: { moduleId: module.id, hash: module.activeHash } };
 }
@@ -9193,12 +9208,15 @@ async function providerDashboard(call) {
   const list = (target, args = {}) => bounded(call(target, args, { timeoutMs: 4500 }), 4500);
   const [providers, modules] = await Promise.all([readItems4(list, "agent.providers"), readItems4(list, "modules.list")]);
   const [chat, remote] = await Promise.all([
-    discover(call, modules, "chat", "default-provider").catch(() => null),
+    discover(call, modules, "chat", "settings", true, false).catch(() => null),
     discover(call, modules, "remote", "hosts", true).catch(() => null)
   ]);
-  const optionalCall = (entry) => bounded(call(entry.target, {}, { expectedTarget: entry.pin, timeoutMs: 5000 }), 5000);
-  const configured = remote ? optionalCall(remote).then((value) => remoteHosts.parse(value)).catch(() => []) : Promise.resolve([]);
-  const preference = chat ? optionalCall(chat).then((value) => object({ provider: string2().nullable() }).parse(value).provider).catch(() => null) : Promise.resolve(null);
+  const optionalCall = (entry, args = {}) => bounded(call(entry.target, args, { expectedTarget: entry.pin, timeoutMs: 5000 }), 5000);
+  const configured = remote ? optionalCall(remote).then((value) => remoteHosts.parse(value)).catch(() => null) : Promise.resolve(null);
+  const preference = chat ? optionalCall(chat, { action: "read" }).then((value) => {
+    const raw = object({ values: object({ defaultProvider: string2().nullable().optional() }) }).parse(value).values.defaultProvider;
+    return raw ? raw : null;
+  }).catch(() => null) : Promise.resolve(null);
   const probes = Promise.all(providers.map(async (provider) => {
     const [env, catalog] = await Promise.all([
       provider.available && supports(provider, "environment") ? inspect(call, provider.id, "environment").then((value) => ({ data: environment.parse(value) })).catch((error) => ({ error: reason(error) })) : undefined,
@@ -9208,6 +9226,7 @@ async function providerDashboard(call) {
   }));
   const [preferred, records, results] = await Promise.all([preference, configured, probes]);
   const hosts = new Map;
+  const items = [];
   const group = (locality, hostId, hostName) => {
     const key = `${locality}:${hostId}`;
     const host = hosts.get(key) ?? { key, locality, hostId, hostName, drivers: [] };
@@ -9219,7 +9238,16 @@ async function providerDashboard(call) {
     const data = env && "data" in env ? env.data : undefined;
     const inspectError = env && "error" in env ? env.error : undefined;
     const remoteId = /^remote-(.+)-([a-z0-9]+)$/.exec(provider.id);
-    const record = records.find((host) => data?.locality === "remote" && data.hostId === host.slug) ?? records.find((host) => remoteId?.[1] === host.slug.replaceAll("_", "-") || moduleName === "remote" && provider.id === `remote-${host.slug.replaceAll("_", "-")}`);
+    const record = records?.find((host) => data?.locality === "remote" && data.hostId === host.slug) ?? records?.find((host) => remoteId?.[1] === host.slug.replaceAll("_", "-") || moduleName === "remote" && provider.id === `remote-${host.slug.replaceAll("_", "-")}`);
+    if (records && provider.moduleId === remote?.link.id) {
+      if (!record)
+        continue;
+      const legacyId = `remote-${record.slug.replaceAll("_", "-")}`;
+      if (!provider.available && provider.id === legacyId && providers.some((entry) => entry.moduleId === provider.moduleId && entry.id === `${legacyId}-pi`))
+        continue;
+    }
+    const { id, name, moduleId, hash, available: registeredAvailable } = provider;
+    items.push({ id, name, moduleId, hash, available: registeredAvailable });
     const localPi = moduleName === "pi" || provider.id === "pi";
     const locality = data?.locality ?? (record || remoteId ? "remote" : "local");
     const hostId = record?.slug ?? data?.hostId ?? remoteId?.[1] ?? (localPi ? "local" : `module:${provider.moduleId}`);
@@ -9245,7 +9273,7 @@ async function providerDashboard(call) {
     if (locality === "remote" && remote?.link.id === provider.moduleId)
       host.manageModule = remote.link;
   }
-  for (const record of records) {
+  for (const record of records ?? []) {
     const host = group("remote", record.slug, record.name), module = remote.link;
     Object.assign(host, { endpoint: record.endpoint, enabled: record.enabled, tokenConfigured: record.tokenConfigured, manageModule: module });
     if (!host.drivers.length)
@@ -9275,7 +9303,7 @@ async function providerDashboard(call) {
     preferred,
     chatModule: chat?.link ?? null,
     remoteModule: remote?.link ?? null,
-    items: providers.map(({ id, name, moduleId, hash, available }) => ({ id, name, moduleId, hash, available })),
+    items,
     hosts: [...hosts.values()].sort((a, b) => Number(b.key === "local:local") - Number(a.key === "local:local") || a.hostName.localeCompare(b.hostName))
   };
 }
@@ -9446,10 +9474,11 @@ async function moduleSettings(moduleId, body) {
     return { supported: false, credentials };
   }
   const result = await applicationCall(target, action, { expectedTarget: { moduleId, ...reference?.source?.hash ? { hash: reference.source.hash } : {} } });
-  const response = (action.action === "item-action" ? settingsActionResult : settingsView).safeParse(result);
+  const resultOnly = action.action === "item-action" || action.action === "validate";
+  const response = (resultOnly ? settingsActionResult : settingsView).safeParse(result);
   if (!response.success)
     throw Object.assign(new Error("\u6A21\u5757\u8BBE\u7F6E\u54CD\u5E94\u683C\u5F0F\u65E0\u6548"), { code: "unavailable" });
-  return action.action === "item-action" ? response.data : { supported: true, credentials, view: response.data };
+  return resultOnly ? response.data : { supported: true, credentials, view: response.data };
 }
 var MODULE_ROUTES = {
   "GET diagnostics": (module) => readItems5(call, "modules.health", { moduleId: chrona.dependencies[module] ?? module, detail: true }),
@@ -9501,7 +9530,7 @@ async function api2(request, path) {
     "GET /activity": () => call("notify.activity", { ...url.searchParams.get("module") ? { module: url.searchParams.get("module") } : {}, ...url.searchParams.get("before") ? { before: url.searchParams.get("before") } : {} }),
     "GET /modules": () => readItems5(call, "modules.list", { detail: true }),
     "GET /credentials": () => readItems5(call, "secrets.list"),
-    "GET /pages": () => listPages(),
+    "GET /pages": () => url.searchParams.get("surface") === "modal" ? pages.list(true, "modal") : listPages(),
     "GET /system-apps": () => systemApps(call, url.searchParams.get("module") ?? undefined),
     "GET /tools": () => readItems5(call, "modules.tools", { query: url.searchParams.get("query") ?? undefined, audience: "user", detail: true }),
     "POST /call": () => moduleCall(body)

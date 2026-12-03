@@ -320,6 +320,11 @@
           "css": {
             "type": "string"
           },
+          "surface": {
+            "type": "string",
+            "enum": ["page", "modal"],
+            "description": "Modal surfaces are opened by another registered page."
+          },
           "vendorCss": {
             "type": "string",
             "description": "Bundled dependency stylesheet scoped by Web."
@@ -327,8 +332,8 @@
           "vendorJavascript": {
             "type": "object",
             "properties": {},
-            "additionalProperties": { "type": "string" },
-            "description": "Dependency ESM indexed by SDK-generated vendor filenames. Served under the registering page revision."
+            "additionalProperties": true,
+            "description": "Dependency ESM indexed by SDK-generated vendor filenames. Web validates filenames and JavaScript strings before registration."
           },
           "props": {
             "type": "object",

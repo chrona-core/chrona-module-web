@@ -4,30 +4,40 @@ const key = z.string().min(1);
 const values = z.record(key, z.unknown());
 const banner = z.object({ tone: z.enum(["info", "warning", "danger", "success"]), text: z.string() });
 const common = { key, label: z.string(), description: z.string().optional(), immutableOnEdit: z.boolean().optional() };
+const secretScalar = z.object({ ...common, kind: z.literal("secret"), secretName: key, secretField: key, plain: z.boolean().optional(), configured: z.boolean(), placeholder: z.string().optional(), required: z.boolean().optional(), allowClear: z.boolean().optional(), clearField: key.optional() });
+const condition = z.object({ field: key, equals: z.union([z.string(), z.boolean()]) });
 const scalar = z.discriminatedUnion("kind", [
   z.object({ ...common, kind: z.literal("string"), placeholder: z.string().optional(), required: z.boolean().optional(), monospace: z.boolean().optional() }),
   z.object({ ...common, kind: z.literal("number"), placeholder: z.string().optional(), required: z.boolean().optional(), min: z.number().optional(), max: z.number().optional(), step: z.number().positive().optional() }),
-  z.object({ ...common, kind: z.literal("boolean") }),
-  z.object({ ...common, kind: z.literal("select"), options: z.array(z.object({ value: z.string(), label: z.string(), description: z.string().optional() })), allowCustom: z.boolean().optional(), placeholder: z.string().optional() }),
+  z.object({ ...common, kind: z.literal("boolean"), defaultValue: z.boolean().optional() }),
+  z.object({ ...common, kind: z.literal("select"), options: z.array(z.object({ value: z.string(), label: z.string(), description: z.string().optional() })), allowCustom: z.boolean().optional(), required: z.boolean().optional(), placeholder: z.string().optional() }),
 ]);
 const collection = z.object({
   ...common, kind: z.literal("collection"), itemKey: key, itemTitleField: key, itemSubtitleField: key.optional(),
   addLabel: z.string().optional(), emptyText: z.string().optional(), fields: z.array(scalar),
-  secretBinding: z.object({ secretName: key, fieldFromItemKey: z.literal(true), inputLabel: z.string(), inputDescription: z.string().optional(), requiredOnCreate: z.boolean().optional() }).optional(),
+  validate: z.boolean().optional(),
+  secretBinding: z.object({ secretName: key, fieldFromItemKey: z.literal(true), inputLabel: z.string(), inputDescription: z.string().optional(), requiredOnCreate: z.boolean().optional(), when: condition.optional() }).optional(),
+  oauthBinding: z.object({ secretName: key, provider: z.enum(["google", "microsoft"]), scopes: z.array(z.string().min(1)).min(1), accountFromItemKey: z.literal(true), authorizeLabel: z.string().optional(), when: condition.optional() }).optional(),
   rowAction: z.object({ id: key, label: z.string() }).optional(),
 });
+const credentialField = z.object({ name: key, label: key, description: z.string().optional(), saved: z.boolean(), optional: z.boolean().optional(), plain: z.boolean().optional() });
 export const settingsView = z.object({
   version: z.literal(1), banners: z.array(banner).optional(), values,
-  sections: z.array(z.object({ id: key, title: z.string(), description: z.string().optional(), banners: z.array(banner).optional(), fields: z.array(z.union([scalar, collection])) })),
+  managedCredentials: z.array(key).optional(),
+  credentialFields: z.record(key, z.array(credentialField)).optional(),
+  sections: z.array(z.object({ id: key, title: z.string(), description: z.string().optional(), banners: z.array(banner).optional(), validate: z.boolean().optional(), fields: z.array(z.union([scalar, secretScalar, collection])) })),
 });
+const write = z.object({ action: z.literal("write"), values }).strict();
+const upsert = z.object({ action: z.literal("upsert-item"), collection: key, item: values }).strict();
+const remove = z.object({ action: z.literal("delete-item"), collection: key, itemKey: key }).strict();
 export const settingsAction = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("write"), values }).strict(),
-  z.object({ action: z.literal("upsert-item"), collection: key, item: values }).strict(),
-  z.object({ action: z.literal("delete-item"), collection: key, itemKey: key }).strict(),
+  write, upsert, remove,
+  z.object({ action: z.literal("validate"), input: z.discriminatedUnion("action", [write, upsert, remove]) }).strict(),
   z.object({ action: z.literal("item-action"), collection: key, itemKey: key, actionId: key }).strict(),
 ]);
-export const settingsActionResult = z.object({ ok: z.boolean(), message: z.string(), view: settingsView.optional() });
+export const settingsActionResult = z.object({ ok: z.boolean(), message: z.string(), credentialField: key.optional(), view: settingsView.optional() });
 export type ScalarField = z.infer<typeof scalar>;
+export type SecretScalar = z.infer<typeof secretScalar>;
 export type CollectionField = z.infer<typeof collection>;
 export type SettingsView = z.infer<typeof settingsView>;
 export type SettingsAction = z.infer<typeof settingsAction>;

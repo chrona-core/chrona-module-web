@@ -63,9 +63,9 @@ test("page builder CSS guardrails and three-viewport workbench geometry gate enf
   try {
     const entry = join(temp, "page.tsx");
     await writeFile(entry, 'import { defineChronaPage, PageShell } from "@chrona/web-ui"; export default defineChronaPage(() => <PageShell>ok</PageShell>);');
-    await expect(buildChronaPage({ entry, module: "demo", css: ".a { font-size: 11px; }" })).rejects.toThrow("font-size >= 12px");
-    await expect(buildChronaPage({ entry, module: "demo", css: ".a { color: #ff0000; }" })).rejects.toThrow("semantic var(--*) tokens");
-    await expect(buildChronaPage({ entry, module: "demo", css: Array.from({ length: 320 }, (_, i) => `.rule-${i} { padding: 4px; }`).join("\n") })).rejects.toThrow("exceeds 6 KiB");
+    const css = ".a { font-size: 11px; color: #ff0000; }\n" + ".b { padding: 4px; }\n".repeat(400);
+    expect((await buildChronaPage({ entry, module: "demo", css })).css).toBe(css.trim());
+    await expect(buildChronaPage({ entry, module: "demo", css: css.repeat(10) })).rejects.toThrow("exceeds 64 KiB");
   } finally {
     await rm(temp, { recursive: true, force: true });
   }

@@ -149,9 +149,10 @@ async function moduleSettings(moduleId: string, body?: Args) {
     return { supported: false, credentials };
   }
   const result = await applicationCall(target, action, { expectedTarget: { moduleId, ...(reference?.source?.hash ? { hash: reference.source.hash } : {}) } });
-  const response = (action.action === "item-action" ? settingsActionResult : declarativeSettingsView).safeParse(result);
+  const resultOnly = action.action === "item-action" || action.action === "validate";
+  const response = (resultOnly ? settingsActionResult : declarativeSettingsView).safeParse(result);
   if (!response.success) throw Object.assign(new Error("模块设置响应格式无效"), { code: "unavailable" });
-  return action.action === "item-action" ? response.data : { supported: true, credentials, view: response.data };
+  return resultOnly ? response.data : { supported: true, credentials, view: response.data };
 }
 
 // Module management routes share the authenticated owner HTTP entry.
@@ -203,7 +204,7 @@ async function api(request: Request, path: string[]) {
     "GET /activity": () => call("notify.activity", { ...(url.searchParams.get("module") ? { module: url.searchParams.get("module") } : {}), ...(url.searchParams.get("before") ? { before: url.searchParams.get("before") } : {}) }),
     "GET /modules": () => readItems(call, "modules.list", { detail: true }),
     "GET /credentials": () => readItems(call, "secrets.list"),
-    "GET /pages": () => listPages(),
+    "GET /pages": () => url.searchParams.get("surface") === "modal" ? pages.list(true, "modal") : listPages(),
     "GET /system-apps": () => systemApps(call, url.searchParams.get("module") ?? undefined),
     "GET /tools": () => readItems(call, "modules.tools", { query: url.searchParams.get("query") ?? undefined, audience: "user", detail: true }),
     "POST /call": () => moduleCall(body),

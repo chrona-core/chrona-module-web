@@ -2,7 +2,7 @@ import { Select as BaseSelect } from "@base-ui/react/select";
 import { ChevronDown, Check } from "lucide-react";
 import { Tabs as BaseTabs } from "@base-ui/react/tabs";
 import { Field as BaseField } from "@base-ui/react/field";
-import { Streamdown } from "streamdown";
+import { defaultRehypePlugins, Streamdown } from "streamdown";
 import { Children, isValidElement, type InputHTMLAttributes, type ReactNode } from "react";
 import { CodeBlock } from "./steward-ui";
 import { useTranslation } from "./locale";
@@ -80,9 +80,46 @@ export { Table as DataTable };
 export function SplitPane({ sidebar, children }: { sidebar: ReactNode; children: ReactNode }) {
   return <div className="ui-split"><div>{sidebar}</div><div>{children}</div></div>;
 }
-export function Markdown({ content }: { content: string }) {
-  return <Streamdown className="markdown" controls={false} linkSafety={{ enabled: false }} skipHtml urlTransform={(url, key) => key === "src" ? (url.startsWith("/api/web/") ? url : "") : (/^https?:\/\/|^\/(?!\/)/.test(url) ? url : "")} components={{ pre: ({ children }) => {
+const [sanitizeMarkdown, markdownSchema] = defaultRehypePlugins.sanitize;
+const markdownWithFileLinks: NonNullable<React.ComponentProps<typeof Streamdown>['rehypePlugins']> = [
+  () => tree => {
+    // File URIs are callback targets. Keep them out of the browser's href.
+    function visit(node: typeof tree.children[number]) {
+      if (node.type !== 'element') return;
+      const { href } = node.properties;
+      if (node.tagName === 'a' && typeof href === 'string' && /^file:\/\//i.test(href)) {
+        node.properties.dataFileHref = href;
+        node.properties.href = '#file-preview';
+      }
+      node.children.forEach(visit);
+    }
+    tree.children.forEach(visit);
+  },
+  [sanitizeMarkdown, { ...markdownSchema, attributes: { ...markdownSchema.attributes, a: [...markdownSchema.attributes.a, 'dataFileHref'] } }],
+  defaultRehypePlugins.undoubleClobberPrefix,
+  defaultRehypePlugins.harden,
+];
+
+export function Markdown({ content, onLinkClick }: { content: string; onLinkClick?: (href: string, event: React.MouseEvent<HTMLAnchorElement>) => boolean | void }) {
+  return <Streamdown className="markdown" controls={false} linkSafety={{ enabled: false }} skipHtml rehypePlugins={onLinkClick ? markdownWithFileLinks : undefined} urlTransform={(url, key) => {
+    if (key === "src") return url.startsWith("/api/web/") ? url : "";
+    if (!onLinkClick) return /^https?:\/\/|^\/(?!\/)/.test(url) ? url : "";
+    if (!url || /[\p{Cc}\p{Cf}]/u.test(url) || /^[\s\\]|^\/[/\\]/.test(url)) return "";
+    if (/^(?:javascript|vbscript|data):/i.test(url)) return "";
+    if (/^(?:https?:\/\/|mailto:|tel:)/i.test(url)) return url;
+    if (/^[A-Za-z]:[/\\]/.test(url) || /^[^:?#]+:\d+(?::\d+|-\d+)?(?:#.*)?$/.test(url)) return url;
+    return /^[a-z][a-z\d+.-]*:/i.test(url) ? "" : url;
+  }} components={{ pre: ({ children }) => {
     const code = isValidElement<{ children?: ReactNode }>(children) ? children.props.children : children;
     return typeof code === "string" ? <CodeBlock code={code} /> : <pre>{children}</pre>;
-  }, strong: ({ children }) => <strong>{children}</strong>, h1: ({ children }) => <h3>{children}</h3>, a: ({ children, href }) => href ? <a href={href}>{children}</a> : <span>{children}</span> }}>{content}</Streamdown>;
+  }, strong: ({ children }) => <strong>{children}</strong>, h1: ({ children }) => <h3>{children}</h3>, a: ({ children, href, node }) => {
+    if (!href) return <span>{children}</span>;
+    const fileHref = node?.properties.dataFileHref;
+    const target = typeof fileHref === 'string' ? fileHref : href;
+    const localOnly = onLinkClick && /^(?:file:|[A-Za-z]:[/\\]|(?!tel:|mailto:)[a-z][a-z\d+.-]*:\d)/i.test(target);
+    return <a href={localOnly ? "#" : href} onClick={onLinkClick ? event => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (onLinkClick(target, event) === true || localOnly) event.preventDefault();
+    } : undefined}>{children}</a>;
+  } }}>{content}</Streamdown>;
 }

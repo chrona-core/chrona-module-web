@@ -4,6 +4,7 @@ import { AlertDialog as BaseAlertDialog } from "@base-ui/react/alert-dialog";
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "./locale";
 import { Button } from "./controls";
+import type { ModuleModalRequest } from "./module-host";
 
 export type OverlayProps = { open: boolean; title: string; children: ReactNode; onClose: () => void; className?: string; closeLabel?: string; container?: HTMLElement | null };
 export function Dialog({ sheet, open, title, onClose, children, className = "", closeLabel, container }: OverlayProps & { sheet?: boolean }) {
@@ -33,6 +34,23 @@ export function AlertDialog({ open, title, onClose, children, className = "", me
       </BaseAlertDialog.Popup>
     </BaseAlertDialog.Portal>
   </BaseAlertDialog.Root>;
+}
+
+export function ModuleModalOverlay({ request, title, loading, onClose, children }: {
+  request: ModuleModalRequest; title?: string; loading: boolean; onClose: () => void; children?: ReactNode;
+}) {
+  const t = useTranslation();
+  const [copyStatus, setCopyStatus] = useState("");
+  return <Dialog open title={request.title ?? title ?? t("预览")} onClose={onClose} closeLabel={t("关闭")}
+    className={`ui-module-modal ui-module-modal-${request.size ?? "lg"}`}>
+    {request.description && <p>{request.description}</p>}
+    {children ?? (loading ? <p role="status">{t("加载中……")}</p> : <>
+      <p role="status">{t("预览模块暂未启用或不可用。")}</p>
+      {request.fallbackCopyText && <><p className="ui-module-modal-path">{request.fallbackCopyText}</p>
+        <Button onClick={() => { void navigator.clipboard.writeText(request.fallbackCopyText!).then(() => setCopyStatus(t("已复制")), () => setCopyStatus(t("复制失败"))); }}>{t("复制路径")}</Button>
+        <span role="status">{copyStatus}</span></>}
+    </>)}
+  </Dialog>;
 }
 
 type Confirmation = { title: string; message?: string; danger?: boolean; action?: string; cancel?: string };

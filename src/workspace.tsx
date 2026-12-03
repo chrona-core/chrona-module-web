@@ -6,18 +6,19 @@ import { Button } from "./controls";
 import { Tabs } from "@base-ui/react/tabs";
 
 type Props<P> = P & { children?: ReactNode };
-export type WorkspaceProps = { sidebarLabel?: string; mainLabel?: string; sidebarOpen?: boolean; mobileSidebarOpen?: boolean; breadcrumb?: string; title?: string; description?: string };
+export type WorkspaceProps = { sidebarLabel?: string; mainLabel?: string; sidebarOpen?: boolean; onSidebarOpenChange?: (open: boolean) => void; mobileSidebarOpen?: boolean; breadcrumb?: string; title?: string; description?: string };
 function WorkspaceBrand({ title, description }: Pick<WorkspaceProps, "title" | "description">) {
   if (!title && !description) return null;
   return <div className="workspace-brand">{title ? <div className="workspace-brand-title">{title}</div> : null}{description ? <p>{description}</p> : null}</div>;
 }
-function useSidebarOpen(value?: boolean) {
+function useSidebarOpen(value?: boolean, onChange?: (open: boolean) => void) {
   const [local, setLocal] = useState(value ?? true);
   useEffect(() => { setLocal(value ?? true); }, [value]);
-  return [local, setLocal] as const;
+  const update = (next: boolean) => { setLocal(next); onChange?.(next); };
+  return [local, update] as const;
 }
 function useWorkspaceSidebar(props: WorkspaceProps) {
-  const [desktop, setDesktop] = useSidebarOpen(props.sidebarOpen);
+  const [desktop, setDesktop] = useSidebarOpen(props.sidebarOpen, props.onSidebarOpenChange);
   const [mobile, setMobile] = useSidebarOpen(props.mobileSidebarOpen);
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
@@ -135,10 +136,10 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
   </div>;
 }
 
-export type MessageProps = { author: string; time?: string; tone?: "default" | "user" | "notice" };
+export type MessageProps = { author: string; time?: string; tone?: "default" | "user" | "notice"; actions?: ReactNode };
 export function Message({ children, ...props }: Props<MessageProps>) {
   return <article className={`renderer-message message-${props.tone ?? "default"}`} aria-label={props.author}>
-    <div className="message-meta"><span className="message-avatar" aria-hidden="true" hidden>{Array.from(props.author)[0]}</span><strong>{props.author}</strong>{props.time ? <Time value={props.time} /> : null}</div>
+    <div className="message-meta"><span className="message-avatar" aria-hidden="true" hidden>{Array.from(props.author)[0]}</span><strong>{props.author}</strong>{props.time ? <Time value={props.time} /> : null}{props.actions ? <span className="message-actions">{props.actions}</span> : null}</div>
     <div className="message-content">{children}</div>
   </article>;
 }

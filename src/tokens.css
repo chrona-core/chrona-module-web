@@ -2,11 +2,11 @@
   :root {
     color-scheme: light dark;
     --bg-canvas: light-dark(#ebefed, #0e1110);
-    --bg-rail: light-dark(#f3f6f4, #131716);
+    --bg-rail: light-dark(#f3f6f4, #121615);
     --bg-surface: light-dark(#ffffff, #171c1b);
-    --bg-header: light-dark(#f5f8f6, #1c2220);
-    --bg-subtle: light-dark(#e2e8e5, #222927);
-    --bg-elevated: light-dark(#ffffff, #252d2a);
+    --bg-header: light-dark(#f6f8f7, #151a19);
+    --bg-subtle: light-dark(#e2e8e5, #212826);
+    --bg-elevated: light-dark(#ffffff, #232b28);
     --fg-default: light-dark(#111715, #eef4f2);
     --fg-muted: light-dark(#4f5e59, #98a8a2);
     --border-subtle: light-dark(#cdd6d2, #2c3633);
