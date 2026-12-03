@@ -60,10 +60,20 @@ try {
   for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]]) {
     for (const locale of ["zh-CN", "en"]) for (const theme of ["light", "dark"]) {
       await page.setViewport({ width, height });
-      await page.goto(path);
+      await page.goto(new URL("/settings", server.url).href);
       await page.evaluate((lang, mode) => { localStorage.setItem("chrona.web.language", lang); localStorage.setItem("chrona.theme", mode); }, locale, theme);
       await page.reload();
+      const navigation = width < 768 ? ".shell-mobile" : ".shell-nav";
+      const modelsLink = `${navigation} a[href="/settings/providers"]`;
+      const settingsLink = `${navigation} a[href="/settings"]`;
+      await page.waitForSelector(modelsLink, { visible: true });
+      assert.equal(await page.$eval(modelsLink, link => link.getAttribute("aria-label")), locale === "en" ? "Models" : "模型");
+      assert.equal(await page.$eval(settingsLink, link => link.getAttribute("aria-current")), "page");
+      await page.click(modelsLink);
       await page.waitForSelector('[data-provider="remote-staging-pi"]');
+      assert.equal(page.url(), path);
+      assert.equal(await page.$eval(modelsLink, link => link.getAttribute("aria-current")), "page");
+      assert.equal(await page.$eval(settingsLink, link => link.getAttribute("aria-current")), null);
       await page.waitForFunction((lang, mode) => document.documentElement.lang === lang && document.documentElement.dataset.theme === mode, {}, locale, theme).catch(error => { throw new Error(`Locale/theme failed at ${width}×${height} ${locale} ${theme}`, { cause: error }); });
       const expected = locale === "en" ? ["This machine", "Online", "Offline", "Missing credentials", "Disabled", "Restricted directories (1 roots)", "Unrestricted directories"] : ["本机", "在线", "离线", "缺少凭据", "已停用", "目录受限（1 个根目录）", "全盘可访问"];
       const text = await page.$eval("main", main => main.textContent ?? "");

@@ -8,16 +8,24 @@ const registered = [
   { id: "remote-gpu-pi", name: "GPU · Pi", moduleId: "remote-id", hash: "remote-hash", available: true, inspections, capabilities },
   { id: "remote-staging-pi", name: "Staging · Pi", moduleId: "remote-id", hash: "remote-hash", available: false, inspections, capabilities },
 ];
-function fixture(options: { failEnvironment?: boolean; failModels?: boolean; paginated?: boolean; noHosts?: boolean } = {}) {
+function fixture(options: { failEnvironment?: boolean; failModels?: boolean; paginated?: boolean; noHosts?: boolean; removedHosts?: boolean; failHosts?: boolean } = {}) {
   const calls: string[] = [];
+  const remoteRegistrations = [...registered.slice(1), { ...registered[2], id: "remote-staging" }];
   const view = providerDashboard(async (target, args, callOptions) => {
-    if (target === "agent.providers") return { items: options.noHosts ? [] : args?.cursor ? registered.slice(1) : registered.slice(0, 1), nextCursor: !options.noHosts && !args?.cursor ? "next" : null };
+    if (target === "agent.providers") return { items: options.noHosts ? [] : args?.cursor ? remoteRegistrations : registered.slice(0, 1), nextCursor: !options.noHosts && !args?.cursor ? "next" : null };
     if (target === "modules.list") return { items: ["pi", "chat", "remote"].map(name => ({ id: `${name}-id`, name, status: "active", activeHash: `${name}-hash` })) };
-    if (target === "modules.tools") return { admission: { visibility: ["owner"], readOnly: true } };
+    if (target === "modules.tools") {
+      const toolName = (args?.target as { tool?: string } | undefined)?.tool;
+      return { admission: { visibility: ["owner"], readOnly: toolName !== "settings" } };
+    }
     if (typeof target !== "string") {
       expect(callOptions?.expectedTarget).toEqual({ moduleId: target.moduleId, hash: `${target.moduleId.split("-")[0]}-hash` });
-      if (target.tool === "default-provider") return { provider: "remote-gpu-pi" };
-      if (target.tool === "hosts") return options.noHosts ? [] : [
+      if (target.tool === "settings") {
+        expect(args).toEqual({ action: "read" });
+        return { version: 1, sections: [], values: { defaultProvider: "remote-gpu-pi" } };
+      }
+      if (target.tool === "hosts" && options.failHosts) throw new Error("Host list unavailable");
+      if (target.tool === "hosts") return options.noHosts || options.removedHosts ? [] : [
         { slug: "gpu", name: "GPU", endpoint: "http://gpu.test", enabled: true, tokenConfigured: true, token: "must-not-be-returned" },
         { slug: "staging", name: "Staging", endpoint: "http://staging.test", enabled: false, tokenConfigured: false },
         { slug: "dev_box", name: "Dev", endpoint: "http://dev.test", enabled: true, tokenConfigured: false },
@@ -48,9 +56,17 @@ test("groups registered and configured providers without exposing credentials", 
   expect(local).toMatchObject({ hostName: "本机", hostname: "fixture", drivers: [{ statusState: "online" }] });
   expect(dev).toMatchObject({ tokenConfigured: false, drivers: [{ id: "remote-dev-box-pi", registered: false, statusState: "missing_credentials" }] });
   expect(gpu).toMatchObject({ endpoint: "http://gpu.test", directoryPolicy: { mode: "restricted", allowedRoots: ["/work"] }, drivers: [{ defaultModel: "fixture/model", models: [{ effort: { default: "low" } }] }] });
-  expect(staging.drivers[0]).toMatchObject({ registered: true, available: false, statusState: "disabled" });
+  expect(staging.drivers).toMatchObject([{ id: "remote-staging-pi", registered: true, available: false, statusState: "disabled" }]);
   expect(calls.some(call => call.startsWith("remote-staging"))).toBe(false);
   expect(JSON.stringify(data)).not.toContain("must-not-be-returned");
+});
+
+test("hides old Remote registrations after deletion and retains them when the host list fails", async () => {
+  const removed = await fixture({ removedHosts: true }).view;
+  expect(removed.hosts.map(host => host.key)).toEqual(["local:local"]);
+  expect(removed.items.map(item => item.id)).toEqual(["pi"]);
+  const unavailable = await fixture({ removedHosts: true, failHosts: true }).view;
+  expect(unavailable.items.map(item => item.id)).toEqual(["pi", "remote-gpu-pi", "remote-staging-pi", "remote-staging"]);
 });
 
 test("isolates each failed inspection and bounds model pagination", async () => {

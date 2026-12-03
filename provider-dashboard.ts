@@ -48,12 +48,12 @@ async function modelCatalog(call: Call, provider: Provider) {
     return { defaultModel, models: [...models.values()], ...(cursor ? { modelsTruncated: true } : {}) };
   } catch (error) { return { defaultModel: null, models: [], modelsError: reason(error) }; }
 }
-async function discover(call: Call, modules: ModuleState[], name: string, tool: string, ownerOnly = false) {
+async function discover(call: Call, modules: ModuleState[], name: string, tool: string, ownerOnly = false, requireReadOnly = true) {
   const module = modules.find(row => row.name === name && row.status === "active" && row.activeHash);
   if (!module?.activeHash) return null;
   const target = { moduleId: module.id, tool };
   const exact = contract.safeParse(await bounded(call("modules.tools", { target }, { timeoutMs: 2500 }), 2500));
-  if (!exact.success || !exact.data.admission.readOnly || !exact.data.admission.visibility.includes("owner") || (ownerOnly && exact.data.admission.visibility.length !== 1)) return null;
+  if (!exact.success || (requireReadOnly && !exact.data.admission.readOnly) || !exact.data.admission.visibility.includes("owner") || (ownerOnly && exact.data.admission.visibility.length !== 1)) return null;
   return { link: { id: module.id, name: module.name }, target, pin: { moduleId: module.id, hash: module.activeHash } };
 }
 
@@ -61,12 +61,15 @@ export async function providerDashboard(call: Call): Promise<ProviderDashboardVi
   const list = (target: string, args: Record<string, unknown> = {}) => bounded(call(target, args, { timeoutMs: 4500 }), 4500);
   const [providers, modules] = await Promise.all([readItems<Provider>(list, "agent.providers"), readItems<ModuleState>(list, "modules.list")]);
   const [chat, remote] = await Promise.all([
-    discover(call, modules, "chat", "default-provider").catch(() => null),
+    discover(call, modules, "chat", "settings", true, false).catch(() => null),
     discover(call, modules, "remote", "hosts", true).catch(() => null),
   ]);
-  const optionalCall = (entry: NonNullable<typeof chat>) => bounded(call(entry.target, {}, { expectedTarget: entry.pin, timeoutMs: 5000 }), 5000);
-  const configured = remote ? optionalCall(remote).then(value => remoteHosts.parse(value)).catch(() => []) : Promise.resolve([]);
-  const preference = chat ? optionalCall(chat).then(value => z.object({ provider: z.string().nullable() }).parse(value).provider).catch(() => null) : Promise.resolve(null);
+  const optionalCall = (entry: NonNullable<typeof chat>, args: Record<string, unknown> = {}) => bounded(call(entry.target, args, { expectedTarget: entry.pin, timeoutMs: 5000 }), 5000);
+  const configured = remote ? optionalCall(remote).then(value => remoteHosts.parse(value)).catch(() => null) : Promise.resolve(null);
+  const preference = chat ? optionalCall(chat, { action: "read" }).then(value => {
+    const raw = z.object({ values: z.object({ defaultProvider: z.string().nullable().optional() }) }).parse(value).values.defaultProvider;
+    return raw ? raw : null;
+  }).catch(() => null) : Promise.resolve(null);
   const probes = Promise.all(providers.map(async provider => {
     const [env, catalog] = await Promise.all([
       provider.available && supports(provider, "environment") ? inspect(call, provider.id, "environment").then(value => ({ data: environment.parse(value) })).catch(error => ({ error: reason(error) })) : undefined,
@@ -76,6 +79,7 @@ export async function providerDashboard(call: Call): Promise<ProviderDashboardVi
   }));
   const [preferred, records, results] = await Promise.all([preference, configured, probes]);
   const hosts = new Map<string, ProviderHostGroup>();
+  const items: ProviderItem[] = [];
   const group = (locality: ProviderHostGroup["locality"], hostId: string, hostName: string) => {
     const key = `${locality}:${hostId}`;
     const host = hosts.get(key) ?? { key, locality, hostId, hostName, drivers: [] };
@@ -87,8 +91,16 @@ export async function providerDashboard(call: Call): Promise<ProviderDashboardVi
     const data = env && "data" in env ? env.data : undefined;
     const inspectError = env && "error" in env ? env.error : undefined;
     const remoteId = /^remote-(.+)-([a-z0-9]+)$/.exec(provider.id);
-    const record = records.find(host => data?.locality === "remote" && data.hostId === host.slug)
-      ?? records.find(host => remoteId?.[1] === host.slug.replaceAll("_", "-") || (moduleName === "remote" && provider.id === `remote-${host.slug.replaceAll("_", "-")}`));
+    const record = records?.find(host => data?.locality === "remote" && data.hostId === host.slug)
+      ?? records?.find(host => remoteId?.[1] === host.slug.replaceAll("_", "-") || (moduleName === "remote" && provider.id === `remote-${host.slug.replaceAll("_", "-")}`));
+    // The registry retains historical bindings. A successful host listing determines which Remote nodes still exist.
+    if (records && provider.moduleId === remote?.link.id) {
+      if (!record) continue;
+      const legacyId = `remote-${record.slug.replaceAll("_", "-")}`;
+      if (!provider.available && provider.id === legacyId && providers.some(entry => entry.moduleId === provider.moduleId && entry.id === `${legacyId}-pi`)) continue;
+    }
+    const { id, name, moduleId, hash, available: registeredAvailable } = provider;
+    items.push({ id, name, moduleId, hash, available: registeredAvailable });
     const localPi = moduleName === "pi" || provider.id === "pi";
     const locality = data?.locality ?? (record || remoteId ? "remote" : "local");
     const hostId = record?.slug ?? data?.hostId ?? remoteId?.[1] ?? (localPi ? "local" : `module:${provider.moduleId}`);
@@ -101,7 +113,7 @@ export async function providerDashboard(call: Call): Promise<ProviderDashboardVi
       statusReason: inspectError ?? (available ? undefined : "执行节点或驱动当前不可用"), capabilities: provider.capabilities, ...catalog });
     if (locality === "remote" && remote?.link.id === provider.moduleId) host.manageModule = remote.link;
   }
-  for (const record of records) {
+  for (const record of records ?? []) {
     const host = group("remote", record.slug, record.name), module = remote!.link;
     Object.assign(host, { endpoint: record.endpoint, enabled: record.enabled, tokenConfigured: record.tokenConfigured, manageModule: module });
     if (!host.drivers.length) host.drivers.push({ id: `remote-${record.slug.replaceAll("_", "-")}-pi`, name: `${record.name} · Pi`, driver: "pi", driverLabel: "Pi",
@@ -112,6 +124,6 @@ export async function providerDashboard(call: Call): Promise<ProviderDashboardVi
     }
   }
   return { preferred, chatModule: chat?.link ?? null, remoteModule: remote?.link ?? null,
-    items: providers.map(({ id, name, moduleId, hash, available }) => ({ id, name, moduleId, hash, available })),
+    items,
     hosts: [...hosts.values()].sort((a, b) => Number(b.key === "local:local") - Number(a.key === "local:local") || a.hostName.localeCompare(b.hostName)) };
 }
