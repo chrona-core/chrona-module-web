@@ -1,8 +1,8 @@
 import type { SystemHost } from "./system/adapter";
-import type { Args, ModuleHost } from "./module-host";
+import type { Args, InlineMatch, ModuleHost } from "./module-host";
 import { assets } from "./module-loader";
 
-export type Page = { module: string; moduleId: string; id: string; title: string; layout?: "document" | "workspace"; revision: string; hash: string; javascript?: string; css?: string; hasStyle?: boolean; hasVendorJavascript?: boolean; props: Args; tools: string[]; keyed: string[]; content?: { tool: string } };
+export type Page = { match?: InlineMatch; module: string; moduleId: string; id: string; title: string; layout?: "document" | "workspace"; revision: string; hash: string; javascript?: string; css?: string; hasStyle?: boolean; hasVendorJavascript?: boolean; props: Args; tools: string[]; keyed: string[]; content?: { tool: string } };
 export type Deps = Pick<ModuleHost, "navigate" | "call" | "contentUrl" | "openSettings" | "openModal" | "closeModal">;
 export function registeredDeps(page: Page, web: SystemHost["web"], navigate: ModuleHost["navigate"]): Deps {
   return {

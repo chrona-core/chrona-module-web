@@ -322,8 +322,14 @@
           },
           "surface": {
             "type": "string",
-            "enum": ["page", "modal"],
-            "description": "Modal surfaces are opened by another registered page."
+            "enum": ["page", "modal", "inline"],
+            "description": "Modal surfaces open separately. Inline surfaces render in a matching host slot."
+          },
+          "match": {
+            "anyOf": [
+              { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.markdown-code"] }, "language": { "type": "string" } }, "required": ["slot", "language"], "additionalProperties": false },
+              { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.tool-result"] }, "tool": { "type": "string" } }, "required": ["slot", "tool"], "additionalProperties": false }
+            ]
           },
           "vendorCss": {
             "type": "string",

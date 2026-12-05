@@ -10,7 +10,9 @@ for (const name of ["web", "mcp"]) test(`${name} stage 5/6/7 SDK author test`, a
     const code = join(root, name), data = join(root, "data"), content = join(root, "content");
     await cp(source, code, {
       recursive: true,
-      filter: path => !path.split("/").some(part => [".git", ".serena"].includes(part)),
+      // Leave Web's test runner config behind so Author can generate the SDK preload config.
+      filter: path => !(name === "web" && path === join(source, "bunfig.toml"))
+        && !path.split("/").some(part => [".git", ".serena"].includes(part)),
     });
     await writeWorkspaceShims(code, {
       hostSdkDir: resolve(import.meta.dir, "../Chrona/packages/app-sdk"),

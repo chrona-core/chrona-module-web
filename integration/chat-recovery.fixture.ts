@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { createServerApp } from "../../Chrona/apps/server/src/app";
@@ -12,6 +12,11 @@ import { testDb } from "../../Chrona/packages/kernel/src/__testing__/test-db";
 import { testProviderManifest } from "../../Chrona/packages/kernel/src/__testing__/test-provider-process";
 import { snapshotModuleMaterial, storeVersionMaterial } from "../../Chrona/packages/kernel/src/modules/module-artifacts";
 import { moduleSupervisor } from "../../Chrona/packages/kernel/src/modules/module-supervisor";
+import { callSync, kernelOrigin } from "../../Chrona/packages/kernel/src/modules/module-calls";
+import { createApprovals } from "../../Chrona/packages/kernel/src/approvals";
+import { moduleContext } from "../../Chrona/packages/kernel/src/modules/module-context";
+import { recordModuleActivation } from "../../Chrona/packages/kernel/src/modules/module-evolution";
+import { recordModuleOutputMismatch } from "../../Chrona/packages/kernel/src/modules/module-diagnostics";
 import { createDirectoryBrowser } from "../../chrona-provider-kit/src/transport/directories";
 import { describePreviewPath, streamPreviewFile } from "../../chrona-provider-kit/src/transport/files";
 import { createPreviewBridge } from "../../chrona-provider-kit/src/transport/preview-bridge";
@@ -136,7 +141,7 @@ async function syntheticProvider(root: string, projectPath: string) {
   return { starts, answers, errors, peer, async close() { bridge.stop(); await Promise.all(tasks); } };
 }
 
-export async function createChatRecoveryInstance() {
+export async function createChatRecoveryInstance({ withNotify = false, mailCertificate }: { withNotify?: boolean; mailCertificate?: string } = {}) {
   await using cleanup = new AsyncDisposableStack();
   const dataDir = await mkdtemp(join(tmpdir(), "chrona-e02-"));
   cleanup.defer(() => rm(dataDir, { recursive: true, force: true }));
@@ -157,14 +162,26 @@ export async function createChatRecoveryInstance() {
   cleanup.defer(() => provider.close());
   const steward = createStewardRuntime(db, { dataDir, tickSeconds: 0.25, timers: globalThis });
   const { ports } = steward;
-  // The built Web, Chat and File Viewer runtimes have no runtime npm imports.
+  const mailRoot = resolve(import.meta.dir, "../../chrona-module-mail-attachments");
+  const sdk = resolve(import.meta.dir, "../../Chrona/packages/app-sdk");
   ports.packages = { async install({ dir }) {
-    await mkdir(join(dir, "node_modules"));
+    const dependencies = join(dir, "node_modules");
+    if (mailCertificate && await Bun.file(join(dir, "draft-mime.ts")).exists()) {
+      await cp(join(mailRoot, "node_modules"), dependencies, { recursive: true });
+    } else await mkdir(dependencies);
     return { errors: [], installed: { npm: true, python: false, packages: {} } };
   } };
   const sandbox = ports.sandbox!;
-  ports.sandbox = { ...sandbox, startModule: input => input.identity.name === testProviderManifest.name
-    ? provider.peer.startModule(input) : sandbox.startModule!(input) };
+  ports.sandbox = { ...sandbox, startModule(input) {
+    if (input.identity.name === testProviderManifest.name) return provider.peer.startModule(input);
+    if (input.identity.name === "mail" && mailCertificate) {
+      // Keep TLS verification enabled and trust only this test process's fixture certificate.
+      return sandbox.startModule!({ ...input, entry: { path: "index.ts", runtime: "env", args: [
+        `NODE_EXTRA_CA_CERTS=${mailCertificate}`, `CHRONA_SDK=${sdk}`, process.execPath, "--preload", join(sdk, "chrona-sdk-loader.ts"),
+      ] } });
+    }
+    return sandbox.startModule!(input);
+  } };
   const backend = await db.module.create({ data: { workspaceId, name: testProviderManifest.name, status: "active", activeHash: "fixture" } });
   const manifest = moduleManifestSchema.parse({ ...testProviderManifest, activated: true, tools: [
     ...testProviderManifest.tools.filter(tool => tool.name !== "complete").map(tool => tool.name === "transcript"
@@ -177,7 +194,10 @@ export async function createChatRecoveryInstance() {
   const webRoot = resolve(import.meta.dir, "..");
   const fileViewer = await realpath(join(webRoot, "../chrona-module-file-viewer"));
   const modules = new Map<string, { id: string; hash: string }>();
-  for (const directory of [webRoot, await realpath(join(webRoot, "../chrona-module-chat")), fileViewer]) {
+  const directories = [webRoot, await realpath(join(webRoot, "../chrona-module-chat")), fileViewer];
+  if (withNotify || mailCertificate) directories.push(await realpath(join(webRoot, "../chrona-module-notify")));
+  if (mailCertificate) directories.push(mailRoot);
+  for (const directory of directories) {
     const manifest = moduleManifestSchema.parse(await Bun.file(join(directory, "module.json")).json());
     const files = directory === fileViewer && !await Bun.file(join(directory, "chrona-material.json")).exists()
       ? await fileViewerMaterial(directory) : await snapshotModuleMaterial(dirname(directory), basename(directory));
@@ -189,14 +209,36 @@ export async function createChatRecoveryInstance() {
   const config = join(dataDir, "platform", "data", modules.get("web")!.id);
   await mkdir(config, { recursive: true, mode: 0o700 });
   await writeFile(join(config, "web-host.json"), JSON.stringify({ apiKey: setupKey }), { mode: 0o600 });
+  const viewer = modules.get("file-viewer")!;
+  const activation = withNotify ? await recordModuleActivation(moduleContext(ports, workspaceId), db,
+    { moduleId: viewer.id, hash: viewer.hash, previousHash: null }) : null;
   cleanup.defer(() => steward.stop());
   await moduleSupervisor(ports).reconcile();
   const app = await createServerApp({ steward });
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch, idleTimeout: 0 });
+  if (mailCertificate) ports.publicUrl = server.url.origin;
   cleanup.defer(() => server.stop(true));
   steward.start();
   const resources = cleanup.move();
-  return { dataDir, databaseDir, origin: server.url.origin, projectPath, report, modules, provider, [Symbol.asyncDispose]: () => resources.disposeAsync() };
+  const owner = { ...kernelOrigin(workspaceId), caller: { kind: "owner" as const, via: null } };
+  return { dataDir, databaseDir, origin: server.url.origin, projectPath, report, modules, provider,
+    async seedToday() {
+      const approval = await createApprovals({ db, workspaceId, now: ports.now }).create({ action: "modify_external",
+        title: "Review the proposed change", detail: "Today fixture approval", preview: "Inspect the change", payload: {} });
+      await recordModuleOutputMismatch(db, { workspaceId, moduleId: viewer.id, hash: viewer.hash, activationId: activation!.activationId,
+        tool: "preview", callId: "today-preview-failure", issues: ["Fixture output violates its contract"], now: ports.now() });
+      await callSync(ports, kernelOrigin(workspaceId), "notify.send", { key: "today-report", level: "web", title: "Report delivered", body: "The report is ready." });
+      const created = await callSync(ports, owner, "chat.create", { requestKey: "today-resume", providerId, emptyTools: true });
+      const conversation = JSON.parse((created.output as { json: string }).json) as { id: string };
+      await callSync(ports, owner, "chat.edit", { id: conversation.id, patch: JSON.stringify({ title: "Continue the existing report" }) });
+      return { approval, conversation };
+    },
+    async pauseSources() {
+      for (const id of [modules.get("notify")!.id, backend.id]) {
+        await steward.service.forWorkspace(workspaceId).modules.disable(id, "Browser fixture temporarily pauses the source");
+      }
+    },
+    [Symbol.asyncDispose]: () => resources.disposeAsync() };
 }
 
 async function fileViewerMaterial(directory: string) {

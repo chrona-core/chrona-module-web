@@ -15,7 +15,7 @@ async function json<T>(response: APIResponse): Promise<T> {
 }
 
 for (const viewport of viewports) {
-  test(`E04 restores reminder delivery receipts after a lost reply at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+  test(`[REMIND-009] [WEB-040] E04 restores reminder delivery receipts after a lost reply at ${viewport.width}×${viewport.height}`, async ({ page }) => {
     test.skip(process.platform === "win32", "The existing CLI process and offline launcher fixtures require POSIX");
     test.setTimeout(90_000);
     const instance = await createReminderNotificationsInstance();
@@ -32,6 +32,9 @@ for (const viewport of viewports) {
     const notices = async () => (await tool<{ items: Notice[] }>("notify.list")).items;
     const notice = async (title: string) => (await notices()).find(item => item.title === title);
     const noOverflow = () => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+    const firstList = Promise.withResolvers<void>();
+    let listFails = true;
+    let unknown: Reminder | undefined;
     let running: ReturnType<typeof instance.start> | undefined;
     const start = async () => {
       const host = running = instance.start();
@@ -59,14 +62,31 @@ for (const viewport of viewports) {
       await page.setViewportSize(viewport);
       await page.addInitScript(() => localStorage.setItem("chrona.web.language", "en"));
       await expect.poll(async () => (await instance.get("/api/web/auth/status")).status, { timeout: 12_000 }).toBe(200);
+      await page.route("**/api/web/call", async route => {
+        const request = route.request().postDataJSON();
+        if (request.target !== "remind.list" || request.page?.module !== "remind") return route.continue();
+        await firstList.promise;
+        if (listFails) return route.fulfill({ status: 503, json: { message: "Fixture list unavailable" } });
+        if (!unknown) return route.continue();
+        const response = await route.fetch();
+        if (!response.ok()) return route.fulfill({ response });
+        const result = await response.json() as { reminders: Reminder[] };
+        return route.fulfill({ response, json: { ...result, reminders: [...result.reminders, unknown] } });
+      });
       await page.goto(`${nativePage}#setup=${setupToken}`);
       await page.getByLabel("New password", { exact: true }).fill("synthetic-e04-reminder-password");
       await page.getByLabel("Confirm new password", { exact: true }).fill("synthetic-e04-reminder-password");
       await button("Set password and sign in").click();
       await expect(page.getByRole("heading", { name: "My reminders" })).toBeVisible();
       const nativeRegistration = await registration("remind", "main");
-      expect(nativeRegistration).toMatchObject({ module: "remind", moduleId: remind.id, hash: remind.hash });
+      expect(nativeRegistration).toMatchObject({ module: "remind", moduleId: remind.id, hash: remind.hash, layout: "document", tools: ["list"] });
+      await expect(page.getByRole("status").filter({ hasText: "Loading reminders…" })).toBeVisible();
+      firstList.resolve();
+      await expect(page.getByRole("alert").filter({ hasText: "Could not load reminders." })).toBeVisible();
+      listFails = false;
+      await button("Retry").click();
       await expect(page.getByText(/No reminders yet/)).toBeVisible();
+      await noOverflow();
       await test.step("The native Remind page offers a repeating reminder form", async step => {
         if (!await button("Create repeating reminder").isVisible()) {
           await step.attach("Actual native Remind registration", { body: JSON.stringify(nativeRegistration.tools), contentType: "application/json" });
@@ -116,6 +136,10 @@ for (const viewport of viewports) {
         await noOverflow();
         expect(await notices()).toEqual([]);
         expect(instance.deliveries).toEqual([]);
+        await page.goto(`${instance.origin}/today`);
+        const upcoming = page.getByRole("region", { name: "Upcoming schedule" });
+        await expect(upcoming.getByText(acceptedTitle, { exact: true })).toBeVisible();
+        await expect(upcoming.getByText(lostTitle, { exact: true })).toBeVisible();
         return [rows.find(item => item.label === acceptedTitle)!, rows.find(item => item.label === lostTitle)!];
       });
 
@@ -174,8 +198,20 @@ for (const viewport of viewports) {
       await test.step("Cancel the repeats and advance through the next due time without replaying either occurrence", async () => {
         await page.goto(nativePage);
         await expect(page.getByRole("heading", { name: "My reminders" })).toBeVisible();
-        await expect(page.getByText(acceptedTitle, { exact: true })).toBeVisible();
+        const scheduled = page.getByRole("listitem").filter({ hasText: acceptedTitle });
+        await expect(scheduled.getByText("Scheduled", { exact: true })).toBeVisible();
+        await expect(scheduled.locator("time")).toHaveAttribute("datetime", nextAt);
         await expect(page.getByText(lostTitle, { exact: true })).toBeVisible();
+        unknown = { key: "fixture-unknown", label: "Unconfirmed delivery", text: "Prior scheduled occurrence", status: "unknown", nextAt: dueAt };
+        await button("Refresh").click();
+        const review = page.getByRole("listitem").filter({ hasText: unknown.label });
+        await expect(review.getByText("Delivery needs review", { exact: true })).toBeVisible();
+        await expect(review.getByText("Check notification history for this occurrence.")).toBeVisible();
+        await expect(review.locator("time")).toHaveCount(0);
+        unknown = undefined;
+        await button("Refresh").click();
+        await expect(review).toHaveCount(0);
+        await noOverflow();
         await test.step("The native Remind page can cancel a scheduled reminder", async step => {
           if (!await button(`Cancel ${acceptedTitle}`).isVisible()) {
             await step.attach("Actual native Remind registration", { body: JSON.stringify(nativeRegistration.tools), contentType: "application/json" });
@@ -204,7 +240,9 @@ for (const viewport of viewports) {
         expect(visible.filter(item => item.title === lostTitle)).toEqual([expect.objectContaining({ id: first.queuedReceipt.id, status: "uncertain", attempts: 1 })]);
         expect(visible.filter(item => item.title === acceptedTitle)).toEqual([first.acceptedReceipt]);
         await page.goto(nativePage);
-        await expect(page.getByText(witnessLabel, { exact: true })).toBeVisible();
+        const finished = page.getByRole("listitem").filter({ hasText: witnessLabel });
+        await expect(finished.getByText("Finished", { exact: true })).toBeVisible();
+        await expect(finished.locator("time")).toHaveCount(0);
         await expect(page.getByText(acceptedTitle, { exact: true })).toHaveCount(0);
         await expect(page.getByText(lostTitle, { exact: true })).toHaveCount(0);
         await noOverflow();
@@ -219,6 +257,7 @@ for (const viewport of viewports) {
       await test.info().attach("Local deliveries", { body: JSON.stringify(instance.deliveries, null, 2), contentType: "application/json" });
       throw error;
     } finally {
+      firstList.resolve();
       await instance.dispose();
       expect(existsSync(instance.root)).toBe(false);
     }

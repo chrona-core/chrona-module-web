@@ -22,10 +22,10 @@ function styleFor(page: Page) {
   }
   return styles.get(url);
 }
-const resolved = new Map<string, ComponentType>();
 function pageComponent(page: Page, attempt: number) {
   const key = `${pageKey(page)}:${attempt}`;
-  const cached = resolved.get(key) ?? components.get(key);
+  // Keep the same React component type after the lazy import resolves.
+  const cached = components.get(key);
   if (cached) return cached;
   const component = lazy(async () => {
     const url = page.hasVendorJavascript
@@ -33,7 +33,6 @@ function pageComponent(page: Page, attempt: number) {
       : `${assets(page, "source")}${attempt ? `&attempt=${attempt}` : ""}`;
     const [module] = await Promise.all([import(url), styleFor(page)]);
     if (typeof module.default !== "function") throw new Error(t("页面需要默认导出 React 组件"));
-    resolved.set(key, module.default);
     return { default: module.default };
   });
   components.set(key, component);
@@ -42,13 +41,14 @@ function pageComponent(page: Page, attempt: number) {
 export function PageSkeleton({ layout }: { layout?: Page["layout"] }) {
   return <div className="page-skeleton" data-layout={layout} role="status"><span>{t("正在读取应用页面……")}</span><i /><i /><i /></div>;
 }
-export class ModuleErrorBoundary extends Component<{ page: Page; children: (attempt: number) => ReactNode }, { error: Error | null; attempt: number }> {
+export class ModuleErrorBoundary extends Component<{ page: Page; children: (attempt: number) => ReactNode; fallback?: ReactNode }, { error: Error | null; attempt: number }> {
   state = { error: null, attempt: 0 };
   static getDerivedStateFromError(error: Error) { return { error }; }
   componentDidCatch(error: Error) {
     console.error(JSON.stringify({ component: "web", event: "module_render_failed", page: pageKey(this.props.page), error: String(error) }));
   }
   render() {
+    if (this.state.error && this.props.fallback !== undefined) return this.props.fallback;
     if (this.state.error) return <section className="ui-card" role="alert">
       <h2>{t("页面暂时无法打开")}</h2><p>{this.props.page.title}</p>
       <div className="row"><Button onClick={() => this.setState(state => ({ error: null, attempt: state.attempt + 1 }))}>{t("重试加载页面")}</Button>
@@ -57,6 +57,6 @@ export class ModuleErrorBoundary extends Component<{ page: Page; children: (atte
     return this.props.children(this.state.attempt);
   }
 }
-export function LoadedPage({ page, attempt }: { page: Page; attempt: number }) {
-  return <Suspense fallback={<PageSkeleton layout={page.layout} />}>{createElement(pageComponent(page, attempt))}</Suspense>;
+export function LoadedPage({ page, attempt, fallback }: { page: Page; attempt: number; fallback?: ReactNode }) {
+  return <Suspense fallback={fallback ?? <PageSkeleton layout={page.layout} />}>{createElement(pageComponent(page, attempt))}</Suspense>;
 }

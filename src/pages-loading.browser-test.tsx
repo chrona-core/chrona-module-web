@@ -45,7 +45,8 @@ export function setupPageLoadingTest() {
       reads.get("recent-chat")!.resolve([]);
       reads.get("pages")!.resolve([]);
       reads.get("modules")!.resolve([]);
-      reads.get("today")!.resolve({approvals:[],problems:[],upcoming:[],updates:[],apps:[],sessions:[]});
+      const emptyToday = { approvals: [], problems: [], upcoming: [], updates: [] };
+      reads.get("today")!.resolve({ ...emptyToday, scheduleAvailable: false, notificationsAvailable: true });
       await until(() => element.textContent.includes("暂无最近对话"));
       assert(element.textContent.includes("加载中"), "recent conversations render while runtime and runs remain pending");
       assert(!element.textContent.includes("没有待处理的事项"), "pending runs do not produce an empty inbox");
@@ -53,7 +54,16 @@ export function setupPageLoadingTest() {
       await until(() => element.textContent.includes("受控健康探测失败"));
       reads.get("runs")!.resolve([{id:"pending-run",active:true,status:"running",sessionTitle:"实际正在处理",interactions:[]}]);
       await until(() => element.textContent.includes("实际正在处理"));
-      assert(element.textContent.includes("没有待处理的事项"), "active runs remain visible outside the decisions inbox");
+      assert(!element.textContent.includes("没有待处理的事项"), "runtime failure keeps the healthy empty state hidden");
+      assert(element.querySelector('[role="alert"]')?.textContent?.includes("受控健康探测失败"), "runtime failure is exposed as an alert");
+      assert(Array.from(element.querySelectorAll('[role="status"]')).some(status => status.textContent.includes("近期日程来源不可用")), "the schedule warning is visible while notifications are healthy and empty");
+      const retry = reads.get("runtime");
+      element.querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
+      await until(() => reads.get("runtime") !== retry);
+      reads.get("runtime")!.resolve({ provider: { available: true, name: "Recovered provider" } });
+      await until(() => element.textContent.includes("没有待处理的事项"));
+      assert(element.textContent.includes("实际正在处理"), "active runs remain visible outside the decisions inbox");
+      assert(!element.textContent.includes("受控健康探测失败"), "successful retry clears the runtime alert");
       assert(document.documentElement.scrollWidth <= innerWidth, "Today has no horizontal overflow");
       todayRoot.unmount(); client.clear(); element.remove(); return checks;
     },

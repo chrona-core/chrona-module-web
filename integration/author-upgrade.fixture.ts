@@ -10,8 +10,8 @@ export const setupPassword = "synthetic-e03-notes-password";
 export const upgradedHeading = "Migrated personal note";
 export const migrationFailure = "E03 abort after writing staged note";
 
-export async function installAuthorUpgradeFixture(instance: Awaited<ReturnType<typeof createInitialInstallationInstance>>) {
-  await instance.prepareReleases({ author: authorRoot });
+export async function installAuthorUpgradeFixture(instance: Awaited<ReturnType<typeof createInitialInstallationInstance>>, withChat = false) {
+  await instance.prepareReleases({ author: authorRoot, ...(withChat ? { chat: resolve(import.meta.dir, "../../chrona-module-chat") } : {}) });
   const install = async (name: string) => {
     const pending = moduleInstallResultSchema.parse(await instance.admin("install", name));
     if (pending.status !== "pending_approval" || !pending.approvalId) throw new Error(`Expected ${name} approval: ${JSON.stringify(pending)}`);
@@ -23,6 +23,7 @@ export async function installAuthorUpgradeFixture(instance: Awaited<ReturnType<t
   const web = await install("web");
   const author = await install("author");
   const example = await install(exampleName);
+  if (withChat) await install("chat");
   const setupToken = randomBytes(32).toString("base64url");
   const data = join(instance.dataDir, "platform", "data", web.id);
   await mkdir(data, { recursive: true, mode: 0o700 });

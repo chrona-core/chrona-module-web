@@ -29,8 +29,54 @@ async function chooseModel(page: Page) {
   await expect(page.locator(".chat-model-button")).toHaveText(model.label);
 }
 
+test("[JOURNEY-005] [WEB-040] Today opens real approvals, diagnostics, notifications, and an existing Chat", async ({ page }) => {
+  test.setTimeout(80_000);
+  await using instance = await createChatRecoveryInstance({ withNotify: true });
+  const api = `${instance.origin}/api/web`;
+  const signIn = async () => {
+    await page.getByLabel("Sign-in password").fill(password);
+    await button(page, "Sign in").click();
+  };
+  await page.addInitScript(() => localStorage.setItem("chrona.web.language", "en"));
+  await expect.poll(async () => (await page.request.get(`${api}/auth/status`)).status()).toBe(200);
+  await readJson(await page.request.post(`${api}/auth/setup`, { headers: { Authorization: `Bearer ${setupKey}` }, data: { password } }));
+  await readJson(await page.request.post(`${api}/auth/logout`));
+  await page.goto(`${instance.origin}/today`);
+  await signIn();
+  await expect(page.getByText("Nothing needs your attention.")).toBeVisible();
+  await expect(page.getByText("No recent conversations.")).toBeVisible();
+  const { approval, conversation } = await instance.seedToday();
+  await page.goto(`${instance.origin}/today`);
+  const decision = () => page.getByRole("article").filter({ has: page.getByRole("heading", { name: approval.title, exact: true }) });
+  const problem = () => page.getByRole("article").filter({ has: page.getByRole("heading", { name: "file-viewer", exact: true }) });
+  const currentChat = () => page.getByRole("link", { name: /Continue the existing report/ });
+  for (const viewport of viewports) {
+    await page.setViewportSize(viewport);
+    await expect(page.getByRole("heading", { name: "Today", exact: true })).toBeVisible();
+    await expect(decision()).toBeVisible();
+    await expect(problem().getByRole("link")).toHaveAttribute("href", `/modules/${instance.modules.get("file-viewer")!.id}`);
+    await expect(page.getByRole("region", { name: "Recent notifications" }).getByText("Report delivered", { exact: true })).toBeVisible();
+    await expect(currentChat()).toHaveAttribute("href", `/p/chat/main?conversation=${conversation.id}`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+  }
+  await currentChat().click();
+  await expect(page).toHaveURL(new RegExp(`conversation=${conversation.id}$`));
+  await expect(composer(page)).toBeVisible();
+  const approvalPath = `/?approval=${approval.id}`;
+  await page.goto(`${instance.origin}${approvalPath}`);
+  await expect(decision()).toBeVisible();
+  await decision().getByRole("button", { name: "Deny", exact: true }).click();
+  await expect(page.getByText("This approval has been resolved or is no longer pending.")).toBeVisible();
+  await instance.pauseSources();
+  await page.goto(`${instance.origin}/today`);
+  await expect(problem()).toBeVisible();
+  await expect(currentChat()).toBeVisible();
+  await expect(page.getByText(/Notifications.*unavailable/i)).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: /Chat service unavailable/i })).toBeVisible();
+});
+
 for (const viewport of viewports) {
-  test(`E02 restores a registered Chat conversation and its receipts at ${viewport.width}×${viewport.height}`, async ({ page, context, browser }) => {
+  test(`[JOURNEY-004] [WEB-054] E02 restores a registered Chat conversation and its receipts at ${viewport.width}×${viewport.height}`, async ({ page, context, browser }) => {
     test.setTimeout(100_000);
     const instance = await createChatRecoveryInstance();
     const newChat = `${instance.origin}/p/chat/main?new=1`;
@@ -121,6 +167,18 @@ for (const viewport of viewports) {
           await expect(thread(page).getByText(question, { exact: true })).toBeVisible();
           const second = await readConversation(other);
           expect(second.id).not.toBe(waiting.id);
+          const attachment = waiting.messages.find(message => message.role === "user")?.attachments?.[0];
+          expect(attachment?.name).toBe(picture.name);
+          const avatar = thread(page).getByRole("button", { name: picture.name, exact: true }).locator("img");
+          const reference = new URL((await avatar.getAttribute("src"))!, instance.origin);
+          const original = await page.request.get(reference.href);
+          expect(original.status()).toBe(200);
+          expect(original.headers()["content-type"]).toBe(picture.mime);
+          expect(await original.body()).toEqual(Buffer.from(picture.base64, "base64"));
+          expect(decodeURIComponent(reference.href)).toContain(`chat/${waiting.id}/${attachment!.id}`);
+          const wrongOwner = await other.request.get(reference.href.replace(waiting.id, second.id));
+          expect(wrongOwner.status()).toBe(404);
+          expect(wrongOwner.headers()["content-type"]).not.toContain(picture.mime);
           expect(second.workspace).toMatchObject({ path: instance.projectPath, projectId });
           expect(second.messages.map(message => message.role)).toEqual(["user", "assistant"]);
           expect(instance.provider.starts.map(start => start.prompt)).toEqual([prompt, siblingPrompt]);
@@ -218,12 +276,8 @@ for (const viewport of viewports) {
           await button(page, `Remove attachment · ${name}`).click();
           await expect(image).toHaveCount(0);
           const removed = await page.request.get(content.href);
-          expect(removed.ok()).toBe(false);
+          expect(removed.status()).toBe(404);
           expect(removed.headers()["content-type"]).not.toContain("image/png");
-          // Chat reports a missing attachment as a generic failure, which Web maps to 502.
-          await test.step.skip("Return 404 for a removed attachment reference", async () => {
-            expect(removed.status()).toBe(404);
-          });
           const stale = new URL(content);
           stale.searchParams.set("revision", "expired");
           expect((await page.request.get(stale.href)).status()).toBe(409);

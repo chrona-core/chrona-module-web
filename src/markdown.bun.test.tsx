@@ -15,3 +15,10 @@ test("shared Markdown preserves headings, tasks, lists, code and safe inline for
   expect(html).not.toContain('href="javascript:');
   expect(html).not.toContain('href="//');
 });
+
+test("code renderer receives the parsed language and source without changing inline code", () => {
+  const html = renderToStaticMarkup(<Markdown content={'```mermaid\ngraph TD\n```\n\n`inline`'}
+    renderCode={(language, source, fallback) => language === 'mermaid' ? <output>{source}</output> : fallback} />);
+  expect(html).toMatch(/<output>graph TD\s*<\/output>/);
+  expect(html).toMatch(/<code[^>]*>inline<\/code>/);
+});

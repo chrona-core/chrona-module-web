@@ -8,7 +8,7 @@ import { ModuleSettingsPanel, useModuleSettings } from "./system/declarative-set
 import { Settings2 } from "lucide-react";
 import { PageView } from "./application-pages";
 import { registeredDeps, type Page } from "./registered-page";
-import { emitModuleEvent, WebRequestError, type ModuleModalRequest } from "./module-host";
+import { emitModuleEvent, WebRequestError, type InlineInput, type ModuleModalRequest } from "./module-host";
 import { ConfirmationProvider, ModuleModalOverlay, Sheet } from "./overlays";
 import { confirmDiscard, navigate, useLocation, useRouter } from "./router";
 import { translate as t } from "./locale";
@@ -165,11 +165,28 @@ function App() {
   const activeModal = authenticated && modal?.origin === location ? modal.request : undefined;
   const modalInventory = useQuery({ ...read("pages?surface=modal"), enabled: Boolean(activeModal) });
   const modalPage = activeModal && (modalInventory.data as Page[] | undefined)?.find(page => page.module === activeModal.module && page.id === activeModal.id);
+  const inlineInventory = useQuery({
+    queryKey: ["system", "pages", { surface: "inline" }],
+    queryFn: () => request("/pages?surface=inline") as Promise<Page[]>,
+    enabled: selected?.module === "chat",
+  });
+  const inlinePages = inlineInventory.isError ? undefined : inlineInventory.data;
   const deps = useMemo(() => selected ? { ...registeredDeps(selected, request, navigate),
     openSettings: () => setSettingsLocation(location),
     openModal: (request: ModuleModalRequest) => setModal({ origin: location, request }),
     closeModal: () => setModal(null),
-  } : null, [selected, location]);
+    renderInline: selected.module === "chat" ? (input: InlineInput, fallback: ReactNode) => {
+      const matches = inlinePages?.filter(({ match }) => {
+        if (match?.slot === "chat.markdown-code" && input.slot === match.slot) return match.language === input.language;
+        if (match?.slot === "chat.tool-result" && input.slot === match.slot) return match.tool === input.tool;
+        return false;
+      });
+      if (matches?.length !== 1) return fallback;
+      const page = matches[0]!;
+      return <PageView key={`${page.moduleId}:${page.id}:${page.revision}`} page={{ ...page, props: { ...page.props, input } }}
+        fallback={fallback} deps={registeredDeps(page, request, navigate)} />;
+    } : undefined,
+  } : null, [selected, location, inlinePages]);
   const params = systemRoute(url);
   const status = state.data?.authStatus;
   const mode = !status ? "error" : status.passwordSet ? "login" : status.canSetup ? "setup" : status.requiresSetupLink ? "setup-link" : "bootstrap";

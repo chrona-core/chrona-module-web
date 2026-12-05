@@ -3878,6 +3878,9 @@ var ZodUUID = /* @__PURE__ */ $constructor("ZodUUID", (inst, def) => {
   $ZodUUID.init(inst, def);
   ZodStringFormat.init(inst, def);
 });
+function uuid2(params) {
+  return _uuid(ZodUUID, params);
+}
 var ZodURL = /* @__PURE__ */ $constructor("ZodURL", (inst, def) => {
   $ZodURL.init(inst, def);
   ZodStringFormat.init(inst, def);
@@ -4048,6 +4051,14 @@ function object(shape, params) {
     ...normalizeParams(params)
   };
   return new ZodObject(def);
+}
+function strictObject(shape, params) {
+  return new ZodObject({
+    type: "object",
+    shape,
+    catchall: never(),
+    ...normalizeParams(params)
+  });
 }
 var ZodUnion = /* @__PURE__ */ $constructor("ZodUnion", (inst, def) => {
   $ZodUnion.init(inst, def);
@@ -6443,12 +6454,17 @@ var pageJavascriptLimit = 256 * 1024;
 
 // pages.ts
 var slug = string2().regex(/^[a-z][a-z0-9-]{0,40}$/);
+var inlineMatch = discriminatedUnion("slot", [
+  object({ slot: literal("chat.markdown-code"), language: string2().regex(/^[a-z0-9_+-]{1,64}$/) }).strict(),
+  object({ slot: literal("chat.tool-result"), tool: string2().regex(/^[a-zA-Z0-9_.:-]{1,200}$/) }).strict()
+]);
 var vendorJavascriptFile = /^vendor-(?:0|[1-9]\d*)\.js$/;
 var pageDefinition = object({
   id: slug,
   title: string2().trim().min(1).max(80),
   layout: _enum(["document", "workspace"]).default("document"),
-  surface: _enum(["page", "modal"]).optional(),
+  surface: _enum(["page", "modal", "inline"]).optional(),
+  match: inlineMatch.optional(),
   description: string2().trim().max(160).optional(),
   icon: slug.optional(),
   javascript: string2().min(1),
@@ -6474,7 +6490,9 @@ function pageErrors(input) {
   const parsed = pageDefinition.safeParse(input);
   if (!parsed.success)
     return parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
-  const { javascript, css, vendorCss, vendorJavascript = {} } = parsed.data;
+  const { surface, match, javascript, css, vendorCss, vendorJavascript = {} } = parsed.data;
+  if (surface === "inline" !== Boolean(match))
+    return ["\u4EC5\u5185\u8054\u7EC4\u4EF6\u5FC5\u987B\u58F0\u660E\u5339\u914D\u6761\u4EF6"];
   if (Buffer.byteLength(javascript) > pageJavascriptLimit)
     return ["\u9875\u9762 JavaScript \u4E0D\u5F97\u8D85\u8FC7 256 KiB"];
   if (Buffer.byteLength(css ?? "") > pageCustomCssLimit)
@@ -6661,7 +6679,7 @@ async function describeCatalog(options = {}) {
     'Import { buildChronaPage } from "@chrona/web-ui/build-page" in build.ts to bundle a default React component wrapped with defineChronaPage. Import UI and data hooks from "@chrona/web-ui". The browser import map supplies React, React DOM, Query and icons.',
     "author.template variant:page supplies complete locked sources and workspace shims (.chrona/, bunfig.toml, tsconfig.json) and writes dist/page.js with bun run build.",
     "Keep list rows compact (ItemRow: max 1 inline primary button + RowActionMenu \u22EF for secondary/destructive actions), cap feeds with BoundedList, and collapse healthy/empty states to a single-line StatusBanner.",
-    "Register page-set {id,title,description?,icon?,layout,surface?,javascript,css?,vendorCss?,vendorJavascript?,props?,tools?,content?} from the active version. Use the module settings tool for management settings, and verify both themes, both languages, and 1440\xD7900, 1024\xD7768 and 390\xD7844 viewports."
+    "Register page-set {id,title,description?,icon?,layout,surface?,match?,javascript,css?,vendorCss?,vendorJavascript?,props?,tools?,content?} from the active version. Use the module settings tool for management settings, and verify both themes, both languages, and 1440\xD7900, 1024\xD7768 and 390\xD7844 viewports."
   ] };
   if (!options.sdk)
     return base;
@@ -9308,7 +9326,95 @@ async function providerDashboard(call) {
   };
 }
 
+// file-preview.ts
+import { createHash as createHash5 } from "crypto";
+var selection = strictObject({ providerId: string2().min(1).max(150), path: string2().min(1).max(4096), baseDir: string2().min(1).max(4096).optional(), action: _enum(["stat", "list"]) });
+var offer = object({ data: object({ port: number2().int().min(1).max(65535), ref: uuid2() }) });
+var file = object({ kind: _enum(["image", "text", "binary"]), path: string2(), name: string2(), size: number2().int().nonnegative(), revision: string2().max(160), mime: string2() });
+var directory = object({ kind: literal("directory"), path: string2(), name: string2() });
+var allowedMime = /^(?:image\/(?:png|jpeg|gif|webp|avif|bmp|x-icon|svg\+xml)|text\/plain(?:; charset=utf-8)?|application\/octet-stream)$/i;
+var safeHeaders = { "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "sandbox; default-src 'none'", "referrer-policy": "no-referrer" };
+var owner2 = (request) => createHash5("sha256").update(JSON.stringify([request.headers.get("cookie"), request.headers.get("authorization")])).digest("hex");
+function createFilePreview(inspect) {
+  const links = new Map;
+  async function provider(input, request, revision) {
+    const { providerId, ...args } = input;
+    const range = request.headers.get("range");
+    if (range !== null && range.length > 80)
+      return Response.json({ code: "invalid" }, { status: 400 });
+    let result;
+    try {
+      result = await inspect({
+        providerId,
+        query: "preview",
+        version: 1,
+        args: revision === undefined ? args : { ...args, action: "content", revision, ...range !== null && { range } }
+      });
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("does not support this inspection query")) {
+        return Response.json({ code: "provider_upgrade_required" }, { status: 503 });
+      }
+      throw error;
+    }
+    const { data } = offer.parse(result);
+    return fetch(`http://127.0.0.1:${data.port}/${data.ref}`, { redirect: "error", signal: request.signal, proxy: "" });
+  }
+  async function failure(response) {
+    const raw = await response.json().catch(() => null);
+    const code = object({ code: _enum(["invalid", "forbidden", "not_found", "conflict", "capacity", "provider_offline", "directory_restricted", "permission_denied", "provider_upgrade_required"]) }).safeParse(raw);
+    const fallback = { 400: "invalid", 401: "provider_auth", 403: "forbidden", 404: "provider_upgrade_required", 409: "conflict", 429: "capacity" };
+    return Response.json({ code: code.success ? code.data.code : fallback[response.status] ?? "unavailable" }, { status: response.status, headers: safeHeaders });
+  }
+  return {
+    async open(request) {
+      const input = selection.parse(await request.json());
+      const response = await provider(input, request);
+      if (!response.ok)
+        return failure(response);
+      const data = await response.json();
+      if (input.action === "list")
+        return Response.json(data, { headers: safeHeaders });
+      const entry = union([file, directory]).parse(data);
+      if (entry.kind === "directory" || entry.kind === "binary")
+        return Response.json(entry, { headers: safeHeaders });
+      const now = Date.now();
+      for (const [ref, link] of links)
+        if (link.expires <= now)
+          links.delete(ref);
+      if (links.size >= 256)
+        return Response.json({ code: "capacity" }, { status: 429, headers: safeHeaders });
+      const ref = crypto.randomUUID();
+      links.set(ref, { identity: owner2(request), expires: now + 120000, input: { ...input, path: entry.path, baseDir: undefined }, file: entry });
+      return Response.json({ ...entry, url: `/api/web/file-preview/${ref}` }, { headers: safeHeaders });
+    },
+    async content(request, ref) {
+      const link = links.get(ref);
+      if (!link || link.identity !== owner2(request) || link.expires <= Date.now())
+        return Response.json({ code: "preview_expired" }, { status: 404, headers: safeHeaders });
+      const response = await provider(link.input, request, link.file.revision);
+      if (response.status === 416)
+        return new Response(null, { status: 416, headers: { ...safeHeaders, "content-range": response.headers.get("content-range") ?? "" } });
+      if (!response.ok)
+        return failure(response);
+      const mime = response.headers.get("content-type") ?? "";
+      if (!allowedMime.test(mime)) {
+        await response.body?.cancel();
+        return Response.json({ code: "invalid" }, { status: 502, headers: safeHeaders });
+      }
+      const headers = new Headers(safeHeaders);
+      headers.set("content-type", mime);
+      for (const name of ["content-length", "content-range", "accept-ranges"]) {
+        const value = response.headers.get(name);
+        if (value)
+          headers.set(name, value);
+      }
+      return new Response(response.body, { status: response.status, headers });
+    }
+  };
+}
+
 // index.ts
+var filePreview = createFilePreview((args) => chrona.call("agent.inspect", args));
 var call = (target, args = {}, options = {}) => applicationCall(target, Object.fromEntries(Object.entries(args).filter(([, value]) => value !== undefined)), options);
 var STATUS = { forbidden: 403, not_found: 404, invalid: 400, undeclared: 403, cycle: 409, conflict: 409, page_revision_changed: 409, unknown: 409, unavailable: 503 };
 var NO_ROUTE = Symbol("no-route");
@@ -9530,7 +9636,10 @@ async function api2(request, path) {
     "GET /activity": () => call("notify.activity", { ...url.searchParams.get("module") ? { module: url.searchParams.get("module") } : {}, ...url.searchParams.get("before") ? { before: url.searchParams.get("before") } : {} }),
     "GET /modules": () => readItems5(call, "modules.list", { detail: true }),
     "GET /credentials": () => readItems5(call, "secrets.list"),
-    "GET /pages": () => url.searchParams.get("surface") === "modal" ? pages.list(true, "modal") : listPages(),
+    "GET /pages": () => {
+      const surface = url.searchParams.get("surface");
+      return surface === "modal" || surface === "inline" ? pages.list(true, surface) : listPages();
+    },
     "GET /system-apps": () => systemApps(call, url.searchParams.get("module") ?? undefined),
     "GET /tools": () => readItems5(call, "modules.tools", { query: url.searchParams.get("query") ?? undefined, audience: "user", detail: true }),
     "POST /call": () => moduleCall(body)
@@ -9694,6 +9803,25 @@ async function apiResponse(request, path) {
 var serveStatic = webAssets(chrona.paths.module);
 async function serve(request) {
   const path = new URL(request.url).pathname;
+  if (path === "/api/web/file-preview" && request.method === "POST") {
+    try {
+      if (!await pages.get("file-viewer", "preview"))
+        return Response.json({ code: "unavailable" }, { status: 503 });
+      return await filePreview.open(request);
+    } catch (error) {
+      return error instanceof ZodError || error instanceof SyntaxError ? Response.json({ code: "invalid" }, { status: 400 }) : apiError(error);
+    }
+  }
+  const preview = /^\/api\/web\/file-preview\/([0-9a-f-]{36})$/.exec(path);
+  if (preview && request.method === "GET") {
+    try {
+      if (!await pages.get("file-viewer", "preview"))
+        return Response.json({ code: "unavailable" }, { status: 503 });
+      return await filePreview.content(request, preview[1]);
+    } catch (error) {
+      return apiError(error);
+    }
+  }
   if (path.startsWith("/api/web/"))
     return apiResponse(request, path.slice("/api/web/".length).split("/").filter(Boolean).map(decodeURIComponent));
   return serveStatic(request);

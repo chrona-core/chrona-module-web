@@ -16,7 +16,7 @@ async function fixture() {
   const deps = { dataDir, modules: async () => modules, tools: async () => tools };
   return { modules, tools, deps, pages: createPages(deps), caller: { kind: "module", module: "alpha", moduleId: "alpha-id", hash: "a" } };
 }
-test("direct page registration validates active caller, source and declared own tools", async () => {
+test("[WEB-023] direct page registration validates active caller, source and declared own tools", async () => {
   const f = await fixture();
   await expect(f.pages.tool("page-set", input, undefined)).rejects.toMatchObject({ code: "forbidden" });
   await expect(f.pages.tool("page-set", input, { ...f.caller, hash: "wrong" })).rejects.toMatchObject({ code: "conflict" });
@@ -27,17 +27,56 @@ test("direct page registration validates active caller, source and declared own 
     expect(pageErrors({ ...input, javascript: source }).join()).toContain("共享运行时");
   expect(pageErrors({ ...input, javascript: "export const page = {};" })).not.toEqual([]);
   expect(pageErrors({ ...input, spec: {} }).join()).toContain("Unrecognized");
-  await f.pages.tool("page-set", input, f.caller);
-  expect(await f.pages.get("alpha", "main")).toMatchObject({ moduleId: "alpha-id", hash: "a", tools: ["read"] });
+  await expect(f.pages.tool("page-set", { ...input, javascript: "export const page = {};" }, f.caller)).rejects.toMatchObject({ code: "invalid" });
+  const receipt = await f.pages.tool("page-set", input, f.caller);
+  expect(receipt).toEqual({ id: "main", revision: expect.any(String) });
+  expect(await f.pages.get("alpha", "main")).toMatchObject({ ...receipt, moduleId: "alpha-id", hash: "a", layout: "document", tools: ["read"] });
 });
-test("page metadata survives restart and executable payloads stay within the byte limit", async () => {
+test("[WEB-023] twenty pages fit one version and a registration can be replaced at capacity", async () => {
   const f = await fixture();
-  const css = '@layer module-custom { @scope ([data-chrona-app="alpha"]) { .banner { color: var(--accent); } } }';
-  const { revision } = await f.pages.tool("page-set", { ...input, description: "  Project status  ", icon: "folder", css }, f.caller) as { revision: string };
-  expect(await createPages(f.deps).get("alpha", "main")).toMatchObject({ revision, description: "Project status", icon: "folder", css });
-  await expect(f.pages.tool("page-set", { ...input, css: "x".repeat(256 * 1024) }, f.caller)).rejects.toMatchObject({ code: "invalid" });
+  const page = { ...input, id: "page-0", layout: "workspace", description: "Project work", icon: "folder" };
+  const first = await f.pages.tool("page-set", page, f.caller);
+  for (let index = 1; index < 20; index++) await f.pages.tool("page-set", { ...page, id: `page-${index}` }, f.caller);
+  const before = await f.pages.list(true);
+  expect(before).toHaveLength(20);
+  await expect(f.pages.tool("page-set", { ...page, id: "page-20" }, f.caller)).rejects.toThrow("每个应用版本最多 20 个页面");
+  expect(await f.pages.list(true)).toEqual(before);
+  const replaced = await f.pages.tool("page-set", { ...page, title: "Updated" }, f.caller);
+  expect(replaced).not.toEqual(first);
+  expect(await f.pages.get("alpha", page.id)).toMatchObject({ ...replaced, title: "Updated", layout: "workspace", description: page.description, icon: page.icon });
+  f.modules[0]!.activeHash = "b";
+  await f.pages.tool("page-set", page, { ...f.caller, hash: "b" });
+  expect(await f.pages.list(true)).toHaveLength(1);
 });
-test("the page builder counts dynamically imported local code and emits npm dependencies separately", async () => {
+test("[WEB-028] catalog defaults to contracts and reports missing SDK material when requested", async () => {
+  const f = await fixture();
+  const pages = createPages({ ...f.deps, moduleDir: f.deps.dataDir });
+  const catalog = await pages.tool("catalog", {}, f.caller);
+  expect(catalog).toMatchObject({ runtime: "react", components: expect.arrayContaining(["PageShell", "Button"]), rules: expect.arrayContaining([expect.stringContaining("Register page-set")]) });
+  expect(catalog).not.toHaveProperty("sdk");
+  await expect(pages.tool("catalog", { sdk: true }, f.caller)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await pages.tool("catalog", {}, f.caller)).toEqual(catalog);
+});
+test("[WEB-024] registration persists exact byte limits and refuses a private React runtime", async () => {
+  const f = await fixture();
+  const css = '@layer module-custom { @scope ([data-chrona-app="alpha"]) { .banner { color: var(--accent); } } }'.padEnd(64 * 1024);
+  const javascript = (input.javascript + "\n").padEnd(256 * 1024);
+  const page = { ...input, javascript, description: "  Project status  ", icon: "folder", css };
+  const { revision } = await f.pages.tool("page-set", page, f.caller) as { revision: string };
+  const original = await createPages(f.deps).get("alpha", "main");
+  expect(original).toMatchObject({ revision, description: "Project status", icon: "folder", css, javascript });
+  const privateRuntime = 'export default () => "__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE";';
+  for (const [patch, message] of [
+    [{ css: `${css} ` }, "64 KiB"],
+    [{ javascript: `${javascript} ` }, "256 KiB"],
+    [{ javascript: privateRuntime }, "不得内联 React"],
+    [{ javascript: 'export default () => import("./vendor-0.js")', vendorJavascript: { "vendor-0.js": privateRuntime } }, "不得内联 React"],
+  ] as const) {
+    await expect(f.pages.tool("page-set", { ...page, ...patch }, f.caller)).rejects.toThrow(message);
+    expect(await f.pages.get("alpha", "main")).toEqual(original);
+  }
+});
+test("[WEB-024] the page builder counts dynamically imported local code and emits npm dependencies separately", async () => {
   const root = await mkdtemp("/tmp/chrona-page-build-"); dirs.push(root);
   const entry = join(root, "page.js");
   const payload = `export const payload = "${"x".repeat(256 * 1024)}";`;

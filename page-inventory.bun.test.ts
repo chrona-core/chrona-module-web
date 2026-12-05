@@ -28,6 +28,22 @@ async function fixture(register = true) {
   return { dataDir, modules, state, deps, pages };
 }
 
+test("[WEB-026] inline registration requires a slot match and follows the active version", async () => {
+  const f = await fixture(false);
+  const caller = { kind: "module", module: "alpha", moduleId: "alpha-id", hash: "approved" };
+  const match = { slot: "chat.markdown-code", language: "mermaid" };
+  await expect(f.pages.tool("page-set", { ...input, surface: "inline" }, caller)).rejects.toThrow("匹配条件");
+  await expect(f.pages.tool("page-set", { ...input, match }, caller)).rejects.toThrow("匹配条件");
+  await expect(f.pages.tool("page-set", { ...input, surface: "inline", match }, { ...caller, hash: "stale" })).rejects.toThrow();
+  const registered = await f.pages.tool("page-set", { ...input, surface: "inline", match }, caller);
+  expect(await f.pages.list(true)).toEqual([]);
+  expect(await f.pages.list(true, "modal")).toEqual([]);
+  expect(await f.pages.list(true, "inline")).toMatchObject([{ ...registered, match, tools: ["read"] }]);
+  expect(await f.pages.get("alpha", "main")).toMatchObject({ match, javascript });
+  f.modules[0]!.status = "paused";
+  expect(await f.pages.list(true, "inline")).toEqual([]);
+});
+
 test("navigation discovers all apps once per operation while individual page reads keep filtered discovery", async () => {
   const f = await fixture();
   expect((await f.pages.list()).map(page => `${page.module}/${page.id}`)).toEqual(["alpha/main", "alpha/second", "beta/main", "beta/second"]);

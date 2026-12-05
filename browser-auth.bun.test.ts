@@ -138,7 +138,7 @@ describe("browser password setup", () => {
   });
 });
 
-describe("persistent browser sessions", () => {
+describe("[WEB-008] persistent browser sessions", () => {
   test("persists only hashes with private modes and survives reopening", async () => {
     const f = await fixture();
     const response = await f.post("setup", { password });
@@ -237,7 +237,7 @@ describe("persistent browser sessions", () => {
   });
 });
 
-describe("browser auth storage boundaries", () => {
+describe("[WEB-008] browser auth storage boundaries", () => {
   test.skipIf(process.platform === "win32")("rejects symlink data, secrets, and auth directories without changing the target", async () => {
     const target = join(root, "target");
     await mkdir(target, { mode: 0o755 });
@@ -262,7 +262,9 @@ describe("browser auth storage boundaries", () => {
     await mkdir(file);
     await expect(createBrowserAuthStore(root, Date.now)).rejects.toThrow("Unsafe browser authentication state file");
     await rm(file, { recursive: true });
-    await writeFile(file, JSON.stringify({ version: 1, passwordHash: null, sessions: [] }));
+    const validState = JSON.stringify({ version: 1, passwordHash: null, sessions: [] });
+    await writeFile(file, validState.padEnd(16 * 1024));
+    expect((await createBrowserAuthStore(root, Date.now)).passwordSet()).toBe(false);
     await truncate(file, 16 * 1024 + 1);
     await expect(createBrowserAuthStore(root, Date.now)).rejects.toThrow("Unsafe browser authentication state file");
     if (process.platform !== "win32") {

@@ -9,6 +9,9 @@ import { decodeBase64 } from "./attachments";
 import { createWebRequestHandler, readWebHostConfiguration } from "./http";
 import { webAssets } from "./web-assets";
 import { providerDashboard } from "./provider-dashboard";
+import { createFilePreview } from "./file-preview";
+
+const filePreview = createFilePreview(args => chrona.call("agent.inspect", args));
 
 // Web owns browser authentication before dispatching its private data API.
 type Args = Record<string, unknown>;
@@ -204,7 +207,10 @@ async function api(request: Request, path: string[]) {
     "GET /activity": () => call("notify.activity", { ...(url.searchParams.get("module") ? { module: url.searchParams.get("module") } : {}), ...(url.searchParams.get("before") ? { before: url.searchParams.get("before") } : {}) }),
     "GET /modules": () => readItems(call, "modules.list", { detail: true }),
     "GET /credentials": () => readItems(call, "secrets.list"),
-    "GET /pages": () => url.searchParams.get("surface") === "modal" ? pages.list(true, "modal") : listPages(),
+    "GET /pages": () => {
+      const surface = url.searchParams.get("surface");
+      return surface === "modal" || surface === "inline" ? pages.list(true, surface) : listPages();
+    },
     "GET /system-apps": () => systemApps(call, url.searchParams.get("module") ?? undefined),
     "GET /tools": () => readItems(call, "modules.tools", { query: url.searchParams.get("query") ?? undefined, audience: "user", detail: true }),
     "POST /call": () => moduleCall(body),
@@ -346,6 +352,19 @@ async function apiResponse(request: Request, path: string[]) {
 const serveStatic = webAssets(chrona.paths.module);
 async function serve(request: Request) {
   const path = new URL(request.url).pathname;
+  if (path === "/api/web/file-preview" && request.method === "POST") {
+    try {
+      if (!await pages.get("file-viewer", "preview")) return Response.json({ code: "unavailable" }, { status: 503 });
+      return await filePreview.open(request);
+    } catch (error) { return error instanceof z.ZodError || error instanceof SyntaxError ? Response.json({ code: "invalid" }, { status: 400 }) : apiError(error); }
+  }
+  const preview = /^\/api\/web\/file-preview\/([0-9a-f-]{36})$/.exec(path);
+  if (preview && request.method === "GET") {
+    try {
+      if (!await pages.get("file-viewer", "preview")) return Response.json({ code: "unavailable" }, { status: 503 });
+      return await filePreview.content(request, preview[1]!);
+    } catch (error) { return apiError(error); }
+  }
   if (path.startsWith("/api/web/")) return apiResponse(request, path.slice("/api/web/".length).split("/").filter(Boolean).map(decodeURIComponent));
   return serveStatic(request);
 }

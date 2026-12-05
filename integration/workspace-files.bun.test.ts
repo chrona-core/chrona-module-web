@@ -25,7 +25,7 @@ async function fixture() {
   return { db, root, ports, content, cwd, workspaceId: workspace.id, moduleId: module.id, async close() { await db.$disconnect(); await rm(root, { recursive: true, force: true }); } };
 }
 
-test("Web uploads preserve image MIME through the owning Agent receipt", async () => {
+test("[WEB-054] Web uploads preserve image MIME through the owning Agent receipt", async () => {
   const f = await fixture();
   try {
     const base64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jvXkAAAAASUVORK5CYII=";

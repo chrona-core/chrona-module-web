@@ -1,7 +1,7 @@
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
-import { cliTestEnv, spawnCli } from "../../Chrona/apps/cli/src/cli-process.fixture";
+import { cliMigrationsDir, cliTestEnv, spawnCli } from "../../Chrona/apps/cli/src/cli-process.fixture";
 import { moduleManifestSchema } from "../../Chrona/packages/contracts/src/steward";
 import { inspectSqliteRuntimeLock } from "../../Chrona/packages/db/src/sqlite-runtime-lock";
 import { seedTestModuleRelease } from "../../Chrona/packages/kernel/src/__testing__/module-release-test-fixture";
@@ -54,6 +54,7 @@ export async function createInitialInstallationInstance(prefix = "chrona-e01-", 
   const databaseUrl = `file:${join(dataDir, "chrona.db")}`;
   const reservation = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
   const port = reservation.port!;
+  env.PORT = String(port);
   reservation.stop(true);
   const origin = `http://127.0.0.1:${port}`;
   const children: Bun.Subprocess[] = [];
@@ -65,30 +66,60 @@ export async function createInitialInstallationInstance(prefix = "chrona-e01-", 
       env.PATH = [join(root, "bin"), env.PATH].join(delimiter);
       return hashes;
     },
+    async prepareSetup() {
+      const setup = join(root, "resources", "setup");
+      await mkdir(setup, { recursive: true });
+      await copyFile(resolve(import.meta.dir, "../../chrona-module-setup/setup.mjs"), join(setup, "setup.mjs"));
+      await cp(resolve(import.meta.dir, "../../Chrona/packages/app-sdk"), join(root, "resources", "module-sdk"), { recursive: true });
+      await mkdir(join(root, "resources", "prisma"));
+      await symlink(cliMigrationsDir, join(root, "resources", "prisma", "migrations"), "dir");
+      const platform = `${process.platform}-${process.arch}`;
+      const guardian = `chrona-process-guardian${process.platform === "win32" ? ".exe" : ""}`;
+      env.CHRONA_PROCESS_HELPER = process.env.CHRONA_PROCESS_HELPER ?? resolve(import.meta.dir, `../../Chrona/packages/process/bin/${platform}/${guardian}`);
+      env.CHRONA_RESOURCE_DIR = dirname(setup);
+    },
     async refreshRelease(name: string, source: string) {
       await copyRelease(resources, name, source);
       return (await seedTestModuleRelease(resources, name)).hash;
     },
-    start() {
+    start(...args: string[]) {
       const child = Bun.spawn([
         process.execPath, "--no-env-file", resolve(import.meta.dir, "../../Chrona/apps/cli/src/bun-entry.ts"),
-        "start", "--host", "127.0.0.1", "--port", String(port), "--no-open",
+        ...(args.length ? args : ["start", "--host", "127.0.0.1", "--port", String(port), "--no-open"]),
       ], { cwd: root, env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 150_000, killSignal: "SIGKILL" });
       children.push(child);
-      const result = Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
+      const link = Promise.withResolvers<string | undefined>();
+      const stdout = (async () => {
+        const reader = child.stdout.pipeThrough(new TextDecoderStream()).getReader();
+        let output = "";
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) return output;
+            output += value;
+            const lines = output.split("\n");
+            const issued = lines.slice(0, -1).find(line => line.startsWith(`${origin}/`) && line.includes("#setup="));
+            if (issued) link.resolve(issued);
+          }
+        } finally { reader.releaseLock(); link.resolve(undefined); }
+      })();
+      const result = Promise.all([child.exited, stdout, new Response(child.stderr).text()])
         .then(([code, stdout, stderr]) => ({ code, stdout, stderr }));
       return {
-        pid: child.pid,
+        pid: child.pid, setupLink: link.promise,
         async stop() {
           child.kill("SIGTERM");
           return result;
         },
       };
     },
-    async admin<T>(...args: string[]): Promise<T> {
-      const { child, result } = spawnCli(root, env, "bun-entry.ts", "admin", ...args);
+    cli(...args: string[]) {
+      const { child, result } = spawnCli(root, env, "bun-entry.ts", ...args);
       children.push(child);
-      const { code, stdout, stderr } = await result;
+      return result;
+    },
+    async admin<T>(...args: string[]): Promise<T> {
+      const { code, stdout, stderr } = await this.cli("admin", ...args);
       if (code !== 0) throw new Error(`chrona admin ${args.join(" ")} exited ${code}\n${stdout}\n${stderr}`);
       return JSON.parse(stdout.split("\nRestart Chrona", 1)[0]!) as T;
     },

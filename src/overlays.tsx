@@ -7,14 +7,14 @@ import { Button } from "./controls";
 import type { ModuleModalRequest } from "./module-host";
 
 export type OverlayProps = { open: boolean; title: string; children: ReactNode; onClose: () => void; className?: string; closeLabel?: string; container?: HTMLElement | null };
-export function Dialog({ sheet, open, title, onClose, children, className = "", closeLabel, container }: OverlayProps & { sheet?: boolean }) {
+export function Dialog({ sheet, open, title, onClose, children, className = "", closeLabel, container, headerAction }: OverlayProps & { sheet?: boolean; headerAction?: ReactNode }) {
   const heading = useRef<HTMLHeadingElement>(null);
   return <BaseDialog.Root open={open} onOpenChange={next => { if (!next) onClose(); }}>
     <BaseDialog.Portal container={container}><BaseDialog.Backdrop className={`ui-backdrop ${sheet ? "ui-sheet-backdrop" : ""}`} />
       <BaseDialog.Popup className={`ui-dialog ${className}`} initialFocus={sheet ? heading : undefined}>
         {sheet || closeLabel ? <header className="ui-overlay-header">
           <BaseDialog.Title ref={heading} tabIndex={sheet ? -1 : undefined}>{title}</BaseDialog.Title>
-          {closeLabel && <BaseDialog.Close render={<Button variant="ghost" size="icon" aria-label={closeLabel} />}><X size={18} aria-hidden="true" /></BaseDialog.Close>}
+          <div className="row">{headerAction}{closeLabel && <BaseDialog.Close render={<Button variant="ghost" size="icon" aria-label={closeLabel} />}><X size={18} aria-hidden="true" /></BaseDialog.Close>}</div>
         </header> : <BaseDialog.Title>{title}</BaseDialog.Title>}
         {children}
       </BaseDialog.Popup>
@@ -41,8 +41,11 @@ export function ModuleModalOverlay({ request, title, loading, onClose, children 
 }) {
   const t = useTranslation();
   const [copyStatus, setCopyStatus] = useState("");
+  const [expanded, setExpanded] = useState(false);
+  const large = request.size === "xl";
   return <Dialog open title={request.title ?? title ?? t("预览")} onClose={onClose} closeLabel={t("关闭")}
-    className={`ui-module-modal ui-module-modal-${request.size ?? "lg"}`}>
+    headerAction={large && <Button variant="ghost" size="sm" onClick={() => setExpanded(value => !value)}>{expanded ? t("恢复窗口") : t("最大化")}</Button>}
+    className={`ui-module-modal ui-module-modal-${request.size ?? "lg"}${expanded ? " ui-module-modal-expanded" : ""}`}>
     {request.description && <p>{request.description}</p>}
     {children ?? (loading ? <p role="status">{t("加载中……")}</p> : <>
       <p role="status">{t("预览模块暂未启用或不可用。")}</p>

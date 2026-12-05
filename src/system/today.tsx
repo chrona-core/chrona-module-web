@@ -61,7 +61,7 @@ export function TodayPage() {
   const upcoming = today.data?.upcoming ?? [];
   const decisionCount = (today.data?.approvals.length ?? 0) + (today.data?.problems.length ?? 0) + failed.length;
   const providerDown = Boolean(runtime.data && !runtime.data.provider.available);
-  const inboxEmpty = Boolean(today.data && runs.data && !today.error && !runs.error && !providerDown && decisionCount === 0);
+  const inboxEmpty = Boolean(today.data && runs.data && runtime.data && !today.error && !runs.error && !runtime.error && !providerDown && decisionCount === 0);
   const hasUpdatesColumn = Boolean(
     today.data?.notificationsAvailable === false ||
     recentUpdates.length > 0 ||
@@ -106,9 +106,7 @@ export function TodayPage() {
 
     <div className="today-columns" data-columns={hasUpdatesColumn ? "2" : "1"}>
       {hasUpdatesColumn && <div className="ui-stack today-updates">
-        {(today.data?.notificationsAvailable === false || today.data?.scheduleAvailable === false) && <StatusBanner tone="warning" title={
-          today.data?.notificationsAvailable === false ? t("通知暂不可用。") : t("近期日程来源不可用。")
-        } />}
+        {today.data?.notificationsAvailable === false && <StatusBanner tone="warning" title={t("通知暂不可用。")} />}
         {(recentUpdates.length > 0 || (upcoming.length === 0 && !!mind)) && <SectionPanel
           title={t("最近通知")}
           count={recentUpdates.length || undefined}
@@ -137,6 +135,7 @@ export function TodayPage() {
       </div>}
 
       <div className="ui-stack today-side">
+        {today.data?.scheduleAvailable === false && <StatusBanner tone="warning" title={t("近期日程来源不可用。")} />}
         {upcoming.length > 0 && <SectionPanel title={t("近期日程")} count={upcoming.length} flush>
           <BoundedList
             items={upcoming}

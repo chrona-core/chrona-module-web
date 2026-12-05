@@ -8,4 +8,10 @@
 
 可信应用代码在 Web 同页运行，无 iframe 或浏览器沙箱。Manifest 和路由合同不隔离同一 OS 用户的恶意代码。停用/移除后旧回调失效；同版本重新启用或回滚选择该版本登记。已经执行的浏览器代码不被远程强制终止；页面切换时调用 cleanup，释放媒体、监听器、定时器和对象 URL。
 
-登记校验位于 `external/web/pages.ts`，浏览器加载器在 `external/web/src/page-runtime.ts`，UI 宿主在 `src/application-pages.tsx`。`registration-test.ts` 提供真实 activated handler 与真实登记校验的离线测试支持；它属于 Web 应用，不是内核新接口。不要只断言手工拼出的 page-set 参数，或用旧版本验收证明当前页面行为。
+## Chat 内联组件
+
+应用可通过 `page-set` 登记 `surface: "inline"`，并指定一个 `match`。Chat 支持 `{ slot: "chat.markdown-code", language: "mermaid" }` 及 `{ slot: "chat.tool-result", tool: "m_example_read" }`。工具名使用执行记录里的完整精确值。内联制品通过活动版本筛选，匹配到唯一制品时才加载。
+
+组件使用 `useModuleHost().props.input` 读取当前内容。SDK 的 `InlineInput` 包含 Markdown 的 `language` 与 `source`，或工具结果的 `tool`、`callId`、`text` 与 `error`。组件通过现有 `tools` 声明与自己的 `host.call` 实现后端交互。没有匹配项、存在冲突或加载失败时，Chat 显示原有代码块。
+
+登记校验位于 `pages.ts`，浏览器加载器在 `src/module-loader.tsx`，UI 宿主在 `src/application-pages.tsx`。`registration-test.ts` 提供真实 activated handler 与真实登记校验的离线测试支持；它属于 Web 应用，不是内核新接口。不要只断言手工拼出的 page-set 参数，或用旧版本验收证明当前页面行为。

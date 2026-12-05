@@ -1,0 +1,3 @@
+[test]
+# These material-listed paths are owned by the Playwright runner.
+pathIgnorePatterns = ["react-pages-browser.bun.test.ts", "registered-page-browser.bun.test.ts", "settings-timeout.bun.test.ts"]

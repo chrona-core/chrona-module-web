@@ -67,7 +67,12 @@
   .ui-tabs [data-active], .ui-tabs [aria-selected="true"], .renderer-view-tabs [data-active] { color: var(--accent); border-block-end-color: var(--accent); }
   .ui-backdrop { position: fixed; inset: 0; background: var(--scrim); z-index: 30; }
   .ui-module-modal.ui-module-modal-lg { width: min(60rem, calc(100% - 28px)); }
-  .ui-module-modal.ui-module-modal-xl { width: min(80rem, calc(100% - 28px)); }
+  .ui-module-modal.ui-module-modal-xl { display: flex; flex-direction: column; width: min(80rem, calc(100% - 28px)); height: min(56rem, calc(100dvh - 32px)); overscroll-behavior: contain; }
+  .ui-module-modal.ui-module-modal-xl > .chrona-app-surface { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: auto; }
+  .ui-module-modal.ui-module-modal-expanded { width: calc(100% - 16px); height: calc(100dvh - 16px); max-height: calc(100dvh - 16px); }
+  @media (max-width: 767px) {
+    .ui-module-modal.ui-module-modal-xl { width: calc(100% - 12px); height: calc(100dvh - 12px); max-height: calc(100dvh - 12px); padding: 12px; }
+  }
   .ui-module-modal-path { overflow-wrap: anywhere; }
   .ui-dialog { position: fixed; z-index: 31; inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: min(32rem, calc(100% - 28px)); max-height: calc(100dvh - 32px); overflow: auto; border: 1px solid var(--border-strong); border-radius: 12px; padding: 18px 20px; background: var(--bg-elevated); color: var(--fg); box-shadow: var(--float-shadow); }
   .ui-dialog > h2 { margin-block: 0 12px; font-size: 16px; }

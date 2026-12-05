@@ -15,6 +15,12 @@ export type ModuleModalRequest = {
   module: string; id: string; title?: string; description?: string; size?: "md" | "lg" | "xl";
   props?: Args; fallbackCopyText?: string;
 };
+export type InlineMatch =
+  | { slot: "chat.markdown-code"; language: string }
+  | { slot: "chat.tool-result"; tool: string };
+export type InlineInput =
+  | { slot: "chat.markdown-code"; language: string; source: string }
+  | { slot: "chat.tool-result"; tool: string; callId?: string; text: string; error: boolean };
 export type ModuleHost = {
   module: string;
   moduleId: string;
@@ -28,6 +34,7 @@ export type ModuleHost = {
   openSettings?: () => void;
   openModal?: (request: ModuleModalRequest) => void;
   closeModal?: () => void;
+  renderInline?: (input: InlineInput, fallback: ReactNode) => ReactNode;
 };
 
 type QueryBase<T> = {
@@ -87,6 +94,7 @@ export type PendingReceipt = { requestKey: string; tool: string; args: Args };
 
 export declare const defineChronaPage: <P = Record<string, unknown>>(component: ComponentType<P>) => ComponentType<P>;
 export declare function useModuleHost(): ModuleHost;
+export declare function InlineRenderer(props: { input: InlineInput; fallback: ReactNode }): ReactNode;
 export declare function useModuleModal(): Pick<ModuleHost, "openModal" | "closeModal">;
 export declare function useLocale(): Locale;
 export declare function useTranslation(): (message: string, values?: Record<string, unknown>) => string;
@@ -284,7 +292,7 @@ export declare function Tabs(props: {
 export declare function Table(props: { columns: string[]; rows: ReactNode[][]; caption?: string }): ReactNode;
 export declare const DataTable: typeof Table;
 export declare function SplitPane(props: { sidebar: ReactNode; children: ReactNode }): ReactNode;
-export declare function Markdown(props: { content: string; onLinkClick?: (href: string, event: React.MouseEvent<HTMLAnchorElement>) => boolean | void }): ReactNode;
+export declare function Markdown(props: { content: string; onLinkClick?: (href: string, event: React.MouseEvent<HTMLAnchorElement>) => boolean | void; renderCode?: (language: string, source: string, fallback: ReactNode) => ReactNode }): ReactNode;
 export declare function Badge(props: {
   children: ReactNode;
   variant?: "neutral" | "accent" | "warning" | "info" | "success" | "danger";

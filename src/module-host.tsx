@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useSyncExternalStore, type ComponentType } from "react";
+import { createContext, useContext, useEffect, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import { keepPreviousData, useMutation, useQuery, type UseMutationOptions, type UseQueryOptions } from "@tanstack/react-query";
 import { getLocale, subscribeLocale } from "./locale";
 
@@ -8,6 +8,12 @@ export type ModuleModalRequest = {
   module: string; id: string; title?: string; description?: string; size?: "md" | "lg" | "xl";
   props?: Args; fallbackCopyText?: string;
 };
+export type InlineMatch =
+  | { slot: "chat.markdown-code"; language: string }
+  | { slot: "chat.tool-result"; tool: string };
+export type InlineInput =
+  | { slot: "chat.markdown-code"; language: string; source: string }
+  | { slot: "chat.tool-result"; tool: string; callId?: string; text: string; error: boolean };
 export type ModuleHost = {
   module: string; moduleId: string; hash: string; id: string; revision: string;
   props: Args;
@@ -17,6 +23,7 @@ export type ModuleHost = {
   openSettings?: () => void;
   openModal?: (request: ModuleModalRequest) => void;
   closeModal?: () => void;
+  renderInline?: (input: InlineInput, fallback: ReactNode) => ReactNode;
 };
 export const ModuleHostContext = createContext<ModuleHost | null>(null);
 export const ModuleHostProvider = ModuleHostContext.Provider;
@@ -24,6 +31,10 @@ export function useModuleHost() {
   const host = useContext(ModuleHostContext);
   if (!host) throw new Error("A module host is required");
   return host;
+}
+export function InlineRenderer({ input, fallback }: { input: InlineInput; fallback: ReactNode }) {
+  const host = useContext(ModuleHostContext);
+  return host?.renderInline ? host.renderInline(input, fallback) : fallback;
 }
 export function useModuleModal() {
   const { openModal, closeModal } = useModuleHost();

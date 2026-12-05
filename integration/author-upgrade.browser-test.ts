@@ -12,11 +12,12 @@ async function readJson<T = unknown>(response: APIResponse | Response): Promise<
 }
 
 for (const viewport of viewports) {
-  test(`E03 reviews Author material, recovers a failed upgrade and rolls back at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+  test(`[WEB-017] ${viewport.width === viewports[0].width ? "[CHAT-030] " : ""}E03 reviews Author material, recovers a failed upgrade and rolls back at ${viewport.width}×${viewport.height}`, async ({ page }) => {
     test.skip(process.platform === "win32", "The existing CLI signal checks and offline Bun launcher require POSIX");
     test.setTimeout(90_000);
     const instance = await createInitialInstallationInstance("chrona-e03-", 0.25);
     const api = `${instance.origin}/api/web`;
+    const withChat = viewport.width === viewports[0].width;
     const notes = `/p/${exampleName}/notes`;
     const originalNote = "E03 original saved note";
     const button = (name: string) => page.getByRole("button", { name, exact: true });
@@ -51,7 +52,7 @@ for (const viewport of viewports) {
     try {
       const { author, example, setupToken } = await test.step("Install Web, Author and the original example through the native CLI", async () => {
         await stop(await start());
-        return installAuthorUpgradeFixture(instance);
+        return installAuthorUpgradeFixture(instance, withChat);
       });
       const host = running = await start();
       const app = `/modules/${example.id}`;
@@ -175,7 +176,35 @@ for (const viewport of viewports) {
         return pending;
       });
 
+      if (withChat) await test.step("Inspect fixed Author submission receipts through Chat", async () => {
+        const chat = async <T,>(tool: string, args: object): Promise<T> => {
+          const result = await readJson<{ json: string }>(await page.request.post(`${api}/call`, { data: { target: `chat.${tool}`, args } }));
+          return JSON.parse(result.json) as T;
+        };
+        const { id } = await chat<{ id: string }>("create", { requestKey: "author-receipt-chat", providerId: "receipt-fixture", emptyTools: true });
+        const delivery = (receiptId: string) => chat<{ deliveries: { receiptId: string }[] }>("delivery", { id, receiptId });
+        await expect.poll(async () => (await delivery(upgraded.receiptId)).deliveries.find(item => item.receiptId === upgraded.receiptId)).toMatchObject({
+          receiptId: upgraded.receiptId, requestKey: upgraded.requestKey, approvalId: upgraded.approvalId, state: "候选已批准",
+          members: [{ moduleId: example.id, hash: upgraded.member.hash, activation: "已安装激活",
+            pageIdentity: expect.stringMatching(/^未知/), browserAcceptance: expect.stringMatching(/^未知/) }],
+        });
+        expect((await delivery(failed.receiptId)).deliveries.find(item => item.receiptId === failed.receiptId)).toMatchObject({
+          receiptId: failed.receiptId, requestKey: failed.requestKey, state: "候选已拒绝",
+          members: [{ moduleId: example.id, hash: failed.member.hash, activation: "未知或尚未激活" }],
+        });
+        const missing = `candidate-submission:${"0".repeat(64)}`;
+        expect((await delivery(missing)).deliveries.find(item => item.receiptId === missing)).toMatchObject({ state: "回执核对未知", error: expect.stringContaining("Candidate receipt not found") });
+      });
+
       await test.step("Roll back from the native version controls and restore the original note", async () => {
+        const route = `${api}${app}/rollback`;
+        const readOnly = await page.request.get(route);
+        expect(readOnly.status()).toBe(404);
+        const unavailable = await page.request.post(route, { data: { hash: "0".repeat(64) } });
+        expect(unavailable.ok(), await unavailable.text()).toBe(true);
+        expect(await unavailable.json()).toMatchObject({ moduleId: example.id, operationId: expect.any(String), status: "failed",
+          error: { code: "conflict", message: "Module version is not approved" } });
+        expect(await summary()).toMatchObject({ app: { id: example.id, activeHash: upgraded.member.hash } });
         await page.goto(`${instance.origin}${app}?tab=versions`);
         await button("Versions and rollback").click();
         await expect(page.getByText(`${upgraded.member.hash.slice(0, 8)} · Current`, { exact: true })).toBeVisible();

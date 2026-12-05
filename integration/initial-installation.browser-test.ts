@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { sqliteRuntimeLockPath } from "../../Chrona/packages/db/src/sqlite-runtime-lock";
 import { moduleInstallResultSchema } from "../../Chrona/packages/contracts/src/steward/module-lifecycle";
 import { expect, test, viewports } from "../browser-test.fixture";
 import { createInitialInstallationInstance } from "./initial-installation.fixture";
@@ -10,7 +11,64 @@ type Module = { id: string; name: string; activeHash: string | null; status: str
 type Approval = { id: string; moduleId: string; action: string; status: string };
 type Note = { note: string; activations: number; pid: number };
 
-test("E01 installs approved applications on a clean CLI instance and restores the published page and user state", async ({ page, context }) => {
+test("[SETUP-011] a link issued by offline Setup expires, can be reissued, and signs into Web once", async ({ page }) => {
+  test.skip(process.platform === "win32", "The CLI fixture uses POSIX signals");
+  const instance = await createInitialInstallationInstance("chrona-setup-link-");
+  const api = `${instance.origin}/api/web/auth`;
+  try {
+    const ready = () => expect.poll(async () => {
+      try { return (await instance.get("/ready")).status; } catch { return 0; }
+    }, { timeout: 10_000 }).toBe(200);
+    await instance.prepareReleases();
+    const empty = instance.start();
+    await ready();
+    expect((await empty.stop()).code).toBe(0);
+    const pending = moduleInstallResultSchema.parse(await instance.admin("install", "web"));
+    await instance.admin("approve", pending.approvalId!);
+    const web = moduleInstallResultSchema.parse(await instance.admin("install", "web", "--request-key", pending.requestKey));
+    expect(web.status).toBe("installed");
+    const data = join(instance.dataDir, "platform", "data", web.moduleId!);
+    await mkdir(data, { recursive: true, mode: 0o700 });
+    await writeFile(join(data, "web-host.json"), JSON.stringify({ publicUrl: instance.origin, requireSetupLink: true }), { mode: 0o600 });
+    await instance.prepareSetup();
+    const issue = async () => {
+      const server = instance.start("setup", "--login-link");
+      await ready();
+      await expect.poll(async () => (await page.request.get(`${api}/status`)).status()).toBe(200);
+      const link = new URL((await server.setupLink)!);
+      const token = new URLSearchParams(link.hash.slice(1)).get("setup");
+      expect(token?.length).toBeGreaterThan(0);
+      return { server, link, token, reuse: () => page.request.post(`${api}/setup-link`, { data: { token } }) };
+    };
+    const expired = await issue();
+    const receiptPath = join(data, "web-setup.json");
+    const receipt = JSON.parse(await readFile(receiptPath, "utf8"));
+    await writeFile(receiptPath, JSON.stringify({ ...receipt, expiresAt: Date.now() - 1 }), { mode: 0o600 });
+    expect((await expired.reuse()).status()).toBe(403);
+    const stopped = await expired.server.stop();
+    expect(stopped.code, stopped.stderr).toBe(0);
+    expect(stopped.stdout).toContain("停服后运行 chrona setup --login-link");
+    const valid = await issue();
+    expect(valid.token === expired.token).toBe(false);
+    await page.goto(valid.link.href);
+    await expect(page.getByRole("heading", { name: "Set sign-in password" })).toBeVisible();
+    expect((await valid.reuse()).status()).toBe(403);
+    await page.getByLabel("New password", { exact: true }).fill("synthetic-setup-link-password");
+    await page.getByLabel("Confirm new password", { exact: true }).fill("synthetic-setup-link-password");
+    await page.getByRole("button", { name: "Set password and sign in" }).click();
+    await expect.poll(async () => (await page.request.get(`${api}/status`)).json()).toMatchObject({ authenticated: true });
+    expect((await valid.reuse()).status()).toBe(409);
+    await page.goto(`${instance.origin}/settings/providers`);
+    await expect(page.getByRole("heading", { name: "Model providers", exact: true })).toBeVisible();
+    const next = await valid.server.stop();
+    expect(next.code, next.stderr).toBe(0);
+    const rejected = await instance.cli("setup", "--login-link");
+    expect(rejected.code).toBe(1);
+    expect(rejected.stderr).toContain("首次登录链接不能用于重置密码");
+  } finally { await instance.dispose(); }
+});
+
+test("[JOURNEY-008] E01 installs approved applications and restores access through the CLI", async ({ page, context }) => {
   test.skip(process.platform === "win32", "The existing CLI signal checks and offline Bun launcher require POSIX");
   test.setTimeout(120_000);
   const instance = await createInitialInstallationInstance();
@@ -77,16 +135,14 @@ test("E01 installs approved applications on a clean CLI instance and restores th
         return receipt;
       };
       const web = await installed("web"), example = await installed("example-notes");
-      // Supply the same one-time grant as the browser-auth fixture, for the approved Web instance only.
       const data = join(instance.dataDir, "platform", "data", web.moduleId!);
-      const setupToken = randomBytes(32).toString("base64url");
       await mkdir(data, { recursive: true, mode: 0o700 });
       await writeFile(join(data, "web-host.json"), JSON.stringify({ publicUrl: instance.origin, requireSetupLink: true }), { mode: 0o600 });
+      const setupToken = randomBytes(32).toString("base64url");
       await writeFile(join(data, "web-setup.json"), JSON.stringify({ digest: createHash("sha256").update(setupToken).digest("hex"),
         expiresAt: Date.now() + 15 * 60_000 }), { mode: 0o600 });
       return { web, example, setupToken };
     });
-
     const running = await start();
     const saved = await test.step("Open the registered page and save the note at all three viewports", async () => {
       await expect.poll(async () => (await authStatus()).status, { timeout: 10_000 }).toBe(200);
@@ -118,6 +174,43 @@ test("E01 installs approved applications on a clean CLI instance and restores th
     });
     await stop(running);
     expect(() => process.kill(saved.pid, 0)).toThrow();
+
+    await test.step("Recover the unavailable Web entry through local CLI commands", async () => {
+      const selected = { id: web.moduleId, activeHash: web.hash };
+      const webState = async () => (await instance.admin<Module[]>("modules")).find(module => module.id === web.moduleId);
+      await instance.admin("disable", web.moduleId!);
+      expect(await webState()).toMatchObject({ ...selected, status: "paused" });
+      const unavailable = await start();
+      expect((await instance.get("/")).status).toBe(404);
+      expect((await authStatus()).status).toBe(404);
+      const doctor = await instance.cli("doctor");
+      expect(doctor.code, doctor.stderr).toBe(0);
+      expect(doctor.stdout).toContain("[ok] databaseIntegrity: SQLite integrity check passed");
+      expect(doctor.stdout).toContain(`[warning] runtimeLock: Database lock is held by PID ${unavailable.pid}`);
+      const locked = await instance.cli("admin", "rollback", web.moduleId!, web.hash!);
+      expect(locked.code).toBe(1);
+      expect(locked.stderr).toContain("database is already in use by another running process");
+      expect(await webState()).toMatchObject({ ...selected, status: "paused" });
+      await stop(unavailable);
+
+      const path = sqliteRuntimeLockPath(`file:${join(instance.dataDir, "chrona.db")}`);
+      const malformed = "invalid lock fixture";
+      await writeFile(path, malformed, { mode: 0o600 });
+      const broken = await instance.cli("doctor");
+      expect(broken.code).toBe(1);
+      expect(broken.stdout).toContain("[error] runtimeLock: Malformed database lock");
+      expect(await Bun.file(path).text()).toBe(malformed);
+      await Bun.file(path).delete();
+
+      const absentHash = "f".repeat(64);
+      const absent = await instance.cli("admin", "rollback", web.moduleId!, absentHash);
+      expect(absent.code).toBe(1);
+      expect(absent.stderr).toContain("Module version is not approved");
+      expect(await webState()).toMatchObject({ ...selected, status: "paused" });
+      await instance.admin("rollback", web.moduleId!, web.hash!);
+      await instance.admin("enable", web.moduleId!);
+      expect(await webState()).toMatchObject({ ...selected, status: "active" });
+    });
 
     const restarted = await start();
     await test.step("Reopen the registered page after an independent restart", async () => {

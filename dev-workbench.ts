@@ -311,7 +311,8 @@ const server = Bun.serve({ hostname: "127.0.0.1", port: Number(process.env.CHRON
   if (url.pathname === "/__workbench/client.js") return new Response(`new EventSource('/__workbench/reload').onmessage = () => location.reload();`, { headers: { "content-type": "text/javascript" } });
   if (url.pathname === "/__workbench/publish" && request.method === "POST") {
     const payload = await request.json();
-    return Response.json(await tool!({ id: "publish", caller: { kind: "module", moduleId: workbenchApp.id, module: workbenchApp.name }, args: { topic: "workbench.updated", payload, invalidate: ["today"] } }));
+    const invalidate = url.searchParams.getAll("invalidate");
+    return Response.json(await tool!({ id: "publish", caller: { kind: "module", moduleId: workbenchApp.id, module: workbenchApp.name }, args: { topic: "workbench.updated", payload, invalidate: invalidate.length ? invalidate : ["today"] } }));
   }
   const response = await handler!(request);
   if (process.argv.includes("--watch") && response.headers.get("content-type")?.startsWith("text/html"))

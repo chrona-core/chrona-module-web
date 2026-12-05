@@ -22,7 +22,7 @@ async function readJson<T = unknown>(response: APIResponse): Promise<T> {
 
 const resourcePath = ({ module, id, revision }: Registration) => `/pages/${module}/${id}/${encodeURIComponent(revision)}/source`;
 
-test("I11 opens and upgrades the registered Mermaid and File Viewer applications", async ({ page }) => {
+test("[WEB-026] I11 opens and upgrades the registered Mermaid and File Viewer applications", async ({ page }) => {
   test.skip(process.platform === "win32", "The shared CLI fixture uses POSIX signals and an offline Bun launcher");
   test.setTimeout(180_000);
   const instance = await createToolAppsInstance();
