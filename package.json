@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "build": "bun build.ts",
-    "dev": "bun dev-workbench.ts"
+    "dev": "bun dev-workbench.ts",
+    "test:browser": "bun --bun playwright test"
   },
   "dependencies": {
     "es-module-lexer": "1.7.0",
@@ -13,6 +14,7 @@
   },
   "devDependencies": {
     "@base-ui/react": "1.9.0",
+    "@playwright/test": "1.65.2",
     "@tailwindcss/node": "4.3.5",
     "@tailwindcss/oxide": "4.3.5",
     "@tanstack/react-query": "5.108.4",

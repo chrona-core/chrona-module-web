@@ -1,0 +1,210 @@
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { createServerApp } from "../../Chrona/apps/server/src/app";
+import { createStewardRuntime } from "../../Chrona/apps/server/src/steward-runtime";
+import { moduleManifestSchema, runtimeOutcomeSchema, runtimeStartSchema, runtimeTranscriptSchema, type AgentProviderRegistration, type RuntimeEvent, type RuntimeStart } from "../../Chrona/packages/contracts/src/steward";
+import { installTestModuleVersion } from "../../Chrona/packages/kernel/src/__testing__/module-release-test-fixture";
+import { testModuleProcess } from "../../Chrona/packages/kernel/src/__testing__/module-test-process";
+import { testDb } from "../../Chrona/packages/kernel/src/__testing__/test-db";
+import { testProviderManifest } from "../../Chrona/packages/kernel/src/__testing__/test-provider-process";
+import { snapshotModuleMaterial, storeVersionMaterial } from "../../Chrona/packages/kernel/src/modules/module-artifacts";
+import { moduleSupervisor } from "../../Chrona/packages/kernel/src/modules/module-supervisor";
+import { createDirectoryBrowser } from "../../chrona-provider-kit/src/transport/directories";
+import { describePreviewPath, streamPreviewFile } from "../../chrona-provider-kit/src/transport/files";
+import { createPreviewBridge } from "../../chrona-provider-kit/src/transport/preview-bridge";
+
+export const prompt = "Inspect the attached sample";
+export const siblingPrompt = "Work in the second conversation";
+export const liveText = "I inspected the sample.";
+export const finalText = "The first conversation is complete.";
+export const siblingText = "The second conversation is complete.";
+export const question = "Keep the result?";
+export const fileLabel = "Project report";
+export const unindentedFileLabel = "Unindented report link";
+export const fileName = "report.txt";
+export const originalContents = "Synthetic project report\nOriginal second line\n";
+export const changedContents = "Replacement project report\n";
+export const picture = { name: "sample.png", mime: "image/png", base64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jvXkAAAAASUVORK5CYII=" };
+export const password = "synthetic-e02-chat-password";
+export const setupKey = "synthetic-e02-web-bootstrap";
+export const model = { id: "fixture/chat", label: "Synthetic Chat" };
+
+export const providerId = "browser-fixture";
+const alternateProviderId = "alternate-fixture";
+const registration: AgentProviderRegistration = {
+  id: providerId, name: "Browser fixture", protocolVersion: 1,
+  capabilities: { conversation: true, completion: false, native: false, images: true, interactions: true, resume: true, liveTranscript: true },
+  endpoints: { health: "health", start: "start", status: "status", inject: "inject", abort: "abort", release: "release", transcript: "transcript", inspect: "inspect" },
+  inspections: ["environment", "directories", "models", "preview"].map(query => ({ query, scope: "provider", version: 1 })),
+};
+
+async function syntheticProvider(root: string, projectPath: string) {
+  const directories = await createDirectoryBrowser(root, [root]);
+  const bridge = createPreviewBridge();
+  const starts: RuntimeStart[] = [];
+  const answers: unknown[] = [];
+  type Item = ReturnType<typeof runtimeTranscriptSchema.parse>[number];
+  type Outcome = ReturnType<typeof runtimeOutcomeSchema.parse>;
+  const byOperation = new Map<string, { outcome: Outcome | null; interrupt?: () => Promise<unknown> }>();
+  const bySession = new Map<string, Item[]>();
+  const tasks: Promise<void>[] = [];
+  const peer = testModuleProcess(async ({ trigger }, call) => {
+    async function invoke(target: string, args: Record<string, unknown>) {
+      const reply = await call("call", { target, args, mode: "sync", reply: true, key: randomUUID() }) as { result?: { output: unknown }; error?: { message: string } };
+      if (reply.error) throw new Error(`${target}: ${reply.error.message}`);
+      return reply.result?.output;
+    }
+    if (trigger.kind === "activated") {
+      await invoke("agent.register", { ...registration, id: alternateProviderId, name: "Alternate fixture" });
+      await invoke("agent.register", registration);
+      return {};
+    }
+    if (trigger.kind !== "tool") return {};
+    const { id, args } = trigger;
+    if (id === "health") return { result: { name: registration.name, available: true, complete: false, supportsRunModel: true, sandboxed: false, error: null } };
+    if (id === "inspect") {
+      const query = args.query;
+      const alternate = args.providerId === alternateProviderId;
+      const input = args.args as { action?: string; path?: string; baseDir?: string; revision?: string; range?: string; includeHidden?: boolean };
+      let data: unknown;
+      if (query === "environment") data = { locality: "local", hostId: "local", hostName: "Browser fixture", driver: "fixture", driverLabel: alternate ? "Alternate" : "Fixture",
+        defaultCwd: directories.defaultCwd, homeDir: directories.homeDir, directoryPolicy: directories.policy, platform: process.platform };
+      else if (query === "directories") data = await directories.list(input.path, input.includeHidden);
+      else if (query === "models") {
+        const selected = alternate ? { id: "fixture/alternate", label: "Alternate Chat" } : model;
+        data = { defaultModel: selected.id, nextCursor: null, models: [{ ...selected, effort: null }] };
+      } else {
+        assert.equal(query, "preview");
+        assert.equal(args.providerId, providerId);
+        assert.ok(input.path);
+        const path = { ...input, path: input.path };
+        data = bridge.offer(async signal => input.action === "content"
+          ? streamPreviewFile(directories, path, input.revision!, signal, input.range)
+          : Response.json(await describePreviewPath(directories, path)));
+      }
+      return { result: { query, version: args.version, data } };
+    }
+    if (id === "transcript") return { result: (bySession.get(String(args.sessionDir)) ?? []).slice(-Number(args.limit)) };
+    const operationId = String(args.operationId);
+    if (id === "start") {
+      const request = runtimeStartSchema.parse(args);
+      assert.ok(request.callbacks);
+      const callbackId = request.callbacks;
+      const emit = (event: RuntimeEvent) => invoke("runtime-callback.event", { callbackId, event });
+      starts.push(request);
+      const transcript = bySession.get(request.sessionDir) ?? [];
+      bySession.set(request.sessionDir, transcript);
+      const operation: { outcome: Outcome | null; interrupt?: () => Promise<unknown> } = { outcome: null };
+      byOperation.set(operationId, operation);
+      const at = new Date().toISOString();
+      const text = (suffix: string, value: string): Item => ({ kind: "text", id: `${operationId}:${suffix}`, at, text: value });
+      tasks.push((async () => {
+        if (request.prompt === prompt) {
+          transcript.push(text("first", liveText),
+            { kind: "tool", id: `${operationId}:tool`, at, tool: "read", callId: operationId, args: fileName },
+            { kind: "result", id: `${operationId}:result`, at, tool: "read", callId: operationId, text: "Read the synthetic report", error: false });
+          const requestId = randomUUID();
+          operation.interrupt = () => emit({ kind: "interrupt", requestId });
+          const answer = await emit({ kind: "question", requestId, value: { method: "select", title: question, message: "Choose whether to keep the report.", options: ["Keep report", "Discard report"], timeoutMs: 60_000 } });
+          operation.interrupt = undefined;
+          answers.push(answer);
+          const path = join(projectPath, fileName);
+          transcript.push(text("final", `${finalText}\n\n [${fileLabel}](${path})\n\n[${unindentedFileLabel}](${path})`));
+        } else {
+          assert.equal(request.prompt, siblingPrompt);
+          transcript.push(text("final", siblingText));
+        }
+        operation.outcome = { outcome: "finished", sessionId: operationId, error: null };
+        await emit({ kind: "settled", operationId, outcome: operation.outcome });
+      })().catch(error => { errors.push(String(error)); }));
+      return { result: { operationId } };
+    }
+    const operation = byOperation.get(operationId);
+    assert.ok(operation, `Unknown synthetic operation ${operationId}`);
+    if (id === "status") return { result: { operationId, outcome: operation.outcome, failure: false } };
+    if (id === "abort") {
+      await operation.interrupt?.();
+      return { result: { requested: true } };
+    }
+    assert.equal(id, "release");
+    return { result: { released: true } };
+  });
+  const errors: string[] = [];
+  return { starts, answers, errors, peer, async close() { bridge.stop(); await Promise.all(tasks); } };
+}
+
+export async function createChatRecoveryInstance() {
+  await using cleanup = new AsyncDisposableStack();
+  const dataDir = await mkdtemp(join(tmpdir(), "chrona-e02-"));
+  cleanup.defer(() => rm(dataDir, { recursive: true, force: true }));
+  const db = testDb({ injectedAgent: false });
+  let databaseDir: string | undefined;
+  cleanup.defer(async () => {
+    try { await db.$disconnect(); }
+    finally { if (databaseDir) await rm(databaseDir, { recursive: true, force: true }); }
+  });
+  const databases = await db.$queryRawUnsafe<{ name: string; file: string }[]>("PRAGMA database_list");
+  databaseDir = dirname(databases.find(row => row.name === "main")!.file);
+  const workspaceId = (await db.workspace.create({ data: { name: "Isolated E02" } })).id;
+  const projectPath = join(dataDir, "browser-project");
+  await mkdir(join(projectPath, ".git"), { recursive: true });
+  const report = join(projectPath, fileName);
+  await writeFile(report, originalContents);
+  const provider = await syntheticProvider(dataDir, projectPath);
+  cleanup.defer(() => provider.close());
+  const steward = createStewardRuntime(db, { dataDir, tickSeconds: 0.25, timers: globalThis });
+  const { ports } = steward;
+  // The built Web, Chat and File Viewer runtimes have no runtime npm imports.
+  ports.packages = { async install({ dir }) {
+    await mkdir(join(dir, "node_modules"));
+    return { errors: [], installed: { npm: true, python: false, packages: {} } };
+  } };
+  const sandbox = ports.sandbox!;
+  ports.sandbox = { ...sandbox, startModule: input => input.identity.name === testProviderManifest.name
+    ? provider.peer.startModule(input) : sandbox.startModule!(input) };
+  const backend = await db.module.create({ data: { workspaceId, name: testProviderManifest.name, status: "active", activeHash: "fixture" } });
+  const manifest = moduleManifestSchema.parse({ ...testProviderManifest, activated: true, tools: [
+    ...testProviderManifest.tools.filter(tool => tool.name !== "complete").map(tool => tool.name === "transcript"
+      ? { ...tool, parameters: { ...tool.parameters, properties: { ...tool.parameters.properties, runId: { type: "string" } } } } : tool),
+    { name: "inspect", description: "Inspect the synthetic workspace", visibility: ["kernel"],
+      parameters: { type: "object", properties: { query: { type: "string" }, version: { type: "number" }, args: { type: "object", properties: {}, additionalProperties: true },
+        providerId: { type: "string" }, operationId: { type: "string" }, configurationRevision: { type: "string" } } }, output: {} },
+  ] });
+  await installTestModuleVersion(ports, backend, manifest);
+  const webRoot = resolve(import.meta.dir, "..");
+  const fileViewer = await realpath(join(webRoot, "../chrona-module-file-viewer"));
+  const modules = new Map<string, { id: string; hash: string }>();
+  for (const directory of [webRoot, await realpath(join(webRoot, "../chrona-module-chat")), fileViewer]) {
+    const manifest = moduleManifestSchema.parse(await Bun.file(join(directory, "module.json")).json());
+    const files = directory === fileViewer && !await Bun.file(join(directory, "chrona-material.json")).exists()
+      ? await fileViewerMaterial(directory) : await snapshotModuleMaterial(dirname(directory), basename(directory));
+    const hash = await storeVersionMaterial(join(dataDir, "platform"), files);
+    const { id } = await db.module.create({ data: { workspaceId, name: manifest.name, status: "active", activeHash: hash } });
+    await db.moduleVersion.create({ data: { moduleId: id, hash, manifest, source: "user", status: "approved", intent: {}, report: {} } });
+    modules.set(manifest.name, { id, hash });
+  }
+  const config = join(dataDir, "platform", "data", modules.get("web")!.id);
+  await mkdir(config, { recursive: true, mode: 0o700 });
+  await writeFile(join(config, "web-host.json"), JSON.stringify({ apiKey: setupKey }), { mode: 0o600 });
+  cleanup.defer(() => steward.stop());
+  await moduleSupervisor(ports).reconcile();
+  const app = await createServerApp({ steward });
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch, idleTimeout: 0 });
+  cleanup.defer(() => server.stop(true));
+  steward.start();
+  const resources = cleanup.move();
+  return { dataDir, databaseDir, origin: server.url.origin, projectPath, report, modules, provider, [Symbol.asyncDispose]: () => resources.disposeAsync() };
+}
+
+async function fileViewerMaterial(directory: string) {
+  // File Viewer can be built locally without a release record. Describe the unchanged built bytes for this instance.
+  const source = ["module.json", "index.ts"];
+  const artifacts = ["page.js", "page.css", "page.vendor.css", "vendor-0.js"].map(name => `dist/${name}`);
+  const files = await Promise.all([...source, ...artifacts].map(async path => ({ path, bytes: await readFile(join(directory, path)) })));
+  const record = { schema: 1, source, artifacts: files.slice(source.length).map(({ path, bytes }) => ({ path, sha256: createHash("sha256").update(bytes).digest("hex") })),
+    build: { commands: ["bun run build"], toolchain: "File Viewer checkout", target: "browser" } };
+  return [...files, { path: "chrona-material.json", bytes: Buffer.from(JSON.stringify(record)) }];
+}

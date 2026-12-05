@@ -1,0 +1,181 @@
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join, resolve } from "node:path";
+import { cliTestEnv, spawnCli } from "../../Chrona/apps/cli/src/cli-process.fixture";
+import { moduleManifestSchema } from "../../Chrona/packages/contracts/src/steward";
+import { inspectSqliteRuntimeLock } from "../../Chrona/packages/db/src/sqlite-runtime-lock";
+import { seedTestModuleRelease } from "../../Chrona/packages/kernel/src/__testing__/module-release-test-fixture";
+
+const webRoot = resolve(import.meta.dir, "..");
+const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+
+async function copyRelease(resources: string, name: string, source: string) {
+  const materialFile = "chrona-material.json";
+  const material = await Bun.file(join(source, materialFile)).json() as { source: string[]; artifacts: { path: string }[] };
+  for (const path of [materialFile, ...material.source, ...material.artifacts.map(entry => entry.path)]) {
+    const target = join(resources, name, path);
+    await mkdir(dirname(target), { recursive: true });
+    await copyFile(join(source, path), target);
+  }
+}
+
+export async function prepareReleases(root: string, resources: string, additional: Record<string, string> = {}) {
+  const releases = { web: webRoot, ...additional };
+  for (const [name, source] of Object.entries(releases)) await copyRelease(resources, name, source);
+  const example = join(resources, "example-notes");
+  await mkdir(example);
+  for (const [path, contents] of Object.entries(exampleFiles())) await writeFile(join(example, path), contents);
+  const hashes = {
+    web: (await seedTestModuleRelease(resources, "web")).hash,
+    "example-notes": (await seedTestModuleRelease(resources, "example-notes")).hash,
+  };
+
+  for (const name of Object.keys(additional)) await seedTestModuleRelease(resources, name);
+
+  // This adapter is reached only by the native package installer. All other Bun commands run normally.
+  const bin = join(root, "bin");
+  await mkdir(bin);
+  const script = `#!/bin/sh
+if [ "$1" = install ]; then
+  exec ${quote(process.execPath)} --no-env-file ${quote(join(import.meta.dir, "offline-web-dependencies.fixture.ts"))} ${quote(resources)} ${quote(JSON.stringify(releases))}
+fi
+exec ${quote(process.execPath)} "$@"
+`;
+  await writeFile(join(bin, "bun"), script, { mode: 0o700 });
+  return hashes;
+}
+
+export async function createInitialInstallationInstance(prefix = "chrona-e01-", tickSeconds?: number) {
+  const root = await mkdtemp(join(tmpdir(), prefix));
+  const env = cliTestEnv(root);
+  if (tickSeconds !== undefined) env.CHRONA_STEWARD_TICK_SECONDS = String(tickSeconds);
+  const dataDir = env.CHRONA_DATA_DIR!;
+  const resources = env.CHRONA_MODULE_RESOURCES!;
+  const databaseUrl = `file:${join(dataDir, "chrona.db")}`;
+  const reservation = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
+  const port = reservation.port!;
+  reservation.stop(true);
+  const origin = `http://127.0.0.1:${port}`;
+  const children: Bun.Subprocess[] = [];
+  const currentPort = () => Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response() });
+  return {
+    root, dataDir, origin,
+    async prepareReleases(additional?: Record<string, string>) {
+      const hashes = await prepareReleases(root, resources, additional);
+      env.PATH = [join(root, "bin"), env.PATH].join(delimiter);
+      return hashes;
+    },
+    async refreshRelease(name: string, source: string) {
+      await copyRelease(resources, name, source);
+      return (await seedTestModuleRelease(resources, name)).hash;
+    },
+    start() {
+      const child = Bun.spawn([
+        process.execPath, "--no-env-file", resolve(import.meta.dir, "../../Chrona/apps/cli/src/bun-entry.ts"),
+        "start", "--host", "127.0.0.1", "--port", String(port), "--no-open",
+      ], { cwd: root, env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 150_000, killSignal: "SIGKILL" });
+      children.push(child);
+      const result = Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
+        .then(([code, stdout, stderr]) => ({ code, stdout, stderr }));
+      return {
+        pid: child.pid,
+        async stop() {
+          child.kill("SIGTERM");
+          return result;
+        },
+      };
+    },
+    async admin<T>(...args: string[]): Promise<T> {
+      const { child, result } = spawnCli(root, env, "bun-entry.ts", "admin", ...args);
+      children.push(child);
+      const { code, stdout, stderr } = await result;
+      if (code !== 0) throw new Error(`chrona admin ${args.join(" ")} exited ${code}\n${stdout}\n${stderr}`);
+      return JSON.parse(stdout.split("\nRestart Chrona", 1)[0]!) as T;
+    },
+    async get(path: string) {
+      return fetch(`${origin}${path}`, { signal: AbortSignal.timeout(2_000) });
+    },
+    lock: () => inspectSqliteRuntimeLock(databaseUrl),
+    portReleased() { currentPort().stop(true); },
+    async dispose() {
+      try {
+        for (const child of children.filter(child => child.exitCode === null && !child.signalCode)) child.kill("SIGTERM");
+        const timeout = setTimeout(() => {
+          for (const child of children.filter(child => child.exitCode === null && !child.signalCode)) child.kill("SIGKILL");
+        }, 10_000);
+        try { await Promise.all(children.map(child => child.exited)); }
+        finally { clearTimeout(timeout); }
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  };
+}
+
+export function exampleFiles({ heading = "Personal note", migration = false }: { heading?: string; migration?: boolean } = {}) {
+  const note = { type: "string" };
+  const snapshot = { type: "object", properties: { note, activations: { type: "integer" }, pid: { type: "integer" } }, required: ["note", "activations", "pid"], additionalProperties: false };
+  return {
+    "module.json": JSON.stringify(moduleManifestSchema.parse({
+      name: "example-notes", entry: "index.ts", activated: true, keepAlive: true, uses: ["web.page-set"], tests: ["test.ts"],
+      // A scoped candidate exercises explicit approval without requesting any credentials.
+      scopes: ["activity:read"],
+      ...(migration ? { data: { schema: 2, migrate: "migrate.ts" } } : {}),
+      tools: [
+        { name: "read-note", description: "Read the saved personal note", visibility: ["owner"], idempotent: true,
+          parameters: { type: "object", properties: {} }, output: snapshot },
+        { name: "save-note", description: "Save the personal note", visibility: ["owner"],
+          parameters: { type: "object", properties: { note }, required: ["note"] }, output: snapshot },
+      ],
+    })),
+    "index.ts": `import { chrona, on } from "chrona";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+const notePath = join(chrona.paths.data, "note.txt");
+const activationLog = join(chrona.paths.data, "activations.txt");
+const read = (path: string) => existsSync(path) ? readFileSync(path, "utf8") : "";
+on("activated", async () => {
+  await chrona.call({ moduleId: chrona.dependencies.web!, tool: "page-set" }, {
+    id: "notes", title: "Example notes", layout: "document", tools: ["read-note", "save-note"],
+    javascript: readFileSync(join(chrona.paths.module, "page.js"), "utf8"),
+  });
+  appendFileSync(activationLog, "activated\\n");
+  return {};
+});
+on("tool", async event => {
+  if (event.id === "save-note") writeFileSync(notePath, String(event.args.note));
+  return { result: { note: read(notePath), activations: read(activationLog).split("\\n").filter(Boolean).length, pid: process.pid } };
+});
+`,
+    "page.js": `import { createElement as h } from "react";
+import { defineChronaPage, useModuleMutation, useModuleQuery } from "@chrona/web-ui";
+export default defineChronaPage(function ExampleNotes() {
+  const current = useModuleQuery("read-note");
+  const save = useModuleMutation("save-note");
+  if (current.isError) return h("p", { role: "alert" }, current.error.message);
+  if (!current.data) return h("p", { role: "status" }, "Loading note…");
+  const { note, activations } = save.data ?? current.data;
+  return h("section", null,
+    h("h2", null, ${JSON.stringify(heading)}),
+    h("p", { role: "status" }, note ? "Saved note: " + note : "No saved note"),
+    h("p", null, "Activations: " + activations),
+    h("form", { onSubmit: event => {
+      event.preventDefault();
+      save.mutate({ note: new FormData(event.currentTarget).get("note") });
+    } }, h("label", null, "Note", h("input", { name: "note", defaultValue: current.data.note, required: true })),
+    h("button", { disabled: save.isPending }, "Save note")),
+    save.isError && h("p", { role: "alert" }, save.error.message));
+});
+`,
+    "test.ts": `import { strict as assert } from "node:assert";
+import { startModule } from "chrona/testing";
+const app = await startModule("index.ts");
+try {
+  const now = new Date().toISOString();
+  const reply = await app.send({ trigger: { kind: "tool", id: "read-note", firedAt: now }, now, params: {} });
+  assert.equal(reply.error, undefined);
+  assert.equal(reply.result.result.note, "");
+} finally { await app.stop(); }
+`,
+  };
+}
