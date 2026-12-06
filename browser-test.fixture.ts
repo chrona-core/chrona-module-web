@@ -1,4 +1,4 @@
-import { test as base } from "@playwright/test";
+import { expect, test as base, type APIRequestContext } from "@playwright/test";
 
 export const viewports = [
   { width: 1440, height: 900 },
@@ -16,4 +16,11 @@ export const test = base.extend({
   },
 });
 
-export { expect } from "@playwright/test";
+export async function pageToolReference(request: APIRequestContext, api: string, module: string, id = "main") {
+  const response = await request.get(`${api}/pages/${module}/${id}`);
+  expect(response.ok(), await response.text()).toBe(true);
+  const { revision } = await response.json();
+  return { module, id, revision };
+}
+
+export { expect };

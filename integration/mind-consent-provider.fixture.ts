@@ -25,7 +25,7 @@ async function execute(request: RuntimeStart) {
     const binding = request.tools?.find(entry => entry.name === `m_mind_${tool}`);
     assert(binding?.direct, `Missing directly bound Mind tool ${tool}`);
     const result = await applicationCall<{ json: string }>("tool-delegation.invoke", {
-      reference: binding.reference, key: `e05-${tool}`, args: { input: JSON.stringify(input) },
+      reference: binding.reference, key: `e05-${tool}`, args: input,
     });
     const output = JSON.parse(result.json);
     assert(!output.error, JSON.stringify(output));

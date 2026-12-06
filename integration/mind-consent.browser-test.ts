@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import type { APIResponse, Page } from "@playwright/test";
 import type { Conversation, ObservationScope } from "../../chrona-module-chat/view-types";
 import type { ContextResult, Evidence, Pursuit } from "../../chrona-module-mind/core-types";
-import { expect, test, viewports } from "../browser-test.fixture";
+import { expect, pageToolReference, test, viewports } from "../browser-test.fixture";
 import { createMindConsentInstance, freshPrompt, latePrompt, password, providerId, setupKey } from "./mind-consent.fixture";
 
 const original = { text: "E05 cedar sample measured seventeen units.", goal: "Check the cedar measurement" };
@@ -34,7 +34,10 @@ for (const viewport of viewports) {
     const chatPage = (id: string) => `${instance.origin}/p/chat/main?conversation=${id}`;
     let host: ReturnType<typeof instance.start> | undefined;
     const tool = async <T>(target: string, args: object = {}): Promise<T> => {
-      const output = await json<{ json: string }>(await request.post(`${api}/call`, { data: { target, args }, timeout: 8_000 }));
+      const [module, name] = target.split(".");
+      const id = name === "observations" || name === "snapshot" ? "observation-test" : "main";
+      const page = await pageToolReference(request, api, module, id);
+      const output = await json<{ json: string }>(await request.post(`${api}/call`, { data: { target, args, page }, timeout: 8_000 }));
       const result = JSON.parse(output.json);
       expect(result.error ?? null, output.json).toBeNull();
       return result;
@@ -76,18 +79,7 @@ for (const viewport of viewports) {
       await button(page, "Send").click();
     };
     const editScope = async (change: "allow" | "exclude") => {
-      const menu = button(page, "More actions");
-      await expect(menu).toBeVisible();
-      const coveredByHeader = await menu.evaluate(element => {
-        const { x, y, width, height } = element.getBoundingClientRect();
-        return !!document.elementFromPoint(x + width / 2, y + height / 2)?.closest(".shell-header");
-      });
-      await test.step("The native Chat scope menu accepts pointer input", async step => {
-        step.skip(coveredByHeader, "Web .shell-header intercepts pointer events over the Chat scope menu");
-        await menu.click({ trial: true });
-      });
-      if (coveredByHeader) await menu.press("Enter");
-      else await menu.click();
+      await button(page, "More actions").click();
       await page.getByRole("menuitem", { name: "Learning scope", exact: true }).click();
       const form = page.getByRole("form", { name: "Mind learning scope settings" });
       await expect(form).toBeVisible();
@@ -122,7 +114,7 @@ for (const viewport of viewports) {
         expect(value).toMatchObject({ module, id: "main", moduleId: installed.get(module)!.id, hash: installed.get(module)!.hash });
       }
       const settings = { mainProviderId: providerId, mainModel: "e05/model", notifyEnabled: true, quietStart: "00:00", quietEnd: "00:00" };
-      expect(await tool("mind.settings", { revision: (await overview()).settings.revision, patch: JSON.stringify(settings) })).toMatchObject({ outcome: "applied", value: settings });
+      expect(await tool("mind.settings", { revision: (await overview()).settings.revision, patch: settings })).toMatchObject({ outcome: "applied", value: settings });
       const [cedar, birch] = await Promise.all([create("e05-cedar"), create("e05-birch")]);
       const before = await scope();
       expect(await tool("chat.observation-scope", { expectedRevision: before.revision, enabled: false })).toMatchObject({ enabled: false });
@@ -147,10 +139,10 @@ for (const viewport of viewports) {
       const pursue = async (sample: typeof original, id: string, cited: Evidence = evidenceFor(sample.text)) => {
         expect(cited.origin.rootId).toBe(id);
         expect(cited.sourceIdentity).toBe(installed.get("chat")!.id);
-        const result = await tool<{ value: Pursuit }>("mind.pursue", { input: JSON.stringify({ actionKey: `e05-${sample.goal}`, expectedRevision: 0,
+        const result = await tool<{ value: Pursuit }>("mind.pursue", { actionKey: `e05-${sample.goal}`, expectedRevision: 0,
           expectedVisibilityRevision: (await overview()).visibilityRevision, semanticKey: sample.goal, goal: sample.goal,
           completionCriteria: [`Record the original result for ${sample.goal}`], scope: { sessionId: id }, reason: "explicit-goal", evidenceRefs: [cited.id],
-        }) });
+        });
         return result.value.id;
       };
       const first = await pursue(original, cedar.id);

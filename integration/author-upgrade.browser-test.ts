@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import type { APIResponse, Response } from "@playwright/test";
-import { candidateReceiptSchema, fixedCandidateSubmitInputSchema, type CandidateReceipt } from "../../Chrona/packages/contracts/src/steward/module-candidates";
-import { expect, test, viewports } from "../browser-test.fixture";
+import { candidateReceiptSchema, type CandidateReceipt } from "../../Chrona/packages/contracts/src/steward/module-candidates";
+import { expect, pageToolReference, test, viewports } from "../browser-test.fixture";
 import { exampleName, installAuthorUpgradeFixture, migrationFailure, setupPassword, upgradedHeading, writeUpgradeMaterial } from "./author-upgrade.fixture";
 import { createInitialInstallationInstance } from "./initial-installation.fixture";
 
@@ -27,7 +27,7 @@ for (const viewport of viewports) {
       data: { target: `author.${tool}`, args }, timeout: 12_000,
     }));
     const receipt = async (selector: { receiptId: string } | { requestKey: string }) => candidateReceiptSchema.parse(
-      await authorTool("receipt", { input: selector }),
+      await authorTool("receipt", selector),
     );
     const start = async () => {
       const server = instance.start();
@@ -110,19 +110,13 @@ for (const viewport of viewports) {
       const submitForReview = async (outcome: "fail" | "succeed") => {
         const change = outcome === "fail" ? "Exercise interrupted note migration" : "Migrate personal notes to schema 2";
         const fixed = await writeUpgradeMaterial(instance.root, outcome);
-        const staged = await authorTool<{ name: string; dir: string; materialDigest: string }>("stage", {
-          input: { name: exampleName, provenance: { kind: "local", label: change }, ...fixed },
-        });
-        expect(staged).toMatchObject({ name: exampleName, dir: `${fixed.to}/source`, materialDigest: expect.stringMatching(/^[a-f0-9]{64}$/) });
-        const prepared = fixedCandidateSubmitInputSchema.parse(await authorTool("prepare-submission", {
-          input: { item: { name: exampleName, dir: staged.dir, materialDigest: staged.materialDigest, intent: { changes: [change], preserves: ["Saved notes"] } } },
+        const requestKey = `note-upgrade-${outcome}`;
+        const submitted = candidateReceiptSchema.parse(await authorTool("submit", {
+          requestKey, item: { name: exampleName, dir: fixed.dir, intent: { changes: [change], preserves: ["Saved notes"] } }, material: fixed.material,
         }));
-        expect(prepared.target).toEqual({ name: exampleName, moduleId: example.id, expectedActiveHash: example.hash });
-        expect(prepared.item.materialDigest).toBe(staged.materialDigest);
-        const submitted = candidateReceiptSchema.parse(await authorTool("submit", prepared));
-        expect(submitted).toMatchObject({ requestKey: prepared.requestKey, submitter: { moduleId: author.id, hash: author.hash },
-          member: { name: exampleName, moduleId: example.id, expectedActiveHash: example.hash, hash: staged.materialDigest,
-            materialDigest: staged.materialDigest, selected: false } });
+        expect(submitted).toMatchObject({ requestKey, submitter: { moduleId: author.id, hash: author.hash },
+          member: { name: exampleName, moduleId: example.id, expectedActiveHash: example.hash,
+            materialDigest: submitted.member.hash, selected: false } });
         expect(submitted.member.hash).not.toBe(example.hash);
         const selector = { receiptId: submitted.receiptId };
         await expect.poll(() => receipt(selector), { timeout: 15_000 }).toEqual({ ...submitted, state: "pending_approval", approvalId: expect.any(String),
@@ -177,8 +171,9 @@ for (const viewport of viewports) {
       });
 
       if (withChat) await test.step("Inspect fixed Author submission receipts through Chat", async () => {
+        const chatPage = await pageToolReference(page.request, api, "chat");
         const chat = async <T,>(tool: string, args: object): Promise<T> => {
-          const result = await readJson<{ json: string }>(await page.request.post(`${api}/call`, { data: { target: `chat.${tool}`, args } }));
+          const result = await readJson<{ json: string }>(await page.request.post(`${api}/call`, { data: { target: `chat.${tool}`, args, page: chatPage } }));
           return JSON.parse(result.json) as T;
         };
         const { id } = await chat<{ id: string }>("create", { requestKey: "author-receipt-chat", providerId: "receipt-fixture", emptyTools: true });

@@ -73,8 +73,7 @@ ${outcome === "fail" ? `throw new Error(${JSON.stringify(migrationFailure)});` :
   };
   await Promise.all(Object.entries(files).map(([path, text]) => writeFile(join(workspace, path), text)));
   return {
-    from: `sources/${label}`,
-    to: `packages/${label}`,
+    dir: `sources/${label}`,
     material: { from: workspace, source: Object.keys(files), build: { commands: [], toolchain: "Bun", target: "trusted-local host" } },
   };
 }

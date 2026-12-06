@@ -102,6 +102,14 @@ on("tool", async event => {
       });
       await instance.prepareReleases({ chat: resolve(import.meta.dir, "../../chrona-module-chat"),
         mind: resolve(import.meta.dir, "../../chrona-module-mind"), [providerName]: provider, notify });
+      // Register exact Chat observation reads for this browser fixture only.
+      const chatEntry = join(instance.root, "external", "chat", "index.ts");
+      const chatSource = await readFile(chatEntry, "utf8");
+      const register = /( await chrona.call\(\{moduleId,tool:'page-set'\},[^\n]+\n)/;
+      assert(register.test(chatSource), "Chat main page registration is required for the observation fixture");
+      await writeFile(chatEntry, chatSource.replace(register, `$1
+ await chrona.call({moduleId,tool:'page-set'},{id:'observation-test',title:'Observation Test',javascript:'export default function Page() { return null; }',tools:['observations','snapshot']});
+`));
       await writeFile(clock, "0");
       const preload = join(instance.root, "mind-clock.ts");
       await writeFile(preload, `import { readFileSync } from "node:fs";

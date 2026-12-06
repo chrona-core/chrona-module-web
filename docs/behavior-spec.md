@@ -20,6 +20,8 @@
 
 ## 2. 核心功能预期表现表
 
+### 2.1 浏览器鉴权与会话安全
+
 | ID | 场景 / 前置条件 (Given) | 触发动作 (When) | 预期表现 (Then) | 异常 / 边界表现 | 验证层级与用例 | 状态 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | WEB-001 | 浏览器无密码状态或已配置密码 | `GET /auth/status`、`GET /bootstrap`、打开页面 | 返回可判定设置/登入状态；未认证 bootstrap 仅认证状态，认证后提供必要页面及概览数据 | 跨源 bootstrap 返回 403；单项预取失败记录原因并允许相应独立读取 | API `chat-api.bun.test.ts` / `test.ts` — `[WEB-001]` 验证匿名及登录数据、跨源拒绝、各预取失败、结构化失败日志及独立查询恢复 | `tested` |
@@ -30,6 +32,11 @@
 | WEB-006 | 鉴权提交 | 提交密码 JSON | 严格 JSON、密码长度、字节上限和并发验证有界 | 超限、畸形格式和无效长度拒绝；尝试限流后恢复，未授权设置不消耗登录额度 | API `browser-auth.bun.test.ts` — `validates strict JSON and password length before hashing`、`caps JSON bytes even with a false Content-Length and rejects malformed/simple forms`、`bounds concurrent password verification and recovers after failures`、`isolates valid login attempts by socket peer and recovers after the window`、`unauthorized setup attempts do not consume the login limit` | `tested` |
 | WEB-007 | 浏览器以会话 cookie 使用 HTTP | 调用鉴权和私有 API | 同源有效会话可访问，配置公开 HTTPS origin 时按该来源设置 cookie 安全属性 | 跨源与无权请求拒绝；私有 API 未配置鉴权时 503，未认证时 401；转发信息不授予 owner 身份 | API `browser-auth.bun.test.ts` — `uses the configured HTTPS origin behind a proxy without weakening owner setup or cookie checks`、`blocks cross-origin auth and cookie requests including same-site and fetch metadata`、`sets Secure only for the direct HTTPS URL, ignoring forwarding headers`、`keeps unconfigured private APIs unavailable while preserving endpoint exemptions`、`Web HTTP entry retains password sessions and same-origin authorization across restart` | `tested` |
 | WEB-008 | 有持久鉴权状态 | 重启或读取状态 | 保存的是密码/会话校验材料而非明文，存储私有 | 损坏、非普通文件或超限状态拒绝，不回到首次设置流程 | Unit `browser-auth.bun.test.ts` — `[WEB-008]` 覆盖私有权限、重启、损坏、16 KiB 边界、非常规文件、软链接和硬链接 | `tested` |
+
+### 2.2 Owner 聚合 API、设置与凭据
+
+| ID | 场景 / 前置条件 (Given) | 触发动作 (When) | 预期表现 (Then) | 异常 / 边界表现 | 验证层级与用例 | 状态 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | WEB-009 | 已鉴权 owner 或已授权调用方 | `GET /today`、工具 `today` | 返回审批、提醒、通知、应用问题、前台会话和运行状况，各事实归其来源 | 可选来源不可用通过 availability 明示，必要读取失败不当作空列表；无 schedule API 依赖 | API `chat-api.bun.test.ts` / `test.ts` — `[WEB-009]` 经真实 HTTP 及工具入口核对各来源、可用性标记、必要读取失败和鉴权；Unit `integration/today.bun.test.ts` 覆盖各必要来源异常及通知投影 | `tested` |
 | WEB-010 | 应用有健康事实 | 查询 Today | 仅开放问题按最新事件排序，稳定并列顺序，最多 20 项，保留合同错误及下一步 | 已关闭恢复事实不列为问题；截断数据、缺时间或仅合同错误保持真实含义 | Unit `today-health.bun.test.ts` — `Today preserves public health ID order for incident ties, sorts by newest and bounds problems at 20`、`truncated health keeps open filtering, contract-only problems, recovered status and null timestamps`；Integration `integration/today.bun.test.ts` — `web uses listed health summaries and excludes closed recovered facts` | `tested` |
 | WEB-011 | Today 需要快速内容加载 | `GET /today-content`、`GET /runtime` | Today 内容可先于运行探测返回，独立运行接口返回实际运行事实 | 无需等待未使用的健康计数或运行探测；必要数据出错显式失败 | Integration `integration/today.bun.test.ts` — `Today content does not wait for runtime probing or fetch unused health counters`；API `chat-api.bun.test.ts` — `Web routes owner requests through the SDK and rejects retired chat endpoints`（`test.ts` 的 today-content/runtime 断言） | `tested` |
@@ -44,6 +51,11 @@
 | WEB-020 | owner 管理应用凭据 | `GET /credentials`、`POST /secrets/:name`、`/remove`、`/authorize` | 只列凭据状态；提交新值按字段合并、移除可按字段、授权按明确声明和账号交给内核 | 普通应用工具路由不提供凭据治理；失败返回明确错误，值不从设置读取回显 | `API` `chat-api.bun.test.ts`（`[WEB-020]`，验证身份、状态列表、合并、移除、授权参数、失败与通用入口隔离）；`Integration` `../Chrona/packages/kernel/src/system/system-secrets.bun.test.ts`、`../Chrona/packages/kernel/src/secrets/oauth.bun.test.ts`（真实状态投影、字段操作和声明绑定的 OAuth 授权） | `tested` |
 | WEB-021 | 应用已声明 owner-only `settings` 工具 | `GET/POST /modules/:id/settings` | 返回支持状态、凭据配置状态及声明式版本 1 设置；读取、写入、校验、条目动作调用原应用且绑定已发现合同 | 未知应用/不支持写入 404，非法操作 400、无效应用响应 503；过期工具或权限拒绝；旧设置页面登记不参与 | Unit `settings-pages.bun.test.ts` — `legacy settings registrations are ignored while existing work pages load after restart`、`settings preserve active-owner and tool identity checks across pause, description upgrades and owner recreation`；Integration `integration/settings-page.bun.test.ts` — `actual Web owner call saves Pi form through configure's live callback; revoked callers cannot write`；`API` `chat-api.bun.test.ts`（`[WEB-021]`，驱动 `test.ts` 验证所有设置动作、原合同绑定、仅公开凭据状态、非法请求、无工具/无权限和无效响应） | `tested` |
 | WEB-022 | 声明式设置包含凭据绑定及集合 | 应用返回表单并保存 | 支持版本 1 凭据绑定，声明可包含凭据/OAuth 绑定与集合字段，不把 secret 标量当集合成员 | 非法绑定/集合结构拒绝 | Unit `inline-settings.bun.test.ts` — `declarative credential bindings extend version 1 and keep secret scalars out of collections` | `tested` |
+
+### 2.3 应用页面登记、资源隔离与文件预览
+
+| ID | 场景 / 前置条件 (Given) | 触发动作 (When) | 预期表现 (Then) | 异常 / 边界表现 | 验证层级与用例 | 状态 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | WEB-023 | 活动应用登记工作页 | 工具 `page-set` | 以真实应用、版本、页面 ID 绑定组件及回调，返回 id/revision；支持文档/工作区布局、基础元数据 | 身份/版本或自有工具不符、源无效、每版本超过 20 页拒绝 | Unit `lifecycle.bun.test.ts` — `[WEB-023]` 覆盖登记回执、两个布局、归属、非法源、容量及版本隔离 | `tested` |
 | WEB-024 | 应用使用 SDK 构建页面 | `buildChronaPage`、`page-set` | 默认导出 React 组件，经共享 runtime 导入，页面自写 JavaScript ≤256 KiB，CSS ≤64 KiB；依赖文件和样式单独计量 | 超限、无效导入或内联另一套 React 拒绝；依赖错配不登记 | `Unit` `lifecycle.bun.test.ts`（`[WEB-024]`，登记与重启实测 JavaScript 256 KiB、CSS 64 KiB 及超出 1 字节，拒绝内联 React、非法导入与依赖错配，并保留原登记；单独计量 npm 依赖）、`registered-page-css.bun.test.ts`（构建器 CSS 上限） | `tested` |
 | WEB-025 | 页面提供回调和图片内容工具 | `page-set`、重新读取登记 | 工具输入合同及真实拥有者绑定页面版本；编辑描述可保留绑定；内容工具接受 ref | 回调合同实际变化需重新登记；缺少可供 Web 调用的工具、内容工具要求额外字段拒绝 | Unit `lifecycle.bun.test.ts` — `tool contract changes invalidate callbacks; editorial descriptions preserve them`、`contract fingerprints preserve property names and literal values that resemble schema annotations`、`content registration requires a ref input and rejects other required parameters`、`nested tool inputs remain JSON objects, and exact prefixes determine ownership` | `tested` |
@@ -60,6 +72,11 @@
 | WEB-036 | 有有效文件预览引用 | `GET /file-preview/:ref` | 同 owner 在有效期内按原文件 revision 读取允许的内容，支持 Range 和部分响应，内容私有且不缓存 | 过期/其他 owner 404，文件版本变化或 Provider 异常按合同失败，无效类型拒绝；预览到期需重开 | API `chat-api.bun.test.ts` / `test.ts` — `[WEB-036]` 验证 owner 隔离、私有缓存、原 revision、有效及超界 Range、Provider 异常、MIME 拒绝；Unit `file-preview.bun.test.ts` — `[WEB-036]` 验证两分钟到期边界 | `tested` |
 | WEB-037 | 已认证浏览器订阅事件，应用发布事件 | `GET /events`、工具 `publish` | SSE 返回连接及心跳，事件携带真实调用应用身份、topic、时间和 payload；返回当前订阅数，已知失效域刷新对应查询 | 非应用发布或非法 topic 拒绝；断连取消订阅，事件为临时提示，重连后从 owner 事实读取 | API `chat-api.bun.test.ts` / `test.ts` — `[WEB-037]` 验证连接、心跳、发布身份、失效域、输入拒绝、断连清理及重连后查询；Browser `registered-page-browser.bun.test.ts` — `[WEB-037]` 验证七个域经实际 SSE 触发浏览器查询，检查未通知域 | `tested` |
 | WEB-038 | 普通浏览器访问 shell、共享运行时或样式 | `GET` 页面/静态资源 | 页面返回统一 HTML 外壳和 import map，共享资源正确 MIME、内容安全策略；HEAD 无正文 | 资源不存在 404，未知/退休私有 API 不作静态页面返回 | API `chat-api.bun.test.ts`（`[WEB-038]`，`test.ts` 覆盖 HTML、import map、MIME、安全响应头、HEAD 和 404） | `tested` |
+
+### 2.4 系统页面、响应式交互与跨模块场景
+
+| ID | 场景 / 前置条件 (Given) | 触发动作 (When) | 预期表现 (Then) | 异常 / 边界表现 | 验证层级与用例 | 状态 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | WEB-039 | 浏览器加载认证界面与设置密码表单 | 打开未登录页面、首次设置、登录或设置改密 | 根据状态展示登录、设置、授权/恢复路径；密码操作通过专用鉴权接口，表单使用适当 autocomplete | 缺少专用鉴权接口时明确失败，无通用工具替代；错误状态可读 | Unit `src/password-forms.bun.test.tsx` — `auth operations use only the dedicated host with exact password bytes and payloads`、`missing auth host fails explicitly without proxy fallback`、`status determines distinct login, setup, authorization and recovery forms`、`Settings exposes the shared password component with current and new autocomplete` | `tested` |
 | WEB-040 | 已登录 owner 打开 `/` 或 `/today` | 阅读 Today | 显示待决定审批、提醒、应用问题、通知和会话入口；已完成或空事实有明确呈现，运行状态独立加载 | optional 来源不可用、必要读失败可辨识与重试；不能把失败展示为健康 | Browser `integration/chat-recovery.browser-test.ts`（`[WEB-040]`，真实审批与拒绝、应用问题、通知、原会话及来源降级）、`integration/reminder-notifications.browser-test.ts`（`[WEB-040]`，真实提醒及投递）、`react-pages-browser.bun.test.ts`（`[WEB-040]`，独立加载、日程不可用、运行时失败及成功重试） | `tested` |
 | WEB-041 | owner 打开 `/apps`、`/activity`、`/modules` | 浏览已安装应用、已登记页面、应用/系统活动与固定入口 | 显示对应清单与系统活动页签，应用入口可固定/取消固定，导航可达 | 空清单有提示、读取失败重试；已停用页面无可用入口 | `Browser` 局部 `registered-page-browser.bun.test.ts`（`[WEB-041]`，三视口、两语言和两主题的 Apps/Activity、固定及取消固定、键盘进入系统活动页签）；全部清单的空态和读失败重试待补 | `implemented` |
@@ -79,10 +96,10 @@
 | WEB-055 | 页面或组件处于五种状态 | 访问 Web 系统页面 | 空、加载、错误、等待、完成均有明确可见表现和主要操作，见第 4.1 节 | 区分失败、无内容、后台处理和用户待决定；恢复不重复提交 | Browser/Manual 待补全页五态验收 | `implemented` |
 | WEB-056 | owner 从桌面、平板及手机访问 | 按第 4.2 节逐页交互 | 三视口下主操作、导航和控件可用，无横向滚动，两语言和两主题可读 | 长标题、表单、弹窗、工作区、等待状态不遮挡操作 | Browser 局部 `registered-page-browser.bun.test.ts` — `registered workbench geometry, navigation and settings across three viewports`、`react-pages-browser.bun.test.ts` — `React queries and workspace preserve independent loading, drafts, focus and reading position`；全系统页面与五态、截图验收待补 | `implemented` |
 | WEB-057 | 用户 API 或后台来源失败 | 读取/提交/资源加载 | 错误以约定状态或页面错误反馈呈现，结构化日志保留失败原因和相关动作 | 未知错误返回失败，禁止把未知外部效果当成功；需按原回执核对，尚需生命周期重试合同补齐 | `API` `test.ts`（`[WEB-035/036]` 对应测试覆盖 Provider 拒绝、离线、过期和文件变化）；`Browser` `integration/chat-recovery.browser-test.ts`（`[JOURNEY-004]`，原文件与附件读取冲突、拒绝及恢复）、`integration/author-upgrade.browser-test.ts`（迁移失败、原审批和版本状态）；生命周期原请求核对及结构化日志全覆盖待补 | `implemented` |
-
 | WEB-058 | 内核生命周期写入的回执因连接中断未知 | 用户重新打开原操作 | 原请求和原效果可以核对，已确认动作只结算一次，显示待核对状态直至实际结果 | 原操作未知时不自动再次发起新生命周期命令；独立操作仍可继续 | Integration/Browser 待补生命周期可核对请求标识、未知状态及恢复；当前入口每次创建新 key | `planned` |
 | WEB-059 | Notify 与 Web 已独立安装且存在待审批事实 | 调用 `today` | 聚合真实 Notify 更新与原审批，继续保留待审批状态 | Web 停用时其工具不可用，内核运行读取继续可用 | Integration `integration/overview-routing.bun.test.ts` — `web.today routes through the real web and notify modules without recursion or moving decisions` | `tested` |
 | WEB-060 | 应用登记材料准备由 Author 检查 | 使用活动 Web SDK 检查登记和业务合同 | 实际激活 handler 以当前 caller 和版本登记页面；检查能够报告工具缺失和输出不一致 | 不可见工具、额外参数或未提供模拟的依赖调用失败 | Unit `registration-test.bun.test.ts` — `actual activated handler registers a page with caller, active version and own tool pins`、`business smoke check catches a missing handler and output contract mismatch before submission`、`registration harness rejects invisible tools, extra arguments and unmocked calls` | `tested` |
+| WEB-061 | **归档模块遗留浏览器套件清理与 Mind 工作台验收切换**。`memory-local` 已暂停归档，Mind 承担长期记忆与偏好 | 维护并运行 Web 浏览器集成验收套件 | 退役归档 `memory-local` 的设置浏览器套件。在三种视口覆盖真实注册 `/p/mind/main` 的五态、应用连接审阅、交付对账及 Chat `Learning scope` 菜单的指针可达性 | 套件运行无需归档模块。连接授权前零写入。交付 `unknown` 时只核对原回执。`.shell-header` 为 Chat 菜单留出操作空间 | `Browser` `integration/mind-workbench.browser-test.ts`（`[WEB-061]`、`[MIND-041]`、`[MIND-042]`）；`integration/mind-consent.browser-test.ts` 补充英文 Chat 菜单指针测试 | `tested` |
 
 ---
 
