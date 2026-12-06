@@ -32,6 +32,7 @@
   "tools": [
     {
       "name": "publish",
+      "agentTool": false,
       "description": "Deliver an ephemeral event from the calling module to connected Web sessions.",
       "visibility": [
         "modules"
@@ -261,6 +262,7 @@
     },
     {
       "name": "page-set",
+      "agentTool": false,
       "output": {
         "type": "object",
         "properties": {
@@ -370,6 +372,7 @@
     },
     {
       "name": "page-remove",
+      "agentTool": false,
       "output": {
         "type": "object",
         "properties": {
@@ -401,6 +404,7 @@
     },
     {
       "name": "pages",
+      "agentTool": false,
       "output": {
         "type": "object",
         "properties": {

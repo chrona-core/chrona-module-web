@@ -6709,19 +6709,26 @@ async function optionalSource(call, target, args) {
   try {
     return await call(target, args);
   } catch (error) {
-    console.error(JSON.stringify({ component: "web", event: "today_source_failed", target, error: String(error) }));
+    if (error?.code !== "not_found") {
+      console.error(JSON.stringify({ component: "web", event: "today_source_failed", target, error: String(error) }));
+    }
     return null;
   }
 }
 async function todayView(call, sessionsView, includeRuntime = true) {
+  const inventory = readItems(call, "modules.list", { detail: true });
+  const activeApps = inventory.then((apps) => new Set(apps.filter((app) => app.status === "active" && app.activeHash).map((app) => app.name)));
+  function readOptional(target, args) {
+    return activeApps.then((active) => active.has(target.split(".")[0]) ? optionalSource(call, target, args) : null);
+  }
   const [runtime, approvals, notifications, sessions, apps, notificationStatus, schedule] = await Promise.all([
     includeRuntime ? call("activity.runtime") : null,
     readItems(call, "approvals.list"),
-    optionalSource(call, "notify.list", { limit: 20 }),
+    readOptional("notify.list", { limit: 20 }),
     sessionsView().then((items) => items.slice(0, 20)),
-    readItems(call, "modules.list", { detail: true }),
-    includeRuntime ? optionalSource(call, "notify.counts") : null,
-    optionalSource(call, "remind.list", { upcoming: true })
+    inventory,
+    includeRuntime ? readOptional("notify.counts") : null,
+    readOptional("remind.list", { upcoming: true })
   ]);
   const { at, ...health } = runtime ?? { at: new Date().toISOString() };
   return {
@@ -9497,9 +9504,9 @@ var pages = createPages({
   dataDir: chrona.paths.data,
   moduleDir: chrona.paths.module,
   modules: () => readItems5(call, "modules.list"),
-  toolInventory: () => readItems5(call, "modules.tools", { audience: "user", detail: true }),
+  toolInventory: () => readItems5(call, "modules.tools", { detail: true }),
   tools: async (module) => {
-    const tools = await readItems5(call, "modules.tools", { query: module, audience: "user", detail: true });
+    const tools = await readItems5(call, "modules.tools", { query: module, detail: true });
     return new Map(tools.filter((tool) => (tool.label ?? (typeof tool.target === "string" ? tool.target : "")).startsWith(`${module}.`)).map((tool) => [(tool.label ?? (typeof tool.target === "string" ? tool.target : "")).slice(module.length + 1), tool]));
   }
 });
@@ -9677,6 +9684,8 @@ async function moduleCall(body) {
       throw pageChanged();
     return pageCall(target, args, { moduleId: page.moduleId }, { started, startedAt, pageReadyMs });
   }
+  if (["notify.feedback", "notify.retry", "notify.routing", "notify.settings"].includes(target))
+    return call(target, args);
   const tool = await userTool(target);
   return applicationCall(tool.target, args, tool.moduleId ? { expectedTarget: { moduleId: tool.moduleId } } : undefined);
 }

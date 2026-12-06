@@ -39,7 +39,10 @@ let bootstrapSourceFailure: "runs" | "runtime" | undefined;
 const todayReminder = { label: null, text: "Prepare report", nextAt: "2026-10-28T04:00:00Z" };
 const todayNotice = { id: "notice-one", title: "Report received", status: "sent", format: "plain" };
 let approvals: Args[] = [];
-const inventory = [{ id: "m-files", name: "files", status: "active", activeHash: "h" }, { id: "m-p", name: "planning", status: "active", activeHash: "h" }, { id: "m-chat", name: "chat", status: "active", activeHash: "h" }].map(app => ({ ...app, health: { module: app.name, moduleId: app.id, open: false, incident: null, contractFailureCount: 0, nextAction: null, truncated: false } }));
+const inventory = [
+  { id: "m-files", name: "files" }, { id: "m-p", name: "planning" }, { id: "m-chat", name: "chat" },
+  { id: "notify", name: "notify" }, { id: "remind", name: "remind" },
+].map(app => ({ ...app, status: "active", activeHash: "h", health: { module: app.name, moduleId: app.id, open: false, incident: null, contractFailureCount: 0, nextAction: null, truncated: false } }));
 let filesDescription = "Files tool description";
 let activityFailure = false, diagnosticsFailure = false, planningChanged = false;
 let settingsVisibility = ["owner"], settingsResponse: unknown;
@@ -145,6 +148,7 @@ const module = await startModule(launch, { stubs: Object.fromEntries([
     return authorizationLink;
   }),
   stub("settings.update", args => args), stub("pi.settings", () => ({ config: null, ready: false })),
+  stub("notify.feedback", args => ({ feedback: args.feedback })),
   stub("files.settings", args => {
     if (settingsResponse !== undefined) return settingsResponse;
     return ["validate", "item-action"].includes(String(args.action)) ? { ok: true, message: "Accepted" } : settingsView;
@@ -347,6 +351,10 @@ try {
   assert.equal(failedDecision.ok, false);
   assert.match(await failedDecision.text(), /Fixture decision rejected/);
   approvalDecisionFailure = false;
+  const feedback = { id: "notice-a", feedback: "useful" };
+  assert.deepEqual(await (await get("/api/web/tools?query=notify.feedback")).json(), []);
+  assert.deepEqual(await (await post("/api/web/call", { target: "notify.feedback", args: feedback })).json(), { feedback: "useful" });
+  assert.deepEqual(calls.at(-1), ["notify.feedback", feedback]);
   assert.deepEqual(await (await post("/api/web/call", { target: "planning.get", args: {} })).json(), { plan: 1 });
   assert.deepEqual(calls.at(-2), ["modules.tools", { query: "planning.get", audience: "user", detail: true }]);
   assert.deepEqual(module.calls.findLast((call: { method: string; params: Args }) => call.method === "call" && targetName(call.params.target) === "planning.get")?.params.expectedTarget, { moduleId: "m-p" });

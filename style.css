@@ -827,5 +827,13 @@
 .ui-dialog form:has(input[type="password"]) label { display: grid; gap: 4px; font-size: 13.5px; font-weight: 550; }
 }
 
+@layer module-custom {
+  /* Leave room for both the language selector and the registered page settings button. */
+  .web-shell-app[data-layout="workspace"] .chrona-app-surface[data-chrona-app="chat"] .chat-header { padding-inline-end: 16rem; }
+  @media (max-width: 767px) {
+    .web-shell-app[data-layout="workspace"] .chrona-app-surface[data-chrona-app="chat"] .chat-header { padding-inline-end: 12rem; }
+  }
+}
+
 /*! tailwindcss v4.3.5 | MIT License | https://tailwindcss.com */
 @layer properties{@supports (((-webkit-hyphens:none)) and (not (margin-trim:block))) or ((-moz-orient:inline) and (not (color:rgb(from red r g b)))){*,:before,:after,::backdrop{--tw-outline-style:solid}}}@layer utilities{.visible{visibility:visible}.sr-only{clip-path:inset(50%);white-space:nowrap;border-width:0;width:1px;height:1px;margin:-1px;padding:0;position:absolute;overflow:hidden}.relative{position:relative}.static{position:static}.sticky{position:sticky}.container{width:100%}.block{display:block}.contents{display:contents}.hidden{display:none}.inline{display:inline}.resize{resize:both}.rounded-none{border-radius:0}.bg-transparent{background-color:transparent}.outline{outline-style:var(--tw-outline-style);outline-width:1px}}:where([data-slot=button],[data-slot=input],[data-slot=textarea],[data-slot=native-select],[data-slot=dropdown-menu-content]){box-sizing:border-box;border-style:solid;border-width:0;border-color:var(--line)}:where(button[data-slot]){appearance:none;color:inherit;background-color:transparent;font-family:inherit}:where([data-slot=button],[data-slot=native-select],[data-slot=dropdown-menu-item]){cursor:pointer}@property --tw-outline-style{syntax:"*";inherits:false;initial-value:solid}

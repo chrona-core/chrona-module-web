@@ -14,15 +14,23 @@ function problems(apps: App[]) {
 async function optionalSource(call: Call, target: string, args?: Record<string, unknown>) {
   try { return await call(target, args); }
   catch (error) {
-    console.error(JSON.stringify({ component: "web", event: "today_source_failed", target, error: String(error) }));
+    // An optional app can disappear between the inventory read and the call.
+    if ((error as { code?: string } | null)?.code !== "not_found") {
+      console.error(JSON.stringify({ component: "web", event: "today_source_failed", target, error: String(error) }));
+    }
     return null;
   }
 }
 export async function todayView(call: Call, sessionsView: () => Promise<unknown[]>, includeRuntime = true) {
+  const inventory = readItems<App>(call, "modules.list", { detail: true });
+  const activeApps = inventory.then(apps => new Set(apps.filter(app => app.status === "active" && app.activeHash).map(app => app.name)));
+  function readOptional(target: string, args?: Record<string, unknown>) {
+    return activeApps.then(active => active.has(target.split(".")[0]!) ? optionalSource(call, target, args) : null);
+  }
   const [runtime, approvals, notifications, sessions, apps, notificationStatus, schedule] = await Promise.all([
-    includeRuntime ? call("activity.runtime") : null, readItems(call, "approvals.list"), optionalSource(call, "notify.list", { limit: 20 }),
-    sessionsView().then(items => items.slice(0, 20)), readItems(call, "modules.list", { detail: true }), includeRuntime ? optionalSource(call, "notify.counts") : null,
-    optionalSource(call, "remind.list", { upcoming: true }),
+    includeRuntime ? call("activity.runtime") : null, readItems(call, "approvals.list"), readOptional("notify.list", { limit: 20 }),
+    sessionsView().then(items => items.slice(0, 20)), inventory, includeRuntime ? readOptional("notify.counts") : null,
+    readOptional("remind.list", { upcoming: true }),
   ]) as [{ at: string; [key: string]: unknown } | null, unknown[], { items: { format?: string; [key: string]: unknown }[] } | null, unknown[], App[], { queued: number; failed: number } | null, { reminders: {label: string|null; text: string; nextAt: string}[] } | null];
   const { at, ...health } = runtime ?? { at: new Date().toISOString() };
   return { generatedAt: at, approvals, upcoming: (schedule?.reminders ?? []).map(row => ({ label: row.label || row.text, at: row.nextAt })),

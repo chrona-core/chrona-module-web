@@ -78,9 +78,9 @@ function events() {
 }
 // Pages apps register (module-dependency-direction §4); `tools` is what this page may call of that app.
 const pages = createPages({ dataDir: chrona.paths.data, moduleDir: chrona.paths.module, modules: () => readItems(call, "modules.list") as Promise<ModuleState[]>,
-  toolInventory: () => readItems<PageTool & { target: string | { moduleId: string; tool: string }; label?: string }>(call, "modules.tools", { audience: "user", detail: true }),
+  toolInventory: () => readItems<PageTool & { target: string | { moduleId: string; tool: string }; label?: string }>(call, "modules.tools", { detail: true }),
   tools: async module => {
-  const tools = await readItems(call, "modules.tools", { query: module, audience: "user", detail: true }) as (PageTool & { target: string | { moduleId: string; tool: string }; label?: string })[];
+  const tools = await readItems(call, "modules.tools", { query: module, detail: true }) as (PageTool & { target: string | { moduleId: string; tool: string }; label?: string })[];
   return new Map(tools.filter(tool => (tool.label ?? (typeof tool.target === "string" ? tool.target : "")).startsWith(`${module}.`)).map(tool => [(tool.label ?? (typeof tool.target === "string" ? tool.target : "")).slice(module.length + 1), tool]));
 } });
 on("tool", async (event: { id: string; args: Args; caller?: Caller }) => {
@@ -245,6 +245,7 @@ async function moduleCall(body: Args) {
     if (!page || !matchesPageTool(page, ref.revision, target)) throw pageChanged();
     return pageCall(target, args, { moduleId: page.moduleId }, { started, startedAt, pageReadyMs });
   }
+  if (["notify.feedback", "notify.retry", "notify.routing", "notify.settings"].includes(target)) return call(target, args);
   const tool = await userTool(target);
   return applicationCall(tool.target, args, tool.moduleId ? { expectedTarget: { moduleId: tool.moduleId } } : undefined);
 }

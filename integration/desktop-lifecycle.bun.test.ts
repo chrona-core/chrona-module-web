@@ -122,14 +122,14 @@ localTest("ordinary desktop candidate activation, update and disable stop actual
     await checkoutModule(platform, `store/${hash}`, authorFiles);
     const author = await db.module.create({ data: { workspaceId, name: "author", activeHash: hash, status: "active", dataSchema: authorManifest.data.schema } });
     await db.moduleVersion.create({ data: { moduleId: author.id, hash, manifest: authorManifest, source: "user", status: "approved", intent: {}, report: {} } });
-    const call = async (target: string, raw: Record<string, unknown>) => { const { requestKey, ...args } = raw; return (await callSync(ports, { workspaceId, caller: { kind: "owner", via: null }, chain: [], path: [] }, target, args, { key: requestKey as string | undefined ?? crypto.randomUUID() })).output; };
+    const call = async (target: string, args: Record<string, unknown>, key: string = crypto.randomUUID()) => { return (await callSync(ports, { workspaceId, caller: { kind: "owner", via: null }, chain: [], path: [] }, target, args, { key })).output; };
     const directory = (await call("modules.list", { detail: true }) as { items: { id: string; name: string; activeHash: string }[] }).items;
     const discovered = directory.find(item => item.name === "author")!;
     expect(discovered).toMatchObject({ id: author.id, activeHash: hash, status: "active" });
     const submitter = { moduleId: discovered.id, hash: discovered.activeHash };
-    const admit = async (requestKey: string, moduleId: string | null, expectedActiveHash: string | null) => await call("modules.admit", { requestKey, submitter, target: { name: "desktop-lifecycle", moduleId, expectedActiveHash } }) as { admissionId: string };
+    const admit = async (requestKey: string, moduleId: string | null, expectedActiveHash: string | null) => await call("modules.admit", { submitter, target: { name: "desktop-lifecycle", moduleId, expectedActiveHash } }, requestKey) as { admissionId: string };
     const submit = async (admissionId: string, requestKey: string, dir: string) => {
-      const receipt = candidateReceiptSchema.parse(await call("author.submit", input({ admissionId, requestKey, item: { name: "desktop-lifecycle", dir, intent } })));
+      const receipt = candidateReceiptSchema.parse(await call("author.submit-admitted", { admissionId, requestKey, item: { name: "desktop-lifecycle", dir, intent } }));
       expect(receipt).toMatchObject({ submitter, state: "submitted", approvalId: null, member: { status: "building", selected: false } });
       expect((await db!.candidateReceipt.findUniqueOrThrow({ where: { id: receipt.receiptId }, include: { admission: true } })).admission.submitterModuleId).toBe(author.id);
       await createModules(ports, workspaceId).buildPending(ports.now());
@@ -144,7 +144,7 @@ localTest("ordinary desktop candidate activation, update and disable stop actual
       expect({ status: checked.status, errors: report.errors }).toEqual({ status: "approved", errors: undefined });
 
       expect(checked.hash).toBe(member.hash);
-      expect(await call("author.receipt", input({ receiptId: receipt.receiptId }))).toMatchObject({ state: "approved", member: { hash: member.hash, status: "approved", selected: true } });
+      expect(await call("author.receipt", { receiptId: receipt.receiptId })).toMatchObject({ state: "approved", member: { hash: member.hash, status: "approved", selected: true } });
       expect(await db!.module.findUniqueOrThrow({ where: { id: member.moduleId } })).toMatchObject({ status: "active", activeHash: member.hash });
       return member;
     };

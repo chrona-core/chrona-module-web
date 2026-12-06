@@ -111,7 +111,7 @@ test("empty or paused navigation never starts discovery", async () => {
   expect(paused.state.discoveries).toBe(1);
 });
 
-test("Web wiring completes list and user discovery pages through its existing SDK caller", async () => {
+test("Web page wiring reads the callable tool directory through its existing SDK caller", async () => {
   const f = await fixture(false), requests: { target: string; args: Record<string, unknown> }[] = [];
   const sdk = { paths: { data: f.dataDir }, dependencies: {} as Record<string, string>,
     async call(target: string, args: Record<string, unknown>) {
@@ -119,7 +119,7 @@ test("Web wiring completes list and user discovery pages through its existing SD
       requests.push({ target, args: { ...args } });
       if (target === "modules.list") return args.cursor ? { items: [f.modules[1]], nextCursor: null } : { items: [f.modules[0]], nextCursor: "modules-next" };
       if (target !== "modules.tools") throw new Error(`Unexpected ${target}`);
-      expect(args.audience).toBe("user");
+      expect(args.audience).toBeUndefined();
       const item = (module: string) => ({ target: { moduleId: `${module}-id`, tool: "read" }, label: `${module}.read`,
         moduleId: `${module}-id`, inputSchema: {} });
       if (args.query) return { items: [item(String(args.query))], nextCursor: null };
@@ -138,11 +138,11 @@ test("Web wiring completes list and user discovery pages through its existing SD
   requests.length = 0;
   expect((await wired.list()).map(page => page.module)).toEqual(["alpha", "beta"]);
   expect(requests.map(request => request.target)).toEqual(["modules.list", "modules.list", "modules.tools", "modules.tools"]);
-  expect(requests[3]!.args).toEqual({ audience: "user", cursor: "tools-next", detail: true });
+  expect(requests[3]!.args).toEqual({ cursor: "tools-next", detail: true });
   expect(sdk.dependencies).toEqual({});
   requests.length = 0;
   expect(await wired.get("beta", "main")).toMatchObject({ moduleId: "beta-id" });
-  expect(requests.at(-1)).toEqual({ target: "modules.tools", args: { query: "beta", audience: "user", detail: true } });
+  expect(requests.at(-1)).toEqual({ target: "modules.tools", args: { query: "beta", detail: true } });
 });
 
 test("shared discovery preserves executable page version and revision pins", async () => {

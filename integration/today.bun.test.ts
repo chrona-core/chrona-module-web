@@ -6,21 +6,18 @@ const runtime = { at, provider: { name: "fixture", available: true, sandboxed: f
   queuedRuns: 0, runningRuns: 0, failedRunsToday: 0, dueSchedules: 0, lastTickAt: null };
 function fixture(overrides: Record<string, unknown> = {}) {
   const calls: [string, Record<string, unknown> | undefined][] = [];
+  const notify = { id: "notify-id", name: "notify", status: "active", activeHash: "notify-hash", health: { moduleId: "notify-id", open: false } };
   const answers: Record<string, unknown> = { "activity.runtime": runtime, "approvals.list": { items: [], nextCursor: null }, "notify.list": { items: [] },
-    "notify.counts": { queued: 2, failed: 1 }, "modules.list": { items: [], nextCursor: null }, ...overrides };
+    "notify.counts": { queued: 2, failed: 1 }, "modules.list": { items: [notify], nextCursor: null }, ...overrides };
   return { calls, call: async (target: string, args?: Record<string, unknown>) => { calls.push([target, args]); const result = answers[target]; if (result instanceof Error) throw result; return result; } };
 }
 test("web retains runtime health with empty upcoming and no calendar source", async () => {
-  const f = fixture({ "schedules.list": new Error("PRIVATE INSTRUCTION: no calendar source") });
+  const f = fixture({ "modules.list": { items: [], nextCursor: null } });
   const result = await todayView(f.call, async () => []);
   expect(result).toMatchObject({ generatedAt: at, approvals: [], updates: [], apps: [], problems: [], sessions: [] });
   expect(result.upcoming).toEqual([]);
-  expect(JSON.stringify(result)).not.toContain("PRIVATE INSTRUCTION");
-  expect(result.health).toMatchObject({ queuedNotifications: 2, failedNotifications: 1 });
-  expect(f.calls.map(([target]) => target).sort()).toEqual([
-    "activity.runtime", "approvals.list", "modules.list", "notify.counts", "notify.list", "remind.list",
-  ]);
-  expect(f.calls).toContainEqual(["notify.list", { limit: 20 }]);
+  expect(result.health).toMatchObject({ queuedNotifications: 0, failedNotifications: 0 });
+  expect(f.calls.map(([target]) => target).sort()).toEqual(["activity.runtime", "approvals.list", "modules.list"]);
 });
 test("web projects Notify-owned updates while preserving delivery and source details", async () => {
   const update = { id: "private-notice", moduleId: "source-module", sessionId: "private-session", level: "now", channel: "third-party-room",
@@ -31,6 +28,7 @@ test("web projects Notify-owned updates while preserving delivery and source det
   const { format: _format, ...expected } = update;
   expect(result.updates).toEqual([expected]);
   expect(result.updates[0]).not.toHaveProperty("format");
+  expect(f.calls).toContainEqual(["notify.list", { limit: 20 }]);
 });
 test("web uses listed health summaries and excludes closed recovered facts", async () => {
   const health = (module: string, open: boolean, lastAt: string) => ({ module, moduleId: module, open,
@@ -80,7 +78,7 @@ test("web bounds private conversations and propagates private journal failures",
 test("Today content does not wait for runtime probing or fetch unused health counters", async () => {
   const f = fixture({ "activity.runtime": new Error("runtime must be read independently"), "notify.counts": new Error("unused counter") });
   const result = await todayView(f.call, async () => [], false);
-  expect(result).toMatchObject({ approvals: [], updates: [], apps: [], sessions: [] });
+  expect(result).toMatchObject({ approvals: [], updates: [], apps: [{ name: "notify" }], sessions: [] });
   expect(result).not.toHaveProperty("health");
   expect(f.calls.some(([target]) => target === "activity.runtime" || target === "notify.counts")).toBe(false);
 });
