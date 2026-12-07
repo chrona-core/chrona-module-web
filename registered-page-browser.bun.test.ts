@@ -1,3 +1,4 @@
+import { additiveInlineSlots } from "./extension-slots";
 import { viewports } from "./browser-test.fixture";
 import { expect, test } from "./registered-page-browser.fixture";
 
@@ -54,6 +55,52 @@ test("[WEB-032] [WEB-045] registered modules render in the shell, contain asset 
     failGuide.resolve();
     releaseMain.resolve();
   }
+});
+
+test.describe("registered Chat extension slots", () => {
+  test.use({ workbenchState: "slots" });
+
+  test("load active contributions and retain semantic tables and copy paths on asset failure", async ({ page, workbenchOrigin }) => {
+    await page.goto(`${workbenchOrigin}/chat`, { waitUntil: "domcontentloaded" });
+    await page.locator('input[name="password"]').fill("workbench-password");
+    await page.click('form button[type="submit"]');
+    await expect(page.locator('[data-contribution="table"]')).toContainText('"headers":["Name","Value"],"rows":[["Report","12"]],"alignments":["left","right"]');
+    await expect(page.locator('[data-contribution="diagram"]')).toContainText("graph TD");
+    await expect(page.locator('[data-contribution="tool-result"]')).toContainText("Tool body");
+    await expect(page.getByText("Other tool fallback")).toBeVisible();
+    for (const slot of additiveInlineSlots) {
+      const region = page.locator(`[data-slot="${slot}"]`);
+      const id = slot.slice(5);
+      await expect(region.getByText("Built-in control")).toBeVisible();
+      const inOrder = [new RegExp(`^mind/${id}:`), new RegExp(`^workbench/${id}:`)];
+      if (slot === "chat.composer-footer") inOrder.unshift(/^mind\/actions:/);
+      await expect(region.locator("output")).toHaveText(inOrder);
+    }
+    await expect(page.locator('[data-slot="chat.model-output-footer"] output').first()).toContainText('"runId":"run-1","outputId":"output-1","text":"Output body"');
+
+    await page.getByRole("button", { name: "Preview report" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toHaveAccessibleName("Report preview");
+    await expect(dialog.locator('[data-contribution="file-preview"]')).toContainText('{"providerId":"provider-1","baseDir":"/workspace","path":"report.txt","startLine":4,"endLine":6}');
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await page.getByRole("button", { name: "Open generic modal" }).click();
+    await expect(dialog.locator('[data-contribution="generic-modal"]')).toContainText("Explicit modal");
+
+    await page.route(url => /\/(table|file-preview)\/source$/.test(url.pathname), route => route.fulfill({ status: 503 }));
+    const failure = (id: string) => page.waitForResponse(response => new URL(response.url()).pathname.endsWith(`/${id}/source`) && response.status() === 503);
+    const tableFailed = failure("table");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await tableFailed;
+    await expect(page.locator(".markdown table thead th")).toHaveText(["Name", "Value"]);
+    await expect(page.locator(".markdown table tbody strong")).toHaveText("Report");
+    await expect(page.locator('[data-contribution="diagram"]')).toContainText("graph TD");
+    const modalFailed = failure("file-preview");
+    await page.getByRole("button", { name: "Preview report" }).click();
+    await modalFailed;
+    await expect(dialog.locator(".ui-module-modal-path")).toHaveText("report.txt");
+    await expect(dialog.getByRole("button", { name: /copy path|复制路径/i })).toBeVisible();
+  });
 });
 
 test("[WEB-037] browser invalidates the announced owner query domains through a live SSE stream", async ({ page, workbenchOrigin }) => {

@@ -640,8 +640,14 @@ try {
   const viewer = { kind: "module", module: "file-viewer", moduleId: "m-viewer", hash: "h" };
   inventory.push({ id: viewer.moduleId, name: viewer.module, status: "active", activeHash: viewer.hash,
     health: { module: viewer.module, moduleId: viewer.moduleId, open: false, incident: null, contractFailureCount: 0, nextAction: null, truncated: false } });
-  const registration = await tool("page-set", { id: "preview", title: "Preview", surface: "modal", javascript }, viewer);
+  const genericModal = await tool("page-set", { id: "preview", title: "Generic preview", surface: "modal", javascript }, viewer);
+  assert.equal(genericModal.error, undefined);
+  assert.equal((await openPreview()).status, 503);
+  const match = { slot: "chat.file-preview" };
+  const registration = await tool("page-set", { id: "file-preview", title: "Preview", surface: "modal", match, javascript }, viewer);
   assert.equal(registration.error, undefined);
+  const modals = await (await get("/api/web/pages?surface=modal")).json();
+  assert.deepEqual(modals.map(({ id, match }: Args) => ({ id, match })), [{ id: "preview", match: undefined }, { id: "file-preview", match }]);
   for (const patch of [{ providerId: "" }, { path: "" }, { action: "content" }, { extra: true }]) {
     assert.equal((await openPreview({ ...selectedFile, ...patch })).status, 400);
   }
@@ -674,6 +680,18 @@ try {
   const { url: previewUrl, ...details } = await first.json();
   assert.deepEqual(details, file);
   assert.match(previewUrl, /^\/api\/web\/file-preview\/[0-9a-f-]{36}$/);
+  const beforeUnavailable = inspections().length;
+  const conflicting = await tool("page-set", { id: "other-preview", title: "Other", surface: "modal", match, javascript }, files);
+  assert.equal(conflicting.error, undefined);
+  assert.equal((await openPreview()).status, 503);
+  assert.equal((await get(previewUrl)).status, 503);
+  await tool("page-remove", { id: "other-preview" }, files);
+  const viewerState = inventory.find(app => app.id === viewer.moduleId)!;
+  viewerState.activeHash = "unregistered-version";
+  assert.equal((await openPreview()).status, 503);
+  assert.equal((await get(previewUrl)).status, 503);
+  viewerState.activeHash = viewer.hash;
+  assert.equal(inspections().length, beforeUnavailable);
   for (let index = 1; index < 256; index++) assert.equal((await openPreview()).status, 200);
   const overflow = await openPreview();
   assert.equal(overflow.status, 429);

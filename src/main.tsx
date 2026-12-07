@@ -6,10 +6,11 @@ import { AppShell } from "./app-shell";
 import { SystemProviders, SystemView } from "./pages";
 import { ModuleSettingsPanel, useModuleSettings } from "./system/declarative-settings";
 import { Settings2 } from "lucide-react";
-import { PageView } from "./application-pages";
-import { registeredDeps, type Page } from "./registered-page";
-import { emitModuleEvent, WebRequestError, type InlineInput, type ModuleModalRequest } from "./module-host";
-import { ConfirmationProvider, ModuleModalOverlay, Sheet } from "./overlays";
+import { PageView, renderInlineSlot } from "./application-pages";
+import { registeredDeps, type Deps, type Page } from "./registered-page";
+import { emitModuleEvent, WebRequestError, type ModuleModalRequest, type ModuleModalSlotRequest } from "./module-host";
+import { resolveModalSlot } from "../extension-slots";
+import { ConfirmationProvider, ModuleModalFallback, ModuleModalOverlay, Sheet } from "./overlays";
 import { confirmDiscard, navigate, useLocation, useRouter } from "./router";
 import { translate as t } from "./locale";
 import { QueryStatus } from "./system/query";
@@ -139,7 +140,7 @@ function App() {
   const [epoch, setEpoch] = useState(authEpoch);
   const [settingsLocation, setSettingsLocation] = useState<string>();
   useEffect(() => setSettingsLocation(undefined), [location]);
-  const [modal, setModal] = useState<{ origin: string; request: ModuleModalRequest } | null>(null);
+  const [modal, setModal] = useState<{ origin: string; request: ModuleModalRequest | ModuleModalSlotRequest } | null>(null);
   const state = useQuery({ queryKey: ["bootstrap"], queryFn: bootstrap, staleTime: Infinity });
   const authenticated = state.data?.authenticated ?? false;
   useEffect(() => {
@@ -163,29 +164,29 @@ function App() {
     }
   }, [location]);
   const activeModal = authenticated && modal?.origin === location ? modal.request : undefined;
-  const modalInventory = useQuery({ ...read("pages?surface=modal"), enabled: Boolean(activeModal) });
-  const modalPage = activeModal && (modalInventory.data as Page[] | undefined)?.find(page => page.module === activeModal.module && page.id === activeModal.id);
+  const modalInventory = useQuery({
+    queryKey: ["system", "pages", { surface: "modal" }],
+    queryFn: () => request("/pages?surface=modal") as Promise<Page[]>,
+    enabled: Boolean(activeModal),
+  });
+  const modalPages = modalInventory.isError ? undefined : modalInventory.data;
+  const modalPage = activeModal && ("slot" in activeModal
+    ? resolveModalSlot(modalPages, activeModal.slot)
+    : modalPages?.find(page => page.module === activeModal.module && page.id === activeModal.id));
   const inlineInventory = useQuery({
     queryKey: ["system", "pages", { surface: "inline" }],
     queryFn: () => request("/pages?surface=inline") as Promise<Page[]>,
     enabled: selected?.module === "chat",
   });
   const inlinePages = inlineInventory.isError ? undefined : inlineInventory.data;
-  const deps = useMemo(() => selected ? { ...registeredDeps(selected, request, navigate),
+  const deps = useMemo<Deps | null>(() => selected ? { ...registeredDeps(selected, request, navigate),
     openSettings: () => setSettingsLocation(location),
-    openModal: (request: ModuleModalRequest) => setModal({ origin: location, request }),
+    openModal: request => setModal({ origin: location, request }),
     closeModal: () => setModal(null),
-    renderInline: selected.module === "chat" ? (input: InlineInput, fallback: ReactNode) => {
-      const matches = inlinePages?.filter(({ match }) => {
-        if (match?.slot === "chat.markdown-code" && input.slot === match.slot) return match.language === input.language;
-        if (match?.slot === "chat.tool-result" && input.slot === match.slot) return match.tool === input.tool;
-        return false;
-      });
-      if (matches?.length !== 1) return fallback;
-      const page = matches[0]!;
-      return <PageView key={`${page.moduleId}:${page.id}:${page.revision}`} page={{ ...page, props: { ...page.props, input } }}
-        fallback={fallback} deps={registeredDeps(page, request, navigate)} />;
-    } : undefined,
+    ...(selected.module === "chat" && {
+      openModalSlot: request => setModal({ origin: location, request }),
+      renderInline: (input, fallback) => renderInlineSlot(inlinePages, input, fallback, page => registeredDeps(page, request, navigate)),
+    }),
   } : null, [selected, location, inlinePages]);
   const params = systemRoute(url);
   const status = state.data?.authStatus;
@@ -203,7 +204,11 @@ function App() {
   if (mind && mind !== selected) links.unshift({ href: feedbackHref(mind, selected, url), label: "反馈此页" });
   return <AppShell authenticated={authenticated} path={path} pageTitle={selected?.title} pageActions={selected && <SystemProviders host={host}><WorkPageSettings key={pageLocation(selected)} page={selected} open={settingsLocation === location} setOpen={open => setSettingsLocation(open ? location : undefined)} /></SystemProviders>} layout={selected?.layout ?? "document"} navigationPages={pages} links={links} logout={async () => { try { await host.auth!("/logout", { method: "POST", body: {} }); } catch (error) { log("logout_failed", error); } }}>{content}{activeModal && <ModuleModalOverlay request={activeModal} title={modalPage?.title} loading={modalInventory.isPending} onClose={() => setModal(null)}>
     {modalPage && <PageView key={`${modalPage.revision}:${JSON.stringify(activeModal.props)}`} page={{ ...modalPage, props: { ...modalPage.props, ...activeModal.props } }}
-      deps={{ ...registeredDeps(modalPage, request, navigate), closeModal: () => setModal(null) }} />}
+      deps={{ ...registeredDeps(modalPage, request, navigate), closeModal: () => setModal(null) }}
+      {...("slot" in activeModal && {
+        fallback: <ModuleModalFallback copyText={activeModal.fallbackCopyText ?? activeModal.props.path} />,
+        loadingFallback: <ModuleModalFallback loading />,
+      })} />}
   </ModuleModalOverlay>}</AppShell>;
 }
 

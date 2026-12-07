@@ -8,27 +8,8 @@
     "/api/web"
   ],
   "effects": [],
-  "scopes": ["owner:tools", "approvals:resolve", "modules:lifecycle", "secrets:manage", "settings:manage", "activity:manage", "activity:read"],
-  "uses": [
-    "agent.providers",
-    "agent.inspect",
-    "activity.runtime",
-    "activity.runs",
-    "approvals.list",
-    "approvals.resolve",
-    "modules.health",
-    "notify.list",
-    "remind.list",
-    "notify.counts",
-    "settings.get",
-    "settings.update",
-    "secrets.list",
-    "secrets.set",
-    "secrets.remove",
-    "modules.list",
-    "modules.tools",
-    "notify.activity"
-  ],
+  "admin": true,
+  "uses": ["*"],
   "tools": [
     {
       "name": "publish",
@@ -262,6 +243,7 @@
     },
     {
       "name": "page-set",
+      "agentCallable": false,
       "agentTool": false,
       "output": {
         "type": "object",
@@ -330,7 +312,8 @@
           "match": {
             "anyOf": [
               { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.markdown-code"] }, "language": { "type": "string" } }, "required": ["slot", "language"], "additionalProperties": false },
-              { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.tool-result"] }, "tool": { "type": "string" } }, "required": ["slot", "tool"], "additionalProperties": false }
+              { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.tool-result"] }, "tool": { "type": "string" } }, "required": ["slot", "tool"], "additionalProperties": false },
+              { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.file-preview", "chat.markdown-table", "chat.composer-footer", "chat.turn-footer", "chat.model-output-footer", "chat.floating-actions"] } }, "required": ["slot"], "additionalProperties": false }
             ]
           },
           "vendorCss": {
@@ -372,6 +355,7 @@
     },
     {
       "name": "page-remove",
+      "agentCallable": false,
       "agentTool": false,
       "output": {
         "type": "object",

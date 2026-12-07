@@ -1,0 +1,41 @@
+export const additiveInlineSlots = [
+  "chat.composer-footer", "chat.turn-footer", "chat.model-output-footer", "chat.floating-actions",
+] as const;
+
+type AdditiveInlineSlot = typeof additiveInlineSlots[number];
+export type InlineMatch =
+  | { slot: "chat.markdown-code"; language: string }
+  | { slot: "chat.tool-result"; tool: string }
+  | { slot: "chat.markdown-table" | AdditiveInlineSlot };
+export type ModalMatch = { slot: "chat.file-preview" };
+export type PageMatch = InlineMatch | ModalMatch;
+
+export type MarkdownTableInput = {
+  slot: "chat.markdown-table";
+  headers: string[];
+  rows: string[][];
+  alignments: ("left" | "center" | "right" | null)[];
+};
+export type InlineInput =
+  | { slot: "chat.markdown-code"; language: string; source: string }
+  | { slot: "chat.tool-result"; tool: string; callId?: string; text: string; error: boolean }
+  | MarkdownTableInput
+  | { slot: "chat.composer-footer"; conversationId?: string }
+  | { slot: "chat.turn-footer"; conversationId?: string; runId: string }
+  | { slot: "chat.model-output-footer"; conversationId?: string; runId: string; outputId: string; text: string }
+  | { slot: "chat.floating-actions"; conversationId?: string };
+
+export type ChatFilePreviewInput = {
+  path: string; name?: string; providerId?: string; baseDir?: string; startLine?: number; endLine?: number;
+};
+
+export function resolveModalSlot<Page extends { match?: PageMatch }>(pages: readonly Page[] | undefined, slot: ModalMatch["slot"]) {
+  const matches = pages?.filter(page => page.match?.slot === slot);
+  return matches?.length === 1 ? matches[0] : undefined;
+}
+
+export function matchesInlineSlot(match: PageMatch | undefined, input: InlineInput) {
+  if (input.slot === "chat.markdown-code") return match?.slot === input.slot && match.language === input.language;
+  if (input.slot === "chat.tool-result") return match?.slot === input.slot && match.tool === input.tool;
+  return match?.slot === input.slot;
+}

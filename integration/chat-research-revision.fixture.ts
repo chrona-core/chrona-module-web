@@ -27,6 +27,7 @@ type Reply = (request: RuntimeStart, invoke: Invoke) => string | Promise<string>
 type Sandbox = NonNullable<StewardPorts["sandbox"]>;
 type Options = {
   releases?: string[];
+  notifyCallback?: string;
   peers?: { manifest: ModuleManifest; peer: Peer }[];
   now?: () => Date;
   startModule?: (native: NonNullable<Sandbox["startModule"]>, input: Parameters<NonNullable<Sandbox["startModule"]>>[0]) => ReturnType<NonNullable<Sandbox["startModule"]>>;
@@ -177,7 +178,12 @@ export async function createJourneyInstance(options: Options) {
   const modules = new Map<string, { id: string; hash: string }>();
   for (const [name, directory] of Object.entries(directories)) {
     const files = await releaseFiles(directory);
-    const manifest = moduleManifestSchema.parse(JSON.parse(new TextDecoder().decode(files.find(file => file.path === "module.json")!.bytes)));
+    const manifestFile = files.find(file => file.path === "module.json")!;
+    const manifest = moduleManifestSchema.parse(JSON.parse(new TextDecoder().decode(manifestFile.bytes)));
+    if (name === "notify" && options.notifyCallback) {
+      manifest.uses.push(options.notifyCallback);
+      manifestFile.bytes = Buffer.from(JSON.stringify(manifest));
+    }
     const hash = await storeVersionMaterial(platform, files);
     const { id } = await db.module.create({ data: { workspaceId, name, status: "active", activeHash: hash } });
     await db.moduleVersion.create({ data: { moduleId: id, hash, manifest, source: "user", status: "approved", intent: {}, report: {} } });

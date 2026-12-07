@@ -49,6 +49,7 @@
   .provider-models-disclosure ul { max-block-size: 24rem; overflow: auto; }
 /* Shared renderer primitives: no module-specific selectors or unvalidated class props. */
 .chrona-app-surface[data-layout="workspace"] { display: flex; flex-direction: column; flex: 1 1 0%; min-height: 0; overflow: hidden; }
+.chrona-app-surface[data-chrona-surface="inline"]:empty { display: none; }
 .chrona-app-surface[data-layout="workspace"] .renderer-workspace { height: 100%; }
 .chrona-app-surface[data-layout="workspace"] .workspace-toolbar { padding-inline-end: 12rem; background: var(--bg-surface); }
 .renderer-workspace { display: grid; grid-template-columns: 284px minmax(0, 1fr); grid-template-rows: 48px minmax(0, 1fr); height: 100dvh; min-height: 0; min-width: 0; overflow: hidden; background: var(--card); }

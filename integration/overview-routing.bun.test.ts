@@ -54,7 +54,7 @@ test("web.today routes through the real web and notify modules without recursion
     }
     const entry = await db.module.create({ data: { workspaceId, name: "owner-entry", activeHash: "e".repeat(64) } });
     await db.moduleVersion.create({ data: { moduleId: entry.id, hash: entry.activeHash!, manifest: moduleManifestSchema.parse({ name: entry.name, entry: "index.ts", keepAlive: true, effects: [], uses: ["*"], tests: ["test.ts"],
-        scopes: ["owner:tools", "settings:manage", "activity:read", "approvals:resolve"]
+        admin: true
     }), source: "user", status: "approved", intent: {}, report: {} } });
     const approval = await db.approval.create({ data: { workspaceId, action: "modify_external", title: "更新外部记录", detail: "修改项目记录", preview: "用户决定", payload: { kind: "fixture_external_change" } } });
     await recordApprovalFact(db, approval);

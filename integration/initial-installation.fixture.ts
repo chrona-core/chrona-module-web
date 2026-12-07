@@ -19,9 +19,14 @@ async function copyRelease(resources: string, name: string, source: string) {
   }
 }
 
-export async function prepareReleases(root: string, resources: string, additional: Record<string, string> = {}) {
+export async function prepareReleases(root: string, resources: string, additional: Record<string, string> = {}, notifyCallback?: string) {
   const releases = { web: webRoot, ...additional };
   for (const [name, source] of Object.entries(releases)) await copyRelease(resources, name, source);
+  if (notifyCallback) {
+    const path = join(resources, "notify", "module.json");
+    const manifest = moduleManifestSchema.parse(await Bun.file(path).json());
+    await writeFile(path, JSON.stringify({ ...manifest, uses: [...manifest.uses, notifyCallback] }));
+  }
   const example = join(resources, "example-notes");
   await mkdir(example);
   for (const [path, contents] of Object.entries(exampleFiles())) await writeFile(join(example, path), contents);
@@ -61,8 +66,8 @@ export async function createInitialInstallationInstance(prefix = "chrona-e01-", 
   const currentPort = () => Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response() });
   return {
     root, dataDir, origin,
-    async prepareReleases(additional?: Record<string, string>) {
-      const hashes = await prepareReleases(root, resources, additional);
+    async prepareReleases(additional?: Record<string, string>, notifyCallback?: string) {
+      const hashes = await prepareReleases(root, resources, additional, notifyCallback);
       env.PATH = [join(root, "bin"), env.PATH].join(delimiter);
       return hashes;
     },
@@ -149,8 +154,6 @@ export function exampleFiles({ heading = "Personal note", migration = false }: {
   return {
     "module.json": JSON.stringify(moduleManifestSchema.parse({
       name: "example-notes", entry: "index.ts", activated: true, keepAlive: true, uses: ["web.page-set"], tests: ["test.ts"],
-      // A scoped candidate exercises explicit approval without requesting any credentials.
-      scopes: ["activity:read"],
       ...(migration ? { data: { schema: 2, migrate: "migrate.ts" } } : {}),
       tools: [
         { name: "read-note", description: "Read the saved personal note", visibility: ["owner"], idempotent: true,

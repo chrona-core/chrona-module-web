@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { watch } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { buildChronaPage } from "./sdk/build-page";
+import { additiveInlineSlots } from "./extension-slots";
 
 const base = import.meta.dirname;
 const scratch = resolve(process.env.CHRONA_WORKBENCH_DIR ?? join(base, "../chrona-web-review/web-v2-redesign"));
@@ -285,12 +286,32 @@ export default defineChronaPage(function GoldenSettingsPage() {
   </PageShell>;
 });`;
 
+const chatSlotsFixture = `import { InlineRenderer, Markdown, useModuleModal } from "@chrona/web-ui";
+export default function ChatSlotsFixture() {
+  const { openModal, openModalSlot } = useModuleModal();
+  return <>
+    <button onClick={() => openModalSlot({ slot: "chat.file-preview", title: "Report preview", props: {
+      providerId: "provider-1", baseDir: "/workspace", path: "report.txt", startLine: 4, endLine: 6,
+    } })}>Preview report</button>
+    <button onClick={() => openModal({ module: "workbench", id: "generic-modal", props: { message: "Explicit modal" } })}>Open generic modal</button>
+    <Markdown content={${JSON.stringify("| Name | Value |\n| :--- | ---: |\n| **Report** | 12 |\n\n```mermaid\ngraph TD\n```")}}
+      renderTable={(input, fallback) => <InlineRenderer input={input} fallback={fallback} />}
+      renderCode={(language, source, fallback) => <InlineRenderer input={{ slot: "chat.markdown-code", language, source }} fallback={fallback} />} />
+    <InlineRenderer input={{ slot: "chat.tool-result", tool: "m_fixture_read", error: false, text: "Tool body" }} fallback={<p>Tool fallback</p>} />
+    <InlineRenderer input={{ slot: "chat.tool-result", tool: "m_fixture_other", error: false, text: "Other tool body" }} fallback={<p>Other tool fallback</p>} />
+    {${JSON.stringify(additiveInlineSlots)}.map(slot => <section key={slot} data-slot={slot}>
+      <p>Built-in control</p>
+      <InlineRenderer input={{ slot, conversationId: "conversation-1", runId: "run-1", outputId: "output-1", text: "Output body" }} />
+    </section>)}
+  </>;
+}`;
+
 if (apps.length) {
   for (const [owner, id, title, layout, icon, description, sourceCode] of [
     [workbenchApp, "guide", "Project guide", "document", "folder", "零 CSS 列表管理黄金样板（吸顶筛选 + ⋯ 行操作菜单）", listArchetypeSource, undefined],
     [workbenchApp, "main", "Work queue", "workspace", "wrench", "零 CSS 分栏工作台黄金样板（紧凑会话与 Diff 对比）", workspaceArchetypeSource, undefined],
     [workbenchApp, "preferences", "Workbench settings", "document", "folder", "零 CSS 设置表单黄金样板（左说明右控件 + 吸底保存栏）", settingsArchetypeSource],
-    [chatApp, "main", "Chat", "workspace", "message-square", "继续对话、调用工具和查看结果。", workspaceArchetypeSource, undefined],
+    [chatApp, "main", "Chat", "workspace", "message-square", "继续对话、调用工具和查看结果。", state === "slots" ? chatSlotsFixture : workspaceArchetypeSource, undefined],
     [mindApp, "main", "Mind", "document", "brain", "查看改进进展、管理记忆和学习范围。", listArchetypeSource, undefined],
   ] as const) {
     const source = join(temporary, `${owner.name}-${id}.tsx`);
@@ -299,6 +320,30 @@ if (apps.length) {
     await tool!({ id: "page-set", caller: { kind: "module", module: owner.name, moduleId: owner.id, hash: owner.activeHash }, args: {
       id, title, layout, tools: ["list"], description, icon, ...bundle,
     } });
+  }
+}
+if (state === "slots") {
+  const extension = `import { jsx } from "react/jsx-runtime";
+import { useModuleHost } from "@chrona/web-ui";
+export default function Contribution() {
+  const { props, module, id } = useModuleHost();
+  return jsx("output", { "data-contribution": id, children: module + "/" + id + ": " + JSON.stringify(props.input ?? props) });
+}`;
+  for (const [owner, id, surface, match, javascript] of [
+    ...additiveInlineSlots.flatMap(slot => [
+      [workbenchApp, slot.slice(5), "inline", { slot }, extension] as const,
+      [mindApp, slot.slice(5), "inline", { slot }, extension] as const,
+    ]),
+    [mindApp, "broken", "inline", { slot: "chat.composer-footer" }, 'export default function Broken() { throw new Error("Fixture contribution failed"); }'],
+    [mindApp, "actions", "inline", { slot: "chat.composer-footer" }, extension],
+    [mindApp, "table", "inline", { slot: "chat.markdown-table" }, extension],
+    [mindApp, "diagram", "inline", { slot: "chat.markdown-code", language: "mermaid" }, extension],
+    [mindApp, "tool-result", "inline", { slot: "chat.tool-result", tool: "m_fixture_read" }, extension],
+    [workbenchApp, "file-preview", "modal", { slot: "chat.file-preview" }, extension],
+    [workbenchApp, "generic-modal", "modal", undefined, extension],
+  ] as const) {
+    await tool!({ id: "page-set", caller: { kind: "module", module: owner.name, moduleId: owner.id, hash: owner.activeHash },
+      args: { id, title: id, surface, match, javascript } });
   }
 }
 const clients = new Set<ReadableStreamDefaultController<string>>();

@@ -10,6 +10,7 @@ import { createWebRequestHandler, readWebHostConfiguration } from "./http";
 import { webAssets } from "./web-assets";
 import { providerDashboard } from "./provider-dashboard";
 import { createFilePreview } from "./file-preview";
+import { resolveModalSlot } from "./extension-slots";
 
 const filePreview = createFilePreview(args => chrona.call("agent.inspect", args));
 
@@ -351,18 +352,22 @@ async function apiResponse(request: Request, path: string[]) {
   catch (error) { return apiError(error); }
 }
 const serveStatic = webAssets(chrona.paths.module);
+async function filePreviewPage() {
+  const slot = "chat.file-preview";
+  return resolveModalSlot(await pages.list(true, "modal", slot), slot);
+}
 async function serve(request: Request) {
   const path = new URL(request.url).pathname;
   if (path === "/api/web/file-preview" && request.method === "POST") {
     try {
-      if (!await pages.get("file-viewer", "preview")) return Response.json({ code: "unavailable" }, { status: 503 });
+      if (!await filePreviewPage()) return Response.json({ code: "unavailable" }, { status: 503 });
       return await filePreview.open(request);
     } catch (error) { return error instanceof z.ZodError || error instanceof SyntaxError ? Response.json({ code: "invalid" }, { status: 400 }) : apiError(error); }
   }
   const preview = /^\/api\/web\/file-preview\/([0-9a-f-]{36})$/.exec(path);
   if (preview && request.method === "GET") {
     try {
-      if (!await pages.get("file-viewer", "preview")) return Response.json({ code: "unavailable" }, { status: 503 });
+      if (!await filePreviewPage()) return Response.json({ code: "unavailable" }, { status: 503 });
       return await filePreview.content(request, preview[1]!);
     } catch (error) { return apiError(error); }
   }

@@ -11,7 +11,7 @@ type Registration = { module: string; moduleId: string; id: string; hash: string
 const pages = [
   { module: "mermaid", id: "markdown", surface: "inline", match: { slot: "chat.markdown-code", language: "mermaid" } },
   { module: "mermaid", id: "tool-result", surface: "inline", match: { slot: "chat.tool-result", tool: "m_mermaid_preview" } },
-  { module: "file-viewer", id: "preview", surface: "modal" },
+  { module: "file-viewer", id: "preview", surface: "modal", match: { slot: "chat.file-preview" } },
 ] as const;
 
 async function readJson<T = unknown>(response: APIResponse): Promise<T> {

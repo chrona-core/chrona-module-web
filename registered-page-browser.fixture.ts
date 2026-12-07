@@ -5,12 +5,13 @@ import { test as base } from "./browser-test.fixture";
 
 export { expect } from "./browser-test.fixture";
 
-export const test = base.extend<{ workbenchOrigin: string }>({
-  workbenchOrigin: async ({}, use) => {
+export const test = base.extend<{ workbenchOrigin: string; workbenchState: string }>({
+  workbenchState: ["full", { option: true }],
+  workbenchOrigin: async ({ workbenchState }, use) => {
     const scratch = await mkdtemp(join(tmpdir(), "chrona-browser-workbench-"));
     let workbench: ReturnType<typeof startWorkbench> | undefined;
     try {
-      workbench = startWorkbench(scratch);
+      workbench = startWorkbench(scratch, workbenchState);
       const reader = workbench.stdout.getReader();
       const startup = setTimeout(() => workbench?.kill("SIGTERM"), 20_000);
       let output = "";
@@ -40,10 +41,10 @@ export const test = base.extend<{ workbenchOrigin: string }>({
   },
 });
 
-function startWorkbench(scratch: string) {
+function startWorkbench(scratch: string, state: string) {
   return Bun.spawn([process.execPath, "dev-workbench.ts"], {
     cwd: import.meta.dir,
-    env: { PATH: process.env.PATH, CHRONA_WORKBENCH_DIR: scratch, CHRONA_WORKBENCH_PORT: "0" },
+    env: { PATH: process.env.PATH, CHRONA_WORKBENCH_DIR: scratch, CHRONA_WORKBENCH_PORT: "0", CHRONA_WORKBENCH_STATE: `state=${state}` },
     stdout: "pipe",
     stderr: "inherit",
   });

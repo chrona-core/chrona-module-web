@@ -23,8 +23,7 @@ test("actual Web owner call saves Pi form through configure's live callback; rev
     expect(declarative.output).toMatchObject({ version: 1, sections: [{ id: "pi" }] });
     const written = await callSync(f.ports, owner, "pi.settings", { action: "write", values: { model: "fixture/declarative" } });
     expect(written.output).toMatchObject({ values: { model: "fixture/declarative" } });
-    const webManifest = moduleManifestSchema.parse({ name: "web", entry: "index.ts", tests: ["test.ts"], effects: [], uses: ["pi.configure"], tools: [{ ...configure, name: "pi-settings" }],
-        scopes: ["owner:tools"]
+    const webManifest = moduleManifestSchema.parse({ name: "web", entry: "index.ts", tests: ["test.ts"], effects: [], uses: ["pi.configure"], tools: [{ ...configure, name: "pi-settings" }]
     });
     const hash = await installTestModuleVersion(f.ports, web, webManifest, "settings-web", source);
     await callSync(f.ports, owner, "pi.configure", { config: { model: "fixture/custom", thinking: "low" } });
@@ -38,7 +37,7 @@ test("actual Web owner call saves Pi form through configure's live callback; rev
     }
     expect((await callSync(f.ports, owner, "pi.configure", { view: true })).output).toEqual(saved);
     const origin = { ...kernelOrigin(f.workspaceId), caller: { kind: "module" as const, module: "web", moduleId: web.id, hash } };
-    await f.ports.db.moduleVersion.update({ where: { moduleId_hash: { moduleId: web.id, hash } }, data: { manifest: { ...webManifest, scopes: [], uses: ["pi.configure"] } } });
+    await f.ports.db.moduleVersion.update({ where: { moduleId_hash: { moduleId: web.id, hash } }, data: { manifest: { ...webManifest, uses: [] } } });
     await expect(callSync(f.ports, origin, "pi.configure", { form })).rejects.toMatchObject({ code: "forbidden" });
     expect(await f.ports.db.moduleCall.count({ where: { method: "model" } })).toBe(0);
   } finally { await f.close(); }

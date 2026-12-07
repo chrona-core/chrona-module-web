@@ -58,5 +58,5 @@ export class ModuleErrorBoundary extends Component<{ page: Page; children: (atte
   }
 }
 export function LoadedPage({ page, attempt, fallback }: { page: Page; attempt: number; fallback?: ReactNode }) {
-  return <Suspense fallback={fallback ?? <PageSkeleton layout={page.layout} />}>{createElement(pageComponent(page, attempt))}</Suspense>;
+  return <Suspense fallback={fallback === undefined ? <PageSkeleton layout={page.layout} /> : fallback}>{createElement(pageComponent(page, attempt))}</Suspense>;
 }

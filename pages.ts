@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { parse } from "es-module-lexer/js";
 import { z } from "zod";
 import { inlineReact, pageCustomCssLimit, pageJavascriptLimit, runtimeImports } from "./runtime-map";
+import { additiveInlineSlots, type PageMatch } from "./extension-slots";
 
 export type Caller = { kind: string; module?: string; moduleId?: string; hash?: string };
 export type ModuleState = { id: string; name: string; status: string; activeHash: string | null };
@@ -11,16 +12,17 @@ type Schema = { properties?: Record<string, unknown>; required?: string[]; [key:
 export type PageTool = { inputSchema: Schema; moduleId: string };
 export type Deps = { dataDir: string; moduleDir?: string; modules: () => Promise<ModuleState[]>; tools: (module: string) => Promise<Map<string, PageTool>>; toolInventory?: () => Promise<(PageTool & { target: string | { moduleId: string; tool: string }; label?: string })[]>; now?: () => Date };
 const slug = z.string().regex(/^[a-z][a-z0-9-]{0,40}$/);
-const inlineMatch = z.discriminatedUnion("slot", [
+const pageMatch = z.discriminatedUnion("slot", [
   z.object({ slot: z.literal("chat.markdown-code"), language: z.string().regex(/^[a-z0-9_+-]{1,64}$/) }).strict(),
   z.object({ slot: z.literal("chat.tool-result"), tool: z.string().regex(/^[a-zA-Z0-9_.:-]{1,200}$/) }).strict(),
-]);
+  z.object({ slot: z.enum(["chat.markdown-table", ...additiveInlineSlots, "chat.file-preview"]) }).strict(),
+]) satisfies z.ZodType<PageMatch>;
 export const vendorJavascriptFile = /^vendor-(?:0|[1-9]\d*)\.js$/;
 export const pageDefinition = z.object({
   id: slug, title: z.string().trim().min(1).max(80),
   layout: z.enum(["document", "workspace"]).default("document"),
   surface: z.enum(["page", "modal", "inline"]).optional(),
-  match: inlineMatch.optional(),
+  match: pageMatch.optional(),
   description: z.string().trim().max(160).optional(), icon: slug.optional(),
   javascript: z.string().min(1), css: z.string().optional(), vendorCss: z.string().optional(),
   vendorJavascript: z.record(z.string().regex(vendorJavascriptFile), z.string().min(1)).optional(),
@@ -51,7 +53,9 @@ export function pageErrors(input: unknown): string[] {
   const parsed = pageDefinition.safeParse(input);
   if (!parsed.success) return parsed.error.issues.map(issue => `${issue.path.join(".")}: ${issue.message}`);
   const { surface, match, javascript, css, vendorCss, vendorJavascript = {} } = parsed.data;
-  if ((surface === "inline") !== Boolean(match)) return ["仅内联组件必须声明匹配条件"];
+  if (match?.slot === "chat.file-preview" ? surface !== "modal" : (surface === "inline") !== Boolean(match)) {
+    return ["组件必须声明与呈现类型对应的匹配条件"];
+  }
   if (Buffer.byteLength(javascript) > pageJavascriptLimit) return ["页面 JavaScript 不得超过 256 KiB"];
   if (Buffer.byteLength(css ?? "") > pageCustomCssLimit) return ["模块自写 CSS 不得超过 64 KiB"];
   if (vendorCss && /@(?:import|scope)\b/i.test(vendorCss)) return ["第三方 CSS 须在 Web 限定作用域前完成打包"];
@@ -162,9 +166,10 @@ export function createPages(deps: Deps) {
       if (name === "pages") return { items: (await load()).filter(own).map(({ id, title, description, icon, updatedAt }) => ({ id, title, description, icon, updatedAt })) };
       throw fail(`Unknown tool ${name}`, "not_found");
     }); },
-    list(withRevision = false, surface: "page" | "modal" | "inline" = "page") { return read(async () => {
+    list(withRevision = false, surface: "page" | "modal" | "inline" = "page", slot?: PageMatch["slot"]) { return read(async () => {
       const states = await modules(), tools = listTools(deps);
-      const results = await Promise.allSettled((await load()).filter(page => (page.surface ?? "page") === surface).map(async page => {
+      const candidates = (await load()).filter(page => (page.surface ?? "page") === surface && (!slot || page.match?.slot === slot));
+      const results = await Promise.allSettled(candidates.map(async page => {
         try { await validate(page, states, tools); }
         catch (error) { if ((error as { code?: string }).code === "conflict") return null; throw error; }
         const { javascript, css, vendorCss, vendorJavascript, contracts, ...metadata } = page;
@@ -193,6 +198,7 @@ export async function describeCatalog(options: { sdk?: boolean; moduleDir?: stri
     "author.template variant:page supplies complete locked sources and workspace shims (.chrona/, bunfig.toml, tsconfig.json) and writes dist/page.js with bun run build.",
     "Keep list rows compact (ItemRow: max 1 inline primary button + RowActionMenu ⋯ for secondary/destructive actions), cap feeds with BoundedList, and collapse healthy/empty states to a single-line StatusBanner.",
     "Register page-set {id,title,description?,icon?,layout,surface?,match?,javascript,css?,vendorCss?,vendorJavascript?,props?,tools?,content?} from the active version. Use the module settings tool for management settings, and verify both themes, both languages, and 1440×900, 1024×768 and 390×844 viewports.",
+    "Use surface:modal with match.slot chat.file-preview for the Chat file preview. Use surface:inline for Chat Markdown code, tool results, Markdown tables, composer footer, turn footer, model output footer and floating actions. See docs/web-executable-components.md for exact slot IDs, payloads and fallback behavior.",
   ] };
   if (!options.sdk) return base;
   const root = options.moduleDir ?? import.meta.dirname;

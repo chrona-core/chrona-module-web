@@ -1,1 +1,1 @@
-import{Ja,yr,gr}from"./chunk-j1the6ye.js";export{Ja as createRoot,yr as hydrateRoot,gr as version};
+import{Ja,gr,xr}from"./chunk-wqx0hafz.js";export{Ja as createRoot,gr as hydrateRoot,xr as version};

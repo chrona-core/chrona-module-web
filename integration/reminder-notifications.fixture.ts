@@ -70,7 +70,7 @@ export async function createReminderNotificationsInstance() {
         }));
         await symlink(resolve(remindDependencies), join(remindRelease, "node_modules"), "dir");
       }
-      await instance.prepareReleases({ notify, remind: remindRelease, [channelName]: channel });
+      await instance.prepareReleases({ notify, remind: remindRelease, [channelName]: channel }, `${channelName}.deliver`);
       await advanceClock(Date.now());
       await installClock(instance.root, clock);
       const web = await install(instance, "web");
@@ -125,7 +125,7 @@ async function writeChannelMaterial(directory: string, remind: string, receiverU
   const string = { type: "string" };
   const object = (properties: object, required: string[]) => ({ type: "object", properties, required });
   const module = {
-    name: channelName, entry: "index.ts", activated: true, keepAlive: true, scopes: ["owner:tools"],
+    name: channelName, entry: "index.ts", activated: true, keepAlive: true,
     uses: ["web.page-set", "notify.channel", ...tools.map(tool => `remind.${tool.name}`)],
     tools: [...tools, { name: "deliver", description: "Deliver to the isolated E04 receiver", visibility: ["modules"],
       parameters: object({ key: string, title: string, body: string, format: string, link: string, recipient: string,

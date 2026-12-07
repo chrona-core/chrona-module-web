@@ -11,16 +11,32 @@ export type ModuleEvent = {
   payload: unknown;
   at: string;
 };
-export type ModuleModalRequest = {
-  module: string; id: string; title?: string; description?: string; size?: "md" | "lg" | "xl";
-  props?: Args; fallbackCopyText?: string;
+type ModuleModalOptions = { title?: string; description?: string; size?: "md" | "lg" | "xl"; fallbackCopyText?: string };
+export type ModuleModalRequest = ModuleModalOptions & { module: string; id: string; props?: Args };
+export type ModuleModalSlotRequest = ModuleModalOptions & ModalMatch & { props: ChatFilePreviewInput };
+export type ChatFilePreviewInput = {
+  path: string; name?: string; providerId?: string; baseDir?: string; startLine?: number; endLine?: number;
 };
+export type ModalMatch = { slot: "chat.file-preview" };
 export type InlineMatch =
   | { slot: "chat.markdown-code"; language: string }
-  | { slot: "chat.tool-result"; tool: string };
+  | { slot: "chat.tool-result"; tool: string }
+  | { slot: "chat.markdown-table" | "chat.composer-footer" | "chat.turn-footer" | "chat.model-output-footer" | "chat.floating-actions" };
+export type PageMatch = InlineMatch | ModalMatch;
+export type MarkdownTableInput = {
+  slot: "chat.markdown-table";
+  headers: string[];
+  rows: string[][];
+  alignments: ("left" | "center" | "right" | null)[];
+};
 export type InlineInput =
   | { slot: "chat.markdown-code"; language: string; source: string }
-  | { slot: "chat.tool-result"; tool: string; callId?: string; text: string; error: boolean };
+  | { slot: "chat.tool-result"; tool: string; callId?: string; text: string; error: boolean }
+  | MarkdownTableInput
+  | { slot: "chat.composer-footer"; conversationId?: string }
+  | { slot: "chat.turn-footer"; conversationId?: string; runId: string }
+  | { slot: "chat.model-output-footer"; conversationId?: string; runId: string; outputId: string; text: string }
+  | { slot: "chat.floating-actions"; conversationId?: string };
 export type ModuleHost = {
   module: string;
   moduleId: string;
@@ -33,6 +49,7 @@ export type ModuleHost = {
   contentUrl(ref: string): string;
   openSettings?: () => void;
   openModal?: (request: ModuleModalRequest) => void;
+  openModalSlot?: (request: ModuleModalSlotRequest) => void;
   closeModal?: () => void;
   renderInline?: (input: InlineInput, fallback: ReactNode) => ReactNode;
 };
@@ -94,8 +111,8 @@ export type PendingReceipt = { requestKey: string; tool: string; args: Args };
 
 export declare const defineChronaPage: <P = Record<string, unknown>>(component: ComponentType<P>) => ComponentType<P>;
 export declare function useModuleHost(): ModuleHost;
-export declare function InlineRenderer(props: { input: InlineInput; fallback: ReactNode }): ReactNode;
-export declare function useModuleModal(): Pick<ModuleHost, "openModal" | "closeModal">;
+export declare function InlineRenderer(props: { input: InlineInput; fallback?: ReactNode }): ReactNode;
+export declare function useModuleModal(): Pick<ModuleHost, "openModal" | "openModalSlot" | "closeModal">;
 export declare function useLocale(): Locale;
 export declare function useTranslation(): (message: string, values?: Record<string, unknown>) => string;
 export declare function useLocation(): string;
@@ -292,7 +309,11 @@ export declare function Tabs(props: {
 export declare function Table(props: { columns: string[]; rows: ReactNode[][]; caption?: string }): ReactNode;
 export declare const DataTable: typeof Table;
 export declare function SplitPane(props: { sidebar: ReactNode; children: ReactNode }): ReactNode;
-export declare function Markdown(props: { content: string; onLinkClick?: (href: string, event: React.MouseEvent<HTMLAnchorElement>) => boolean | void; renderCode?: (language: string, source: string, fallback: ReactNode) => ReactNode }): ReactNode;
+export declare function Markdown(props: {
+  content: string; onLinkClick?: (href: string, event: React.MouseEvent<HTMLAnchorElement>) => boolean | void;
+  renderCode?: (language: string, source: string, fallback: ReactNode) => ReactNode;
+  renderTable?: (input: MarkdownTableInput, fallback: ReactNode) => ReactNode;
+}): ReactNode;
 export declare function Badge(props: {
   children: ReactNode;
   variant?: "neutral" | "accent" | "warning" | "info" | "success" | "danger";

@@ -2,11 +2,12 @@ import { Select as BaseSelect } from "@base-ui/react/select";
 import { ChevronDown, Check } from "lucide-react";
 import { Tabs as BaseTabs } from "@base-ui/react/tabs";
 import { Field as BaseField } from "@base-ui/react/field";
-import { defaultRehypePlugins, Streamdown } from "streamdown";
+import { defaultComponents, defaultRehypePlugins, Streamdown } from "streamdown";
 import { Children, createContext, isValidElement, useContext, type InputHTMLAttributes, type ReactNode } from "react";
 import { CodeBlock } from "./steward-ui";
 import { useTranslation } from "./locale";
 import { ControlInput } from "./controls";
+import type { MarkdownTableInput } from "../extension-slots";
 
 export { Button, Disclosure, Textarea } from "./controls";
 export { Dialog, AlertDialog, Sheet, Sheet as Drawer } from "./overlays";
@@ -103,7 +104,37 @@ const markdownWithFileLinks: NonNullable<React.ComponentProps<typeof Streamdown>
 ];
 
 type MarkdownCodeRenderer = (language: string, source: string, fallback: ReactNode) => ReactNode;
+type MarkdownTableRenderer = (input: MarkdownTableInput, fallback: ReactNode) => ReactNode;
 const markdownCodeRenderer = createContext<MarkdownCodeRenderer | undefined>(undefined);
+const markdownTableRenderer = createContext<MarkdownTableRenderer | undefined>(undefined);
+const StreamdownTable = defaultComponents.table;
+type MarkdownTableProps = React.ComponentProps<typeof StreamdownTable>;
+type MarkdownElement = NonNullable<MarkdownTableProps["node"]>;
+
+function tableElements(node: MarkdownElement | undefined, tag: string) {
+  return node?.children.filter((child): child is MarkdownElement => child.type === "element" && child.tagName === tag) ?? [];
+}
+function cellText(node: MarkdownElement["children"][number]): string {
+  if (node.type === "text") return node.value;
+  if (node.type !== "element") return "";
+  if (node.tagName === "img") return String(node.properties.alt ?? "");
+  if (node.tagName === "br") return "\n";
+  return node.children.map(cellText).join("");
+}
+function MarkdownTable(props: MarkdownTableProps) {
+  const renderTable = useContext(markdownTableRenderer);
+  const fallback = <StreamdownTable {...props} />;
+  if (!renderTable || !props.node) return fallback;
+  const head = tableElements(props.node, "thead")[0];
+  const headers = tableElements(tableElements(head, "tr")[0], "th");
+  if (!headers.length) return fallback;
+  return renderTable({
+    slot: "chat.markdown-table",
+    headers: headers.map(cellText),
+    rows: tableElements(props.node, "tbody").flatMap(body => tableElements(body, "tr").map(row => tableElements(row, "td").map(cellText))),
+    alignments: headers.map(({ properties: { align } }) => align === "left" || align === "center" || align === "right" ? align : null),
+  }, fallback);
+}
 
 function MarkdownPre({ children }: React.ComponentProps<"pre"> | (Record<string, unknown> & { children?: ReactNode })) {
   const renderCode = useContext(markdownCodeRenderer);
@@ -115,8 +146,11 @@ function MarkdownPre({ children }: React.ComponentProps<"pre"> | (Record<string,
   return language && renderCode ? renderCode(language, code, fallback) : fallback;
 }
 
-export function Markdown({ content, onLinkClick, renderCode }: { content: string; onLinkClick?: (href: string, event: React.MouseEvent<HTMLAnchorElement>) => boolean | void; renderCode?: MarkdownCodeRenderer }) {
-  return <markdownCodeRenderer.Provider value={renderCode}><Streamdown className="markdown" controls={false} linkSafety={{ enabled: false }} skipHtml rehypePlugins={onLinkClick ? markdownWithFileLinks : undefined} urlTransform={(url, key) => {
+export function Markdown({ content, onLinkClick, renderCode, renderTable }: {
+  content: string; onLinkClick?: (href: string, event: React.MouseEvent<HTMLAnchorElement>) => boolean | void;
+  renderCode?: MarkdownCodeRenderer; renderTable?: MarkdownTableRenderer;
+}) {
+  return <markdownCodeRenderer.Provider value={renderCode}><markdownTableRenderer.Provider value={renderTable}><Streamdown className="markdown" controls={false} linkSafety={{ enabled: false }} skipHtml rehypePlugins={onLinkClick ? markdownWithFileLinks : undefined} urlTransform={(url, key) => {
     if (key === "src") return url.startsWith("/api/web/") ? url : "";
     if (!onLinkClick) return /^https?:\/\/|^\/(?!\/)/.test(url) ? url : "";
     if (!url || /[\p{Cc}\p{Cf}]/u.test(url) || /^[\s\\]|^\/[/\\]/.test(url)) return "";
@@ -124,7 +158,7 @@ export function Markdown({ content, onLinkClick, renderCode }: { content: string
     if (/^(?:https?:\/\/|mailto:|tel:)/i.test(url)) return url;
     if (/^[A-Za-z]:[/\\]/.test(url) || /^[^:?#]+:\d+(?::\d+|-\d+)?(?:#.*)?$/.test(url)) return url;
     return /^[a-z][a-z\d+.-]*:/i.test(url) ? "" : url;
-  }} components={{ pre: MarkdownPre, strong: ({ children }) => <strong>{children}</strong>, h1: ({ children }) => <h3>{children}</h3>, a: ({ children, href, node }) => {
+  }} components={{ pre: MarkdownPre, table: MarkdownTable, strong: ({ children }) => <strong>{children}</strong>, h1: ({ children }) => <h3>{children}</h3>, a: ({ children, href, node }) => {
     if (!href) return <span>{children}</span>;
     const fileHref = node?.properties.dataFileHref;
     const target = typeof fileHref === 'string' ? fileHref : href;
@@ -133,5 +167,5 @@ export function Markdown({ content, onLinkClick, renderCode }: { content: string
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       if (onLinkClick(target, event) === true || localOnly) event.preventDefault();
     } : undefined}>{children}</a>;
-  } }}>{content}</Streamdown></markdownCodeRenderer.Provider>;
+  } }}>{content}</Streamdown></markdownTableRenderer.Provider></markdownCodeRenderer.Provider>;
 }

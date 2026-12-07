@@ -8,10 +8,25 @@
 
 可信应用代码在 Web 同页运行，无 iframe 或浏览器沙箱。Manifest 和路由合同不隔离同一 OS 用户的恶意代码。停用/移除后旧回调失效；同版本重新启用或回滚选择该版本登记。已经执行的浏览器代码不被远程强制终止；页面切换时调用 cleanup，释放媒体、监听器、定时器和对象 URL。
 
-## Chat 内联组件
+## Chat 扩展槽位
 
-应用可通过 `page-set` 登记 `surface: "inline"`，并指定一个 `match`。Chat 支持 `{ slot: "chat.markdown-code", language: "mermaid" }` 及 `{ slot: "chat.tool-result", tool: "m_example_read" }`。工具名使用执行记录里的完整精确值。内联制品通过活动版本筛选，匹配到唯一制品时才加载。
+扩展通过 `web.page-set` 登记，保留页面的 `id`、`title`、`javascript` 和原有可选字段，再设置下表中的 `surface` 与 `match`。Web 按应用的活动批准版本筛选登记。组件通过 `useModuleHost()` 读取输入，经声明的 `tools` 调用所属应用。
 
-组件使用 `useModuleHost().props.input` 读取当前内容。SDK 的 `InlineInput` 包含 Markdown 的 `language` 与 `source`，或工具结果的 `tool`、`callId`、`text` 与 `error`。组件通过现有 `tools` 声明与自己的 `host.call` 实现后端交互。没有匹配项、存在冲突或加载失败时，Chat 显示原有代码块。
+| `surface` | `match` | 组件输入 |
+| --- | --- | --- |
+| `modal` | `{ slot: "chat.file-preview" }` | `host.props` 中的 `path`、`name?`、`providerId?`、`baseDir?`、`startLine?`、`endLine?` |
+| `inline` | `{ slot: "chat.markdown-code", language: "mermaid" }` | `host.props.input` 中的 `slot`、`language`、`source` |
+| `inline` | `{ slot: "chat.tool-result", tool: "m_example_read" }` | `slot`、`tool`、`callId?`、`text`、`error`，工具名匹配执行记录中的完整值 |
+| `inline` | `{ slot: "chat.markdown-table" }` | `MarkdownTableInput` 的 `slot`、`headers`、`rows` 和 `alignments`，单元格为纯文本，未指定的对齐方式为 `null` |
+| `inline` | `{ slot: "chat.composer-footer" }` | `slot`、`conversationId?` |
+| `inline` | `{ slot: "chat.turn-footer" }` | `slot`、`conversationId?`、`runId` |
+| `inline` | `{ slot: "chat.model-output-footer" }` | `slot`、`conversationId?`、`runId`、`outputId`、`text`，`text` 是该次输出的正文 |
+| `inline` | `{ slot: "chat.floating-actions" }` | `slot`、`conversationId?` |
 
-登记校验位于 `pages.ts`，浏览器加载器在 `src/module-loader.tsx`，UI 宿主在 `src/application-pages.tsx`。`registration-test.ts` 提供真实 activated handler 与真实登记校验的离线测试支持；它属于 Web 应用，不是内核新接口。不要只断言手工拼出的 page-set 参数，或用旧版本验收证明当前页面行为。
+Chat 通过 `useModuleModal().openModalSlot?.({ slot: "chat.file-preview", props, title, size: "xl" })` 打开预览。`file-viewer` 使用相同的普通弹窗登记并加上文件预览匹配条件。预览与其 HTTP 路由都要求唯一的活动匹配项。弹窗组件缺失、冲突或加载失败时，弹窗提供复制路径操作。通用 `openModal({ module, id, ... })` 继续按显式目标打开弹窗。
+
+代码、工具结果和表格通过 `<InlineRenderer input={input} fallback={fallback} />` 渲染唯一匹配项。表格通过 `Markdown` 的 `renderTable(input, fallback)` 回调传入 `InlineRenderer`，每张表独立调用。没有唯一匹配项或制品加载失败时，继续渲染原内容，表格保留 `<table>`、`<thead>`、`<tbody>` 和 `<th>`。
+
+四个附加位置通过 `<InlineRenderer input={input} />` 挂载所有匹配项。Web 按应用名、页面 ID 排序，单个制品加载失败时其余制品继续渲染。Chat 决定这些位置的布局、显示时机和模型输出边界。
+
+登记校验位于 `pages.ts`，浏览器加载器位于 `src/module-loader.tsx`，UI 宿主位于 `src/application-pages.tsx`。`registration-test.ts` 支持离线运行真实的 `activated` 处理器及登记校验。

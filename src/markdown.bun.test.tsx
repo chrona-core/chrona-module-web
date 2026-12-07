@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Markdown } from "./ui";
+import type { MarkdownTableInput } from "../extension-slots";
 
 test("shared Markdown preserves headings, tasks, lists, code and safe inline formatting", () => {
   const html = renderToStaticMarkup(<Markdown content={'# 标题\n- 第一项\n- [x] 已完成\n\n```ts\n<script>alert(1)</script>\n```\n**强调** `代码` [本地](/files)\n[危险](javascript:alert) [远程](//example.com)'} />);
@@ -21,4 +22,26 @@ test("code renderer receives the parsed language and source without changing inl
     renderCode={(language, source, fallback) => language === 'mermaid' ? <output>{source}</output> : fallback} />);
   expect(html).toMatch(/<output>graph TD\s*<\/output>/);
   expect(html).toMatch(/<code[^>]*>inline<\/code>/);
+});
+
+test("Markdown offers each table's cell text and alignment with the original semantic fallback", () => {
+  const content = [
+    "| Left | Center | Right | Plain |\n| :--- | :---: | ---: | --- |\n| **bold** | `code` | [link](/files) | escaped \\| pipe |",
+    "| Other |\n| --- |\n| second |",
+  ].join("\n\n");
+  const inputs: MarkdownTableInput[] = [];
+  const html = renderToStaticMarkup(<Markdown content={content} renderTable={(input, fallback) => {
+    inputs.push(input);
+    return input.headers[0] === "Other" ? <output>Replacement</output> : fallback;
+  }} />);
+  expect(inputs).toEqual([
+    { slot: "chat.markdown-table", headers: ["Left", "Center", "Right", "Plain"],
+      rows: [["bold", "code", "link", "escaped | pipe"]], alignments: ["left", "center", "right", null] },
+    { slot: "chat.markdown-table", headers: ["Other"], rows: [["second"]], alignments: [null] },
+  ]);
+  expect(html.match(/<table\b/g)).toHaveLength(1);
+  for (const tag of ["thead", "tbody", "th", "td"]) expect(html).toMatch(new RegExp(`<${tag}\\b`));
+  expect(html).toContain("<strong>bold</strong>");
+  expect(html).toContain('<a href="/files">link</a>');
+  expect(html).toContain("<output>Replacement</output>");
 });

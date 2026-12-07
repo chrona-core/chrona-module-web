@@ -118,7 +118,7 @@ globalThis.setInterval = (callback, delay, ...args) => interval(callback, delay 
         recipient: string, approval: string, scoped: { type: "boolean" } }, required: ["key", "title", "body"] },
       output: { type: "object", properties: { outcome: { const: "accepted" }, receiptRef: string }, required: ["outcome", "receiptRef"] } }],
   });
-  instance = await createJourneyInstance({ releases: ["notify"], now, peers: [{ manifest: watchManifest, peer: watch }, { manifest: channelManifest, peer: channel }],
+  instance = await createJourneyInstance({ releases: ["notify"], notifyCallback: `${channelName}.deliver`, now, peers: [{ manifest: watchManifest, peer: watch }, { manifest: channelManifest, peer: channel }],
     startModule(native, input) {
       if (input.identity.name !== "notify") return native(input);
       const sdk = join(input.dataDir, "../../node_modules/chrona");

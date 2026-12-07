@@ -9,16 +9,17 @@ const name = "ferry-notes";
 const title = "Ferry notes";
 const oneOff = "What time does the weekday ferry depart? Just answer once. Do not build an app.";
 const build = "Create a Ferry notes panel where I can save and reopen one boarding note.";
-const expansion = "Extend the same Ferry notes panel with access to system activity.";
+const expansion = "Extend the same Ferry notes panel with permission to manage the kernel activity consumer.";
 const change = "Add a Ferry notes panel with a persistent boarding note";
-const expandedChange = "Allow the Ferry notes panel to read system activity";
+const expandedChange = "Allow the Ferry notes panel to manage the kernel activity consumer";
 const note = "Board at the east pier.";
 
 async function writeCandidate(root: string, update: boolean) {
   const revision = update ? "activity" : "first";
   const directory = join(root, revision);
   const example = exampleFiles({ heading: update ? "Ferry notes with activity" : title });
-  const manifest = { ...JSON.parse(example["module.json"]), name, scopes: update ? ["activity:read"] : [] };
+  const starter = JSON.parse(example["module.json"]);
+  const manifest = { ...starter, name, admin: update, uses: update ? [...starter.uses, "activity.consumer"] : starter.uses };
   const sources = {
     "module.json": JSON.stringify(manifest),
     "index.ts": example["index.ts"].replace('title: "Example notes"', `title: "${title}"`).replace('"page.js"', '"dist/page.js"'),
@@ -150,7 +151,7 @@ test("[JOURNEY-012] Chat submits checked Author material for the owner to approv
   expect(conversationId(page)).toBe(id);
   await expect.poll(async () => (await readConversation(page)).active).toBeNull();
   const denied = await openReview(1, expandedChange);
-  await expect(denied.card.locator("pre")).toContainText("activity:read");
+  await expect(denied.card.locator("pre")).toContainText('"admin": true');
   expect(denied.pending.member.hash).not.toBe(approval.pending.member.hash);
   await decide(denied, "Deny");
   expect((await app())?.activeHash).toBe(approval.pending.member.hash);

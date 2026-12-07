@@ -10,9 +10,20 @@ const registered = { module: 'chat', moduleId: 'chat', id: 'main', title: 'Chat'
 const transcript = [
   { kind: 'tool', tool: 'fixture.read', callId: 'read', args: 'example.txt' },
   { kind: 'result', tool: 'fixture.read', callId: 'read', text: 'Expanded output\n'.repeat(40) },
+  { kind: 'tool', tool: 'subagent', callId: 'solo', subagent: {
+    version: 1, id: 'solo', execution: 'provider', title: 'Dependency scan', status: 'completed', runtimeLabel: 'Pi', depth: 1, prompt: 'Scan dependencies',
+  } },
+  { kind: 'tool', tool: 'subagent', callId: 'audit', subagent: {
+    version: 1, id: 'audit', batchId: 'parallel', execution: 'provider', title: 'Audit', status: 'completed', runtimeLabel: 'Pi', depth: 1,
+    steps: [{ kind: 'result', tool: 'read', text: 'Fixture audit passed' }],
+  } },
+  { kind: 'tool', tool: 'chat.delegate', callId: 'verify', subagent: {
+    version: 1, id: 'verify', batchId: 'parallel', execution: 'chrona', title: 'Verify', status: 'waiting', runtimeLabel: 'Chrona', depth: 1,
+    conversationId: 'delegated', runId: 'child-run', pendingApproval: { id: 'approval', tool: 'fixture.write' },
+  } },
 ];
 const fileViewer = join(root, '../chrona-module-file-viewer/dist');
-const filePage = { module: 'file-viewer', moduleId: 'file-viewer', id: 'preview', title: 'File preview', layout: 'document', revision: '1', hash: 'fixture', hasVendorJavascript: true, tools: [], keyed: [], props: {} };
+const filePage = { module: 'file-viewer', moduleId: 'file-viewer', id: 'preview', title: 'File preview', layout: 'document', surface: 'modal', match: { slot: 'chat.file-preview' }, revision: '1', hash: 'fixture', hasVendorJavascript: true, tools: [], keyed: [], props: {} };
 const mermaid = join(root, '../chrona-module-mermaid/dist');
 const diagram = 'graph TD\n  A[Start] --> B[Finish]';
 test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversation behavior', async ({ page }) => {
@@ -50,9 +61,10 @@ test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversati
   const binding = { locality: 'local', hostId: 'local', hostName: 'Local', path: '/work/projects', projectId: 'demo' };
   const rows = [
     conversation,
-    { id: 'pinned-row', title: 'Pinned focus', pinned: true, archived: false, updatedAt: '2026-01-02T00:00:00Z', runState: 'running' as const },
-    { id: 'project-waiting', title: 'Project waiting', pinned: false, archived: false, updatedAt: '2026-01-02T00:00:00Z', workspace: binding, runState: 'waiting' as const },
-    { id: 'qq-channel', title: 'QQ relay chat', pinned: false, archived: false, updatedAt: '2026-01-02T00:00:00Z', origin: { moduleId: 'qq-id', name: 'qq' }, runState: 'running' as const },
+    { id: 'pinned-row', title: 'Pinned focus', pinned: true, archived: false, unread: true, updatedAt: '2026-01-02T00:00:00Z', runState: 'running' as const },
+    { id: 'project-waiting', title: 'Project waiting', pinned: false, archived: false, unread: true, updatedAt: '2026-01-02T00:00:00Z', workspace: binding, runState: 'waiting' as const },
+    { id: 'project-failed', title: 'Failed conversation', pinned: false, archived: false, updatedAt: '2026-01-02T00:00:00Z', workspace: { ...binding, projectId: 'failed-project' }, runState: 'error' as const },
+    { id: 'qq-channel', title: 'QQ relay chat', pinned: false, archived: false, unread: true, updatedAt: '2026-01-02T00:00:00Z', origin: { moduleId: 'qq-id', name: 'qq' }, runState: 'running' as const },
     ...Array.from({ length: 40 }, (_, i) => ({ id: `row-${i}`, title: `Sidebar conversation ${i}`, pinned: false, updatedAt: '2026-01-01T00:00:00Z', workspace: i === 0 ? binding : undefined, archived: false })),
     { id: 'archived', title: 'Archived fixture', pinned: false, updatedAt: '2026-01-01T00:00:00Z', archived: true },
   ];
@@ -66,7 +78,7 @@ test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversati
   ];
   const catalog = {
     tools: [{ target: { moduleId: 'files-id', tool: 'read' }, module: 'files', name: 'read', label: 'Read file', description: 'Read workspace file', available: true }],
-    projects: [{ id: 'demo', name: 'Example project', binding }],
+    projects: [{ id: 'demo', name: 'Example project', binding }, { id: 'failed-project', name: 'Failed project', binding }],
     providers: [provider('pi', 'Pi'), provider('remote-gpu-pi', 'GPU · Pi'), provider('remote-offline-pi', 'Offline · Pi', false)],
     configs: {
       pi: { environment: environment('local', 'Local'), models: manyModels, defaultModel: 'openai/gpt-0' },
@@ -245,6 +257,23 @@ test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversati
       await page.waitForSelector('.chat-trace pre', { state: "visible" });
       await assertFits(`${width}×${height} expanded code`);
       assert(await page.$eval('.chat-scroller .renderer-scroll-area', element => element.scrollHeight > element.clientHeight));
+      const single = page.locator('.chat-subagent-card').filter({ hasText: 'Dependency scan' });
+      await single.locator('.chat-trace-trigger').click();
+      await single.getByText('Scan dependencies', { exact: true }).waitFor();
+      const batch = page.locator('.chat-subagent-card').filter({ hasText: /1\/2/ });
+      await batch.locator('.chat-trace-trigger').click();
+      await batch.getByRole('button', { name: /Audit/ }).click();
+      const sheet = page.getByRole('dialog');
+      await sheet.getByRole('heading', { name: 'Audit', exact: true }).waitFor();
+      assert.equal(await sheet.getByRole('button', { name: /Stop subagent|停止此子代理/ }).count(), 0);
+      if (width < 768) await sheet.locator('select').selectOption('verify');
+      else await sheet.getByRole('tab', { name: 'Verify' }).click();
+      await sheet.getByRole('button', { name: /Review request|去审批/ }).waitFor();
+      await sheet.getByRole('button', { name: /Stop subagent|停止此子代理/ }).waitFor();
+      assert(await sheet.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+      await assertFits(`${width}×${height} subagent drawer`);
+      await page.keyboard.press('Escape');
+      await sheet.waitFor({ state: 'hidden' });
     }
     const clickText = (selector: string, label: string) => page.$$eval(selector, (items, text) => {
       const item = items.find(node => node.textContent?.trim() === text) as HTMLElement | undefined;
@@ -280,6 +309,14 @@ test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversati
         assert(sidebarChecks.channelSummary.includes('QQ'), 'QQ channel group visible');
         assert(sidebarChecks.groupStates.includes('waiting') && sidebarChecks.groupStates.includes('running'), 'collapsed project/channel headers show runState');
         assert.equal(sidebarChecks.pinnedDot, 'running');
+        const failedProject = page.locator(`${sidebar} .chat-project details`).filter({ has: page.locator('summary').filter({ hasText: 'Failed project' }) });
+        await failedProject.locator('summary').waitFor({ state: 'visible' });
+        assert.equal(await failedProject.locator('summary .chat-group-state').count(), 0);
+        await failedProject.locator('summary').click();
+        await failedProject.locator('li .chat-run-dot[data-state="error"]').waitFor({ state: 'visible' });
+        for (const marker of ['[data-group="pinned"] button > .chat-unread-dot:first-child', '.chat-project:not(.chat-channel) summary .chat-unread-dot', '.chat-channel summary .chat-unread-dot']) {
+          await page.waitForSelector(`${sidebar} ${marker}`, { state: 'visible' });
+        }
         assert(await page.$eval(sidebar, root => {
           const top = root.querySelector('.chat-sidebar-top')!, footer = root.querySelector('.chat-sidebar-footer')!, scroll = root.querySelector('.chat-sidebar-scroll')!;
           const before = [top.getBoundingClientRect().top, footer.getBoundingClientRect().top];

@@ -44,6 +44,27 @@ test("[WEB-026] inline registration requires a slot match and follows the active
   expect(await f.pages.list(true, "inline")).toEqual([]);
 });
 
+test("Chat slot registrations require their matching surface and permit multiple inline contributors", async () => {
+  const f = await fixture(false);
+  const caller = { kind: "module", module: "alpha", moduleId: "alpha-id", hash: "approved" };
+  const match = { slot: "chat.file-preview" };
+  await expect(f.pages.tool("page-set", { ...input, surface: "inline", match }, caller)).rejects.toThrow("匹配条件");
+  await expect(f.pages.tool("page-set", { ...input, surface: "modal", match: { slot: "chat.markdown-table" } }, caller)).rejects.toThrow("匹配条件");
+  await expect(f.pages.tool("page-set", { ...input, surface: "modal", match: { ...match, tool: "read" } }, caller)).rejects.toThrow();
+  const modal = await f.pages.tool("page-set", { ...input, surface: "modal", match }, caller);
+  expect(await f.pages.list(true, "modal", "chat.file-preview")).toMatchObject([{ ...modal, match }]);
+  const slots = ["chat.markdown-table", "chat.composer-footer", "chat.turn-footer", "chat.model-output-footer", "chat.floating-actions"];
+  for (const slot of slots) {
+    await f.pages.tool("page-set", { ...input, id: slot.slice(5), surface: "inline", match: { slot } }, caller);
+  }
+  await f.pages.tool("page-set", { ...input, surface: "inline", match: { slot: "chat.composer-footer" } },
+    { ...caller, module: "beta", moduleId: "beta-id" });
+  expect(await f.pages.list(true, "inline")).toHaveLength(6);
+  f.modules[0]!.activeHash = "next";
+  expect(await f.pages.list(true, "modal", "chat.file-preview")).toEqual([]);
+  expect(await f.pages.list(true, "inline")).toMatchObject([{ module: "beta", match: { slot: "chat.composer-footer" } }]);
+});
+
 test("navigation discovers all apps once per operation while individual page reads keep filtered discovery", async () => {
   const f = await fixture();
   expect((await f.pages.list()).map(page => `${page.module}/${page.id}`)).toEqual(["alpha/main", "alpha/second", "beta/main", "beta/second"]);

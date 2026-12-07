@@ -116,7 +116,8 @@ localTest("ordinary desktop candidate activation, update and disable stop actual
     // Only the known Author fixture is seeded approved. Both application versions go through real checks.
     const authorFiles = await snapshotModuleMaterial(join(import.meta.dir, "../.."), "chrona-module-author");
     const authorManifest = moduleManifestSchema.parse(JSON.parse(Buffer.from(authorFiles.find(file => file.path === "module.json")!.bytes).toString("utf8")));
-    expect(authorManifest.scopes).toEqual(["modules:submit"]);
+    expect(authorManifest.admin).toBe(true);
+    expect(authorManifest.uses).toContain("modules.*");
     expect(authorManifest.model).toBeUndefined();
     const hash = await storeVersionMaterial(platform, authorFiles);
     await checkoutModule(platform, `store/${hash}`, authorFiles);

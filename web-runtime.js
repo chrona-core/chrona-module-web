@@ -6452,11 +6452,24 @@ var inlineReact = /__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRA
 var pageCustomCssLimit = 64 * 1024;
 var pageJavascriptLimit = 256 * 1024;
 
+// extension-slots.ts
+var additiveInlineSlots = [
+  "chat.composer-footer",
+  "chat.turn-footer",
+  "chat.model-output-footer",
+  "chat.floating-actions"
+];
+function resolveModalSlot(pages, slot) {
+  const matches = pages?.filter((page) => page.match?.slot === slot);
+  return matches?.length === 1 ? matches[0] : undefined;
+}
+
 // pages.ts
 var slug = string2().regex(/^[a-z][a-z0-9-]{0,40}$/);
-var inlineMatch = discriminatedUnion("slot", [
+var pageMatch = discriminatedUnion("slot", [
   object({ slot: literal("chat.markdown-code"), language: string2().regex(/^[a-z0-9_+-]{1,64}$/) }).strict(),
-  object({ slot: literal("chat.tool-result"), tool: string2().regex(/^[a-zA-Z0-9_.:-]{1,200}$/) }).strict()
+  object({ slot: literal("chat.tool-result"), tool: string2().regex(/^[a-zA-Z0-9_.:-]{1,200}$/) }).strict(),
+  object({ slot: _enum(["chat.markdown-table", ...additiveInlineSlots, "chat.file-preview"]) }).strict()
 ]);
 var vendorJavascriptFile = /^vendor-(?:0|[1-9]\d*)\.js$/;
 var pageDefinition = object({
@@ -6464,7 +6477,7 @@ var pageDefinition = object({
   title: string2().trim().min(1).max(80),
   layout: _enum(["document", "workspace"]).default("document"),
   surface: _enum(["page", "modal", "inline"]).optional(),
-  match: inlineMatch.optional(),
+  match: pageMatch.optional(),
   description: string2().trim().max(160).optional(),
   icon: slug.optional(),
   javascript: string2().min(1),
@@ -6491,8 +6504,9 @@ function pageErrors(input) {
   if (!parsed.success)
     return parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
   const { surface, match, javascript, css, vendorCss, vendorJavascript = {} } = parsed.data;
-  if (surface === "inline" !== Boolean(match))
-    return ["\u4EC5\u5185\u8054\u7EC4\u4EF6\u5FC5\u987B\u58F0\u660E\u5339\u914D\u6761\u4EF6"];
+  if (match?.slot === "chat.file-preview" ? surface !== "modal" : surface === "inline" !== Boolean(match)) {
+    return ["\u7EC4\u4EF6\u5FC5\u987B\u58F0\u660E\u4E0E\u5448\u73B0\u7C7B\u578B\u5BF9\u5E94\u7684\u5339\u914D\u6761\u4EF6"];
+  }
   if (Buffer.byteLength(javascript) > pageJavascriptLimit)
     return ["\u9875\u9762 JavaScript \u4E0D\u5F97\u8D85\u8FC7 256 KiB"];
   if (Buffer.byteLength(css ?? "") > pageCustomCssLimit)
@@ -6633,10 +6647,11 @@ function createPages(deps) {
         throw fail(`Unknown tool ${name}`, "not_found");
       });
     },
-    list(withRevision = false, surface = "page") {
+    list(withRevision = false, surface = "page", slot) {
       return read(async () => {
         const states = await modules(), tools = listTools(deps);
-        const results = await Promise.allSettled((await load()).filter((page) => (page.surface ?? "page") === surface).map(async (page) => {
+        const candidates = (await load()).filter((page) => (page.surface ?? "page") === surface && (!slot || page.match?.slot === slot));
+        const results = await Promise.allSettled(candidates.map(async (page) => {
           try {
             await validate(page, states, tools);
           } catch (error) {
@@ -6679,7 +6694,8 @@ async function describeCatalog(options = {}) {
     'Import { buildChronaPage } from "@chrona/web-ui/build-page" in build.ts to bundle a default React component wrapped with defineChronaPage. Import UI and data hooks from "@chrona/web-ui". The browser import map supplies React, React DOM, Query and icons.',
     "author.template variant:page supplies complete locked sources and workspace shims (.chrona/, bunfig.toml, tsconfig.json) and writes dist/page.js with bun run build.",
     "Keep list rows compact (ItemRow: max 1 inline primary button + RowActionMenu \u22EF for secondary/destructive actions), cap feeds with BoundedList, and collapse healthy/empty states to a single-line StatusBanner.",
-    "Register page-set {id,title,description?,icon?,layout,surface?,match?,javascript,css?,vendorCss?,vendorJavascript?,props?,tools?,content?} from the active version. Use the module settings tool for management settings, and verify both themes, both languages, and 1440\xD7900, 1024\xD7768 and 390\xD7844 viewports."
+    "Register page-set {id,title,description?,icon?,layout,surface?,match?,javascript,css?,vendorCss?,vendorJavascript?,props?,tools?,content?} from the active version. Use the module settings tool for management settings, and verify both themes, both languages, and 1440\xD7900, 1024\xD7768 and 390\xD7844 viewports.",
+    "Use surface:modal with match.slot chat.file-preview for the Chat file preview. Use surface:inline for Chat Markdown code, tool results, Markdown tables, composer footer, turn footer, model output footer and floating actions. See docs/web-executable-components.md for exact slot IDs, payloads and fallback behavior."
   ] };
   if (!options.sdk)
     return base;
@@ -9810,11 +9826,15 @@ async function apiResponse(request, path) {
   }
 }
 var serveStatic = webAssets(chrona.paths.module);
+async function filePreviewPage() {
+  const slot = "chat.file-preview";
+  return resolveModalSlot(await pages.list(true, "modal", slot), slot);
+}
 async function serve(request) {
   const path = new URL(request.url).pathname;
   if (path === "/api/web/file-preview" && request.method === "POST") {
     try {
-      if (!await pages.get("file-viewer", "preview"))
+      if (!await filePreviewPage())
         return Response.json({ code: "unavailable" }, { status: 503 });
       return await filePreview.open(request);
     } catch (error) {
@@ -9824,7 +9844,7 @@ async function serve(request) {
   const preview = /^\/api\/web\/file-preview\/([0-9a-f-]{36})$/.exec(path);
   if (preview && request.method === "GET") {
     try {
-      if (!await pages.get("file-viewer", "preview"))
+      if (!await filePreviewPage())
         return Response.json({ code: "unavailable" }, { status: 503 });
       return await filePreview.content(request, preview[1]);
     } catch (error) {

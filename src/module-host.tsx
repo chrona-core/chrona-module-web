@@ -1,19 +1,13 @@
 import { createContext, useContext, useEffect, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import { keepPreviousData, useMutation, useQuery, type UseMutationOptions, type UseQueryOptions } from "@tanstack/react-query";
 import { getLocale, subscribeLocale } from "./locale";
+import type { ChatFilePreviewInput, InlineInput, ModalMatch } from "../extension-slots";
 
 export type Args = Record<string, unknown>;
 export type ModuleEvent = { type: "module.event"; moduleId: string; module: string; topic: string; payload: unknown; at: string };
-export type ModuleModalRequest = {
-  module: string; id: string; title?: string; description?: string; size?: "md" | "lg" | "xl";
-  props?: Args; fallbackCopyText?: string;
-};
-export type InlineMatch =
-  | { slot: "chat.markdown-code"; language: string }
-  | { slot: "chat.tool-result"; tool: string };
-export type InlineInput =
-  | { slot: "chat.markdown-code"; language: string; source: string }
-  | { slot: "chat.tool-result"; tool: string; callId?: string; text: string; error: boolean };
+type ModuleModalOptions = { title?: string; description?: string; size?: "md" | "lg" | "xl"; fallbackCopyText?: string };
+export type ModuleModalRequest = ModuleModalOptions & { module: string; id: string; props?: Args };
+export type ModuleModalSlotRequest = ModuleModalOptions & ModalMatch & { props: ChatFilePreviewInput };
 export type ModuleHost = {
   module: string; moduleId: string; hash: string; id: string; revision: string;
   props: Args;
@@ -22,6 +16,7 @@ export type ModuleHost = {
   contentUrl(ref: string): string;
   openSettings?: () => void;
   openModal?: (request: ModuleModalRequest) => void;
+  openModalSlot?: (request: ModuleModalSlotRequest) => void;
   closeModal?: () => void;
   renderInline?: (input: InlineInput, fallback: ReactNode) => ReactNode;
 };
@@ -32,13 +27,13 @@ export function useModuleHost() {
   if (!host) throw new Error("A module host is required");
   return host;
 }
-export function InlineRenderer({ input, fallback }: { input: InlineInput; fallback: ReactNode }) {
+export function InlineRenderer({ input, fallback = null }: { input: InlineInput; fallback?: ReactNode }) {
   const host = useContext(ModuleHostContext);
   return host?.renderInline ? host.renderInline(input, fallback) : fallback;
 }
 export function useModuleModal() {
-  const { openModal, closeModal } = useModuleHost();
-  return { openModal, closeModal };
+  const { openModal, openModalSlot, closeModal } = useModuleHost();
+  return { openModal, openModalSlot, closeModal };
 }
 export const defineChronaPage = (component: ComponentType) => component;
 const watchers = new Set<(event: ModuleEvent) => void>();
