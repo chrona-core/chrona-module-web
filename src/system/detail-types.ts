@@ -1,4 +1,7 @@
-import type { ModuleOrigin, ModuleCapabilities } from "@chrona/contracts/steward";
+import type { ChronaCalls } from "chrona";
+type ModuleEntry = Extract<ChronaCalls["modules.list"]["output"]["items"][number], { origin: string }>;
+type ModuleOrigin = ModuleEntry["origin"];
+type ModuleCapabilities = ModuleEntry["capabilities"];
 export type Secret = { name: string; label?: string; description?: string; configured: boolean; updatedAt?: string; fields: { name: string; label: string; description?: string; saved: boolean; optional?: boolean; plain?: boolean }[]; savedFields?: string[]; extraFields?: { saved: string[]; label: string; valueLabel: string; description?: string }; oauth?: { provider: string; scopes: string[]; accounts?: boolean; authorized: string[] } };
 export type Model = { tier: string; target?: { model: string; thinking?: string }; today: { calls: number; inputTokens: number; outputTokens: number }; dailyCap?: number };
 export type Permissions = { module: string; secrets: Secret[]; model: Model | null; capabilities: string[]; grants: { id: string; action: string; mode: string; once?: boolean }[]; approvals: { title: string; status: string; createdAt: string }[] };

@@ -164,7 +164,7 @@ async function moduleSettings(moduleId: string, body?: Args) {
     return { supported: false, credentials };
   }
   const result = await applicationCall(target, action, { expectedTarget: { moduleId, ...(reference?.source?.hash ? { hash: reference.source.hash } : {}) } });
-  const resultOnly = action.action === "item-action" || action.action === "validate";
+  const resultOnly = action.action === "item-action" || action.action === "validate" || action.action === "test-connection";
   const response = (resultOnly ? settingsActionResult : declarativeSettingsView).safeParse(result);
   if (!response.success) throw Object.assign(new Error("模块设置响应格式无效"), { code: "unavailable" });
   return resultOnly ? response.data : { supported: true, credentials, view: response.data };

@@ -1,6 +1,6 @@
 // @bun
 // index.ts
-import { applicationCall, chrona, on, readItems as readItems5 } from "chrona";
+import { applicationCall, chrona, on, onDisconnect, readItems as readItems5 } from "chrona";
 
 // node_modules/zod/v4/core/core.js
 var NEVER = Object.freeze({
@@ -4392,7 +4392,8 @@ var settingsAction = discriminatedUnion("action", [
   upsert,
   remove,
   object({ action: literal("validate"), input: discriminatedUnion("action", [write, upsert, remove]) }).strict(),
-  object({ action: literal("item-action"), collection: key, itemKey: key, actionId: key }).strict()
+  object({ action: literal("item-action"), collection: key, itemKey: key, actionId: key }).strict(),
+  object({ action: literal("test-connection") }).strict()
 ]);
 var settingsActionResult = object({ ok: boolean2(), message: string2(), credentialField: key.optional(), view: settingsView.optional() });
 
@@ -8971,7 +8972,8 @@ function createAttemptLimiter(now) {
 }
 async function createBrowserAuth(options) {
   const publicOrigin = options.publicUrl ? new URL(options.publicUrl).origin : undefined;
-  const isSameOrigin = (request) => isBrowserAuthSameOrigin(request, publicOrigin);
+  const originFor = (request) => options.remoteOrigin?.(request) ?? publicOrigin;
+  const isSameOrigin = (request) => isBrowserAuthSameOrigin(request, originFor(request));
   const now = options.now ?? Date.now, store = await createBrowserAuthStore(options.dataDir, now);
   const router = new Hono2, allowAttempt = createAttemptLimiter(now);
   const receiptPath = join3(options.dataDir, "web-setup.json");
@@ -9040,7 +9042,7 @@ async function createBrowserAuth(options) {
         return c.json({ error: error.message }, error.status);
       throw error;
     }
-    cookie(c, "", true, publicOrigin);
+    cookie(c, "", true, originFor(c.req.raw));
     return c.json({ ok: true });
   });
   for (const operation of ["setup", "login", "password"])
@@ -9070,7 +9072,7 @@ async function createBrowserAuth(options) {
           token = await store.login(parsed.data.password);
         else
           token = await store.change(sessionToken(c), parsed.data.currentPassword, parsed.data.password);
-        cookie(c, token, false, publicOrigin);
+        cookie(c, token, false, originFor(c.req.raw));
         if (operation === "setup" && getCookie(c, SETUP_COOKIE))
           setupCookie(c, "", 0);
         return c.json({ ok: true });
@@ -9127,8 +9129,10 @@ async function readWebHostConfiguration(dataDir) {
   }
   return configurationSchema.parse(JSON.parse(text));
 }
-async function createWebRequestHandler(options) {
-  const auth = await createBrowserAuth(options), app = new Hono2;
+async function createWebHttp(options) {
+  const remoteRequests = new WeakMap;
+  const auth = await createBrowserAuth({ ...options, remoteOrigin: (request) => remoteRequests.get(request) });
+  const app = new Hono2;
   app.route("/api/web/auth", auth.router);
   app.get("/api/web/bootstrap", async (context) => {
     context.header("Cache-Control", "no-store");
@@ -9141,7 +9145,51 @@ async function createWebRequestHandler(options) {
   });
   app.use("/api/web/*", apiKeyAuth({ apiKey: options.apiKey, browserAuth: auth }));
   app.all("*", (context) => options.serve(context.req.raw));
-  return (request, env) => app.fetch(request, env);
+  const handle = (request, env) => app.fetch(request, env);
+  let remote;
+  return {
+    handle,
+    closeRemote() {
+      remote?.server.stop(true);
+      remote = undefined;
+    },
+    openRemote(origin, cloudflare = false) {
+      const url = new URL(origin);
+      const tailscale = /^[a-z0-9-]+\.[a-z0-9-]+\.ts\.net$/.test(url.hostname) && ["", "8443", "10000"].includes(url.port);
+      const accessHost = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z][a-z0-9-]*$/.test(url.hostname) && !url.port;
+      if (origin !== url.origin || url.protocol !== "https:" || !(cloudflare ? accessHost : tailscale)) {
+        throw new Error("Expected a supported Device Access HTTPS origin");
+      }
+      if (!auth.passwordSet())
+        throw new Error("Set a Chrona Web password before enabling public access");
+      if (remote && remote.origin !== origin)
+        throw new Error("Another remote Web origin is already configured");
+      if (remote)
+        return remote.server.port;
+      const server = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        idleTimeout: 30,
+        maxRequestBodySize: 21 * 1024 * 1024,
+        fetch(request, socket) {
+          const { pathname } = new URL(request.url);
+          if (request.headers.get("x-forwarded-host") !== url.host || request.headers.get("x-forwarded-proto") !== "https") {
+            return new Response(null, { status: 421 });
+          }
+          if (pathname.startsWith("/api/") && !pathname.startsWith("/api/web/") || pathname === "/api/web/auth/setup" || pathname === "/api/web/auth/setup-link") {
+            return new Response(null, { status: 404 });
+          }
+          const headers = new Headers(request.headers);
+          headers.delete("authorization");
+          const incoming = new Request(request, { headers });
+          remoteRequests.set(incoming, origin);
+          return handle(incoming, { server: socket });
+        }
+      });
+      remote = { origin, server };
+      return server.port;
+    }
+  };
 }
 
 // web-assets.ts
@@ -9529,6 +9577,17 @@ var pages = createPages({
 on("tool", async (event) => {
   if (event.id === "today")
     return { result: event.caller ? await todayView(call, recentChat) : { ignored: "no caller" } };
+  if (event.id === "remote-entry") {
+    if (event.caller?.kind !== "module" || event.caller.module !== "device-access") {
+      throw Object.assign(new Error("Device Access module required"), { code: "forbidden" });
+    }
+    const { origin, cloudflare } = object({ origin: string2().nullable(), cloudflare: boolean2().optional() }).strict().parse(event.args);
+    if (origin === null) {
+      webHttp.closeRemote();
+      return { result: { port: null } };
+    }
+    return { result: { port: webHttp.openRemote(origin, cloudflare) } };
+  }
   if (event.id === "publish") {
     const caller = event.caller;
     if (caller?.kind !== "module" || !caller.module || !caller.moduleId)
@@ -9603,7 +9662,7 @@ async function moduleSettings(moduleId, body) {
     return { supported: false, credentials };
   }
   const result = await applicationCall(target, action, { expectedTarget: { moduleId, ...reference?.source?.hash ? { hash: reference.source.hash } : {} } });
-  const resultOnly = action.action === "item-action" || action.action === "validate";
+  const resultOnly = action.action === "item-action" || action.action === "validate" || action.action === "test-connection";
   const response = (resultOnly ? settingsActionResult : settingsView).safeParse(result);
   if (!response.success)
     throw Object.assign(new Error("\u6A21\u5757\u8BBE\u7F6E\u54CD\u5E94\u683C\u5F0F\u65E0\u6548"), { code: "unavailable" });
@@ -9876,4 +9935,6 @@ async function bootstrap() {
   ]);
   return { modules, pages, today, runs, runtime, recentChat: chat };
 }
-chrona.serve(await createWebRequestHandler({ dataDir: chrona.paths.data, ...await readWebHostConfiguration(chrona.paths.data), serve, bootstrap }));
+var webHttp = await createWebHttp({ dataDir: chrona.paths.data, ...await readWebHostConfiguration(chrona.paths.data), serve, bootstrap });
+onDisconnect(webHttp.closeRemote);
+chrona.serve(webHttp.handle);

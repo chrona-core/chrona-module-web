@@ -9,7 +9,7 @@ import { Detail, type DetailRoute } from "./detail";
 import { Card } from "../ui";
 export type SystemParams =
   | { name: "today" | "apps" | "settings" | "system-apps" }
-  | { name: "providers"; provider: string | null }
+  | { name: "providers"; provider: string | null; onboarding?: boolean }
   | { name: "login"; message?: string; messageValues?: Record<string, unknown>; mode?: LoginMode }
   | { name: "activity"; module: string; system?: boolean }
   | { name: "chat-unavailable" | "error"; message: string }
@@ -26,7 +26,7 @@ export function SystemPage({ params }: { params: SystemParams }) {
     case "settings":
       return <div className="system-settings"><Settings /></div>;
     case "providers":
-      return <div className="system-settings"><ProviderSettings selected={params.provider} /></div>;
+      return <div className="system-settings"><ProviderSettings selected={params.provider} onboarding={params.onboarding} /></div>;
     case "login":
       return <LoginPage message={params.message} messageValues={params.messageValues} mode={params.mode} />;
     case "activity":

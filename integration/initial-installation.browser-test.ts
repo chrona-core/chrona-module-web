@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { sqliteRuntimeLockPath } from "../../Chrona/packages/db/src/sqlite-runtime-lock";
 import { moduleInstallResultSchema } from "../../Chrona/packages/contracts/src/steward/module-lifecycle";
 import { expect, test, viewports } from "../browser-test.fixture";
@@ -45,13 +45,16 @@ test("[SETUP-011] a link issued by offline Setup expires, can be reissued, and s
     const receipt = JSON.parse(await readFile(receiptPath, "utf8"));
     await writeFile(receiptPath, JSON.stringify({ ...receipt, expiresAt: Date.now() - 1 }), { mode: 0o600 });
     expect((await expired.reuse()).status()).toBe(403);
+    await page.goto(expired.link.href);
+    await expect(page.getByText("chrona setup --login-link", { exact: true })).toBeVisible();
     const stopped = await expired.server.stop();
     expect(stopped.code, stopped.stderr).toBe(0);
     expect(stopped.stdout).toContain("停服后运行 chrona setup --login-link");
     const valid = await issue();
     expect(valid.token === expired.token).toBe(false);
+    await page.goto("about:blank");
     await page.goto(valid.link.href);
-    await expect(page.getByRole("heading", { name: "Set sign-in password" })).toBeVisible();
+    await expect(page.getByLabel("New password", { exact: true })).toBeVisible();
     expect((await valid.reuse()).status()).toBe(403);
     await page.getByLabel("New password", { exact: true }).fill("synthetic-setup-link-password");
     await page.getByLabel("Confirm new password", { exact: true }).fill("synthetic-setup-link-password");
@@ -66,6 +69,94 @@ test("[SETUP-011] a link issued by offline Setup expires, can be reissued, and s
     expect(rejected.code).toBe(1);
     expect(rejected.stderr).toContain("首次登录链接不能用于重置密码");
   } finally { await instance.dispose(); }
+});
+
+test("[DIRECT-001] [DIRECT-002] first sign-in configures a direct model and receives a Chat reply", async ({ page }, info) => {
+  test.skip(process.platform === "win32", "The CLI fixture uses POSIX signals");
+  test.setTimeout(120_000);
+  const instance = await createInitialInstallationInstance("chrona-direct-first-run-", 1);
+  const requests: { model: string; messages: { role: string; content: string }[] }[] = [];
+  const model = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
+    if (new URL(request.url).pathname !== "/v1/chat/completions") return new Response(null, { status: 404 });
+    if (request.headers.get("authorization") !== "Bearer synthetic-direct-key") return new Response(null, { status: 401 });
+    requests.push(await request.json() as typeof requests[number]);
+    const text = ["OK", "A reply from the direct provider.", "A second reply from the direct provider."][requests.length - 1];
+    return Response.json({ choices: [{ message: { content: text } }],
+      usage: { prompt_tokens: 10, completion_tokens: 8 } });
+  } });
+  try {
+    await instance.prepareReleases({ direct: resolve(import.meta.dir, "../../chrona-module-direct"), chat: resolve(import.meta.dir, "../../chrona-module-chat") });
+    const empty = instance.start();
+    await expect.poll(async () => { try { return (await instance.get("/ready")).status; } catch { return 0; } }).toBe(200);
+    expect((await empty.stop()).code).toBe(0);
+    for (const name of ["web", "direct", "chat"]) {
+      const pending = moduleInstallResultSchema.parse(await instance.admin("install", name));
+      if (pending.status === "pending_approval") {
+        await instance.admin("approve", pending.approvalId!);
+        expect(moduleInstallResultSchema.parse(await instance.admin("install", name, "--request-key", pending.requestKey)).status).toBe("installed");
+      } else expect(pending.status, name).toBe("installed");
+    }
+    const web = (await instance.admin<Module[]>("modules")).find(row => row.name === "web")!;
+    const data = join(instance.dataDir, "platform", "data", web.id);
+    await mkdir(data, { recursive: true, mode: 0o700 });
+    await writeFile(join(data, "web-host.json"), JSON.stringify({ publicUrl: instance.origin, requireSetupLink: true }), { mode: 0o600 });
+    await instance.prepareSetup();
+    const server = instance.start("setup", "--login-link", "--no-open");
+    const link = new URL((await server.setupLink)!);
+    link.searchParams.set("provider", "direct");
+    await page.goto(link.href);
+    await page.getByLabel("New password", { exact: true }).fill("synthetic-direct-password");
+    await page.getByLabel("Confirm new password", { exact: true }).fill("synthetic-direct-password");
+    await page.getByRole("button", { name: "Set password and sign in" }).click();
+    const heading = page.getByRole("heading", { name: "Finish setup to start chatting" });
+    await expect(heading).toBeVisible();
+    const guide = page.getByRole("region", { name: "Finish setup to start chatting" });
+    await guide.getByRole("button", { name: "Configure", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("API Key").fill("synthetic-wrong-key");
+    await dialog.getByLabel("Model ID").fill("fixture-model");
+    await dialog.getByLabel("Base URL").fill(new URL("/v1", model.url).href);
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(dialog.getByText("Saved.", { exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await guide.getByRole("button", { name: "Test connection" }).click();
+    await expect(guide.getByText("The model service rejected authentication. Check the API key and model permissions.")).toBeVisible();
+    await guide.getByRole("button", { name: "Configure", exact: true }).click();
+    await dialog.getByLabel("API Key").fill("synthetic-direct-key");
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(dialog.getByText("Saved.", { exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await guide.getByRole("button", { name: "Test connection" }).click();
+    await expect(guide.getByText("Model connection verified")).toBeVisible();
+    await expect(page.getByText("Default model: fixture-model · 1 available models")).toBeVisible();
+    for (const language of ["en", "zh-CN"]) {
+      for (const theme of ["light", "dark"]) {
+        await page.evaluate(({ language, theme }) => {
+          localStorage.setItem("chrona.web.language", language);
+          localStorage.setItem("chrona.theme", theme);
+        }, { language, theme });
+        await page.reload();
+        await expect(page.getByRole("heading", { name: language === "en" ? "Finish setup to start chatting" : "完成最后一步即可开始对话" })).toBeVisible();
+        for (const viewport of viewports) {
+          await page.setViewportSize(viewport);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+          if (language === "zh-CN" && theme === "dark" && viewport.width === 390) {
+            await page.screenshot({ path: info.outputPath("onboarding-390-dark-zh.png") });
+          }
+        }
+      }
+    }
+    await page.getByRole("link", { name: "前往对话" }).click();
+    await page.locator(".chat-composer textarea").fill("Hello from onboarding");
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    await expect(page.getByText("A reply from the direct provider.", { exact: true })).toBeVisible({ timeout: 20_000 });
+    await page.locator(".chat-composer textarea").fill("A second turn");
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    await expect(page.getByText("A second reply from the direct provider.", { exact: true })).toBeVisible({ timeout: 20_000 });
+    expect(requests).toHaveLength(3);
+    expect(requests[2]?.messages).toEqual(expect.arrayContaining([{ role: "user", content: "Hello from onboarding" }, { role: "assistant", content: "A reply from the direct provider." }]));
+    expect(requests.map(request => request.model)).toEqual(Array(3).fill("fixture-model"));
+  } finally { model.stop(true); await instance.dispose(); }
 });
 
 test("[JOURNEY-008] E01 installs approved applications and restores access through the CLI", async ({ page, context }) => {
@@ -116,7 +207,7 @@ test("[JOURNEY-008] E01 installs approved applications and restores access throu
       await stop(server);
     });
 
-    const { web, example, setupToken } = await test.step("Install fixed Web and example material only after approval", async () => {
+    const { web, example, setupToken } = await test.step("Approve privileged Web material and install the example app", async () => {
       const hashes = await instance.prepareReleases();
       const installed = async (name: keyof typeof hashes) => {
         const pending = await install(name);
@@ -134,7 +225,10 @@ test("[JOURNEY-008] E01 installs approved applications and restores access throu
         expect(await instance.admin("approvals")).toEqual([]);
         return receipt;
       };
-      const web = await installed("web"), example = await installed("example-notes");
+      const web = await installed("web");
+      const example = await install("example-notes");
+      expect(example).toMatchObject({ package: "example-notes", hash: hashes["example-notes"], status: "installed",
+        error: null, moduleId: expect.any(String), approvalId: null });
       const data = join(instance.dataDir, "platform", "data", web.moduleId!);
       await mkdir(data, { recursive: true, mode: 0o700 });
       await writeFile(join(data, "web-host.json"), JSON.stringify({ publicUrl: instance.origin, requireSetupLink: true }), { mode: 0o600 });

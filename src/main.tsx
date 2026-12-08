@@ -52,7 +52,11 @@ async function bootstrap() {
     try {
       await request("/auth/setup-link", { method: "POST", body: { token } });
       view = { ...view, authStatus: await request("/auth/status") as Status };
-    } catch (error) { log("setup_link_failed", error); return { ...view, message: "首次设置链接无效、已使用或已过期。请先在安装终端按 Ctrl+C 停止 Chrona，再运行 chrona setup。" }; }
+    } catch (error) {
+      log("setup_link_failed", error);
+      const authStatus = await request("/auth/status") as Status;
+      return { ...view, authStatus, authenticated: authStatus.authenticated, message: authStatus.passwordSet ? undefined : "首次设置链接无效、已使用或已过期。" };
+    }
   }
   if (!view.authStatus.passwordSet && setupKey) view = { ...view, authStatus: await request("/auth/status", { authorization: `Bearer ${setupKey}` }) as Status };
   if (view.authStatus.passwordSet) { setupKey = ""; localStorage.removeItem("chrona.accessKey"); }
@@ -114,7 +118,7 @@ function systemRoute(url: URL): SystemParams {
     return id ? { name: "app", id: decodeURIComponent(id), tab, session: "" } : { name: "system-apps" };
   }
   if (section === "apps") return { name: "apps" };
-  if (path === "/settings/providers") return { name: "providers", provider: url.searchParams.get("provider") };
+  if (path === "/settings/providers") return { name: "providers", provider: url.searchParams.get("provider"), onboarding: url.searchParams.get("onboarding") === "1" };
   if (section === "settings") return { name: "settings" };
   if (section === "activity") return { name: "activity", module: url.searchParams.get("module") ?? "", system: url.searchParams.get("tab") === "system" };
 

@@ -34,6 +34,7 @@ export const settingsAction = z.discriminatedUnion("action", [
   write, upsert, remove,
   z.object({ action: z.literal("validate"), input: z.discriminatedUnion("action", [write, upsert, remove]) }).strict(),
   z.object({ action: z.literal("item-action"), collection: key, itemKey: key, actionId: key }).strict(),
+  z.object({ action: z.literal("test-connection") }).strict(),
 ]);
 export const settingsActionResult = z.object({ ok: z.boolean(), message: z.string(), credentialField: key.optional(), view: settingsView.optional() });
 export type ScalarField = z.infer<typeof scalar>;

@@ -55,17 +55,22 @@ function HostSubtitle({ host }: { host: ProviderHostGroup }) {
   </span>;
 }
 
-export function ProviderSettings({ selected }: { selected: string | null }) {
+export function ProviderSettings({ selected, onboarding = false }: { selected: string | null; onboarding?: boolean }) {
   const t = useTranslation(), action = useAction();
   const providers = useQuery<ProviderDashboardView>("providers");
   const pages = useQuery<RegisteredPage[]>("pages", {}, 30);
   const [drawer, setDrawer] = useState<Drawer>();
+  const [testPassed, setTestPassed] = useState(false);
+  const testConnection = useAction();
   const data = providers.data, hosts = data?.hosts ?? [], drivers = hosts.flatMap(host => host.drivers);
   const remote = data?.remoteModule, chat = data?.chatModule;
   const online = hosts.filter(host => host.drivers.some(driver => driver.available)).length;
   const conversations = drivers.filter(driver => driver.available && driver.capabilities.conversation).length;
   const issues = drivers.some(driver => driver.statusState === "offline" || driver.statusState === "missing_credentials" || driver.modelsError);
   const preferred = data?.preferred && (drivers.find(driver => driver.id === data.preferred)?.name ?? data.preferred);
+  const firstProvider = drivers.find(driver => driver.id === (selected ?? data?.preferred));
+  const chatReady = pages.data?.some(page => page.module === "chat" && page.id === "main");
+  const direct = firstProvider?.id === "direct" && firstProvider.moduleName === "direct";
   const manage = (module: { id: string; name: string }, title: string) => setDrawer({ ...module, title });
   const setDefault = (value: string) => void action.act(async () => {
     if (!chat) return;
@@ -76,10 +81,29 @@ export function ProviderSettings({ selected }: { selected: string | null }) {
     <PageHeader level={1} title={t("模型提供方")} actions={<>
       <a className="ui-button" data-size="sm" href="/settings"><ArrowLeft size={15} aria-hidden="true" />{t("设置")}</a>
       {remote && <Button size="sm" onClick={() => manage(remote, t("管理远端节点"))}><Plus size={15} aria-hidden="true" />{t("管理远端节点")}</Button>}
-      {pages.data?.some(page => page.module === "chat" && page.id === "main") && <a className="ui-button" data-variant="primary" data-size="sm" href="/chat">{t("前往对话")}</a>}
+      {!onboarding && chatReady && <a className="ui-button" data-variant="primary" data-size="sm" href="/chat">{t("前往对话")}</a>}
     </>} />
     <QueryStatus query={providers} />
     {action.error && <p role="alert">{action.error}</p>}
+    {onboarding && data && <SectionPanel title={t("完成最后一步即可开始对话")}>
+      <StatusBanner tone={testPassed ? "success" : firstProvider?.available ? "neutral" : "warning"} title={t(testPassed ? "模型连接测试通过" : direct
+        ? firstProvider.available ? "模型已配置，可测试连接。" : "请配置 API Key 和模型 ID。"
+        : firstProvider?.available ? "模型提供方已就绪。" : firstProvider?.id === "pi" ? "请确认本机已安装 Pi 并完成模型认证。" : "请选择并配置模型提供方。")} />
+      {testConnection.error && <StatusBanner tone="warning" title={t(testConnection.error)} />}
+      <div className="provider-badges">
+        {firstProvider && <Button size="sm" onClick={() => {
+          setTestPassed(false);
+          manage({ id: firstProvider.moduleId, name: firstProvider.moduleName }, t("{{value1}}的设置", { value1: firstProvider.name }));
+        }}>{t("配置")}</Button>}
+        {direct && <Button size="sm" disabled={!firstProvider.available || testConnection.pending} onClick={() => void testConnection.act(async () => {
+          setTestPassed(false);
+          const result = await testConnection.call("module-settings-write", { id: firstProvider.moduleId, input: { action: "test-connection" } }) as { ok: boolean; message: string };
+          if (!result.ok) throw new Error(result.message);
+          setTestPassed(true);
+        })}>{t(testConnection.pending ? "正在测试连接…" : "测试连接")}</Button>}
+        {chatReady && (testPassed || firstProvider?.available) && <a className="ui-button" data-variant="primary" data-size="sm" href="/chat">{t("前往对话")}</a>}
+      </div>
+    </SectionPanel>}
     {data && <StatusBanner tone={issues ? "warning" : "neutral"}
       title={t("在线节点 {{value1}} / {{value2}} · 可用对话提供方 {{value3}} 个", { value1: String(online), value2: String(hosts.length), value3: String(conversations) })}
       action={chat && preferred && !drivers.some(driver => driver.id === data.preferred && driver.registered && driver.capabilities.conversation) ? <Button size="sm" disabled={action.pending} onClick={() => setDefault("")}>{t("恢复自动选择")}</Button> : undefined}>

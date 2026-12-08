@@ -144,7 +144,7 @@ export function DeclarativeSettingsForm({ id, view, declared, refresh }: { id: s
         {scalar.length > 0 && <form method="post" aria-label={t(section.title)} className="declarative-settings-form" key={JSON.stringify(plain.map(field => view.values[field.key]))} onChange={() => dirtySection(section.id, true)} onSubmit={event => {
           event.preventDefault();
           const form = event.currentTarget;
-          const change = { action: "write", values: formValues(plain, form) } as const;
+          const change = { action: "write", values: formValues(plain, form, view.values, true) } as const;
           const groups = new Map<string, [string, HTMLInputElement][]>();
           const inputs = form.querySelectorAll<HTMLInputElement>("[data-settings-secret-name]");
           for (const [index, field] of secrets.entries()) {
@@ -160,7 +160,7 @@ export function DeclarativeSettingsForm({ id, view, declared, refresh }: { id: s
           });
         }}>
           <div className="ui-setting-list">{scalar.map(field => {
-            if (field.kind !== "secret") return <Field key={field.key} field={field} value={view.values[field.key]} pending={action.pending} />;
+            if (field.kind !== "secret") return <Field key={field.key} field={field} value={view.values[field.key]} pending={action.pending} editing />;
             const saved = configured(field.secretName, field.secretField, field.configured);
             return <div className="ui-setting-row" key={field.key}>
               <label className="ui-setting-info" htmlFor={`${id}-${section.id}-${field.key}`}><span className="ui-setting-label">{t(field.label)}</span>{field.description && <small className="ui-setting-desc">{t(field.description)}</small>}</label>
