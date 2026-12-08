@@ -89,9 +89,10 @@ function createAttemptLimiter(now: () => number) {
  * apiKey is used only for first setup; now is an optional clock for isolated expiry/rate-limit tests.
  * Mutations return {ok:true}; errors return {error:string} with 400/401/403/409/413/429.
  */
-export async function createBrowserAuth(options: { dataDir: string; apiKey?: string; publicUrl?: string; requireSetupLink?: boolean; now?: () => number }) {
+export async function createBrowserAuth(options: { dataDir: string; apiKey?: string; publicUrl?: string; requireSetupLink?: boolean; remoteOrigin?: (request: Request) => string | undefined; now?: () => number }) {
   const publicOrigin = options.publicUrl ? new URL(options.publicUrl).origin : undefined;
-  const isSameOrigin = (request: Request) => isBrowserAuthSameOrigin(request, publicOrigin);
+  const originFor = (request: Request) => options.remoteOrigin?.(request) ?? publicOrigin;
+  const isSameOrigin = (request: Request) => isBrowserAuthSameOrigin(request, originFor(request));
   const now = options.now ?? Date.now, store = await createBrowserAuthStore(options.dataDir, now);
   const router = new Hono<{ Bindings: ServerBindings }>(), allowAttempt = createAttemptLimiter(now);
   const receiptPath = join(options.dataDir, "web-setup.json");
@@ -142,7 +143,7 @@ export async function createBrowserAuth(options: { dataDir: string; apiKey?: str
   router.post("/logout", async c => {
     try { await store.logout(sessionToken(c)); }
     catch (error) { if (error instanceof BrowserAuthError) return c.json({ error: error.message }, error.status); throw error; }
-    cookie(c, "", true, publicOrigin);
+    cookie(c, "", true, originFor(c.req.raw));
     return c.json({ ok: true });
   });
   for (const operation of ["setup", "login", "password"] as const) router.post(`/${operation}`, async c => {
@@ -161,7 +162,7 @@ export async function createBrowserAuth(options: { dataDir: string; apiKey?: str
         setupGrant = undefined;
       } else if (operation === "login") token = await store.login(parsed.data.password);
       else token = await store.change(sessionToken(c), (parsed.data as z.infer<typeof changeInput>).currentPassword, parsed.data.password);
-      cookie(c, token, false, publicOrigin);
+      cookie(c, token, false, originFor(c.req.raw));
       if (operation === "setup" && getCookie(c, SETUP_COOKIE)) setupCookie(c, "", 0);
       return c.json({ ok: true });
     } catch (error) {

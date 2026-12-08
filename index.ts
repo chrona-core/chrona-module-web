@@ -1,4 +1,4 @@
-import { applicationCall, chrona, on, readItems } from "chrona";
+import { applicationCall, chrona, on, onDisconnect, readItems } from "chrona";
 import { z } from "zod";
 import { settingsAction, settingsActionResult, settingsView as declarativeSettingsView } from "./declarative-settings";
 import { createPages, pageToolNames, vendorJavascriptFile, type Caller, type ModuleState, type PageTool } from "./pages";
@@ -6,7 +6,7 @@ import { todayView } from "./today";
 import { settingsView, updateSettings } from "./settings";
 import { appOverview, systemApps } from "./app-overview";
 import { decodeBase64 } from "./attachments";
-import { createWebRequestHandler, readWebHostConfiguration } from "./http";
+import { createWebHttp, readWebHostConfiguration } from "./http";
 import { webAssets } from "./web-assets";
 import { providerDashboard } from "./provider-dashboard";
 import { createFilePreview } from "./file-preview";
@@ -87,6 +87,17 @@ const pages = createPages({ dataDir: chrona.paths.data, moduleDir: chrona.paths.
 on("tool", async (event: { id: string; args: Args; caller?: Caller }) => {
   // Chrona records the caller of every routed call; only the build's smoke start sends a tool event without one.
   if (event.id === "today") return { result: event.caller ? await todayView(call, recentChat) : { ignored: "no caller" } };
+  if (event.id === "remote-entry") {
+    if (event.caller?.kind !== "module" || event.caller.module !== "device-access") {
+      throw Object.assign(new Error("Device Access module required"), { code: "forbidden" });
+    }
+    const { origin, cloudflare } = z.object({ origin: z.string().nullable(), cloudflare: z.boolean().optional() }).strict().parse(event.args);
+    if (origin === null) {
+      webHttp.closeRemote();
+      return { result: { port: null } };
+    }
+    return { result: { port: webHttp.openRemote(origin, cloudflare) } };
+  }
   if (event.id === "publish") {
     const caller = event.caller;
     if (caller?.kind !== "module" || !caller.module || !caller.moduleId) throw Object.assign(new Error("Module identity required"), { code: "forbidden" });
@@ -396,4 +407,6 @@ async function bootstrap() {
   return { modules, pages, today, runs, runtime, recentChat: chat };
 }
 
-chrona.serve(await createWebRequestHandler({ dataDir: chrona.paths.data, ...await readWebHostConfiguration(chrona.paths.data), serve, bootstrap }));
+const webHttp = await createWebHttp({ dataDir: chrona.paths.data, ...await readWebHostConfiguration(chrona.paths.data), serve, bootstrap });
+onDisconnect(webHttp.closeRemote);
+chrona.serve(webHttp.handle);

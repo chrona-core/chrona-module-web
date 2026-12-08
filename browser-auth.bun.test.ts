@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
 import { createBrowserAuth } from "./browser-auth";
+import { createWebHttp } from "./http";
 import { createBrowserAuthStore, SESSION_MAX_AGE_SECONDS } from "./browser-auth-store";
 import { apiKeyAuth } from "./browser-auth-middleware";
 import type { ServerBindings } from "./request-peer";
@@ -22,6 +23,36 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
   if (previousKey === undefined) delete process.env.API_KEY; else process.env.API_KEY = previousKey;
 });
+test.each([
+  ["https://host.example.ts.net:8443", false],
+  ["https://chrona.example.com", true],
+] as const)("[DEVICE-004] %s serves only password-authenticated Web at its exact HTTPS origin", async (remote, cloudflare) => {
+  const web = await createWebHttp({ dataDir: root, publicUrl: origin, apiKey: "synthetic-key",
+    serve: async () => new Response("chrona") });
+  const login = (target: string, operation: string, extra?: HeadersInit) => new Request(`${target}/api/web/auth/${operation}`, {
+    method: "POST", headers: { origin: target, "content-type": "application/json", ...extra }, body: JSON.stringify({ password }),
+  });
+  expect(() => web.openRemote(remote, cloudflare)).toThrow("password");
+  const setup = await web.handle(login(origin, "setup", { authorization: "Bearer synthetic-key" }));
+  expect(setup.status).toBe(200);
+  if (cloudflare) expect(() => web.openRemote(remote)).toThrow("HTTPS origin");
+  const port = web.openRemote(remote, cloudflare);
+  const local = `http://127.0.0.1:${port}`;
+  const forwarded = { "x-forwarded-host": new URL(remote).host, "x-forwarded-proto": "https" };
+  try {
+    expect((await fetch(`${local}/api/web/auth/status`)).status).toBe(421);
+    expect((await fetch(`${local}/api/other/tool`, { headers: forwarded })).status).toBe(404);
+    expect((await fetch(`${local}/api/web/auth/setup-link`, { headers: forwarded, method: "POST" })).status).toBe(404);
+    expect((await fetch(`${local}/api/web/data`, { headers: { ...forwarded, authorization: "Bearer synthetic-key" } })).status).toBe(401);
+    expect((await fetch(`${local}/api/web/auth/login`, { method: "POST", headers: { ...forwarded, origin } })).status).toBe(403);
+    const signedIn = await fetch(login(local, "login", { ...forwarded, origin: remote }));
+    expect(signedIn.status).toBe(200);
+    expect(signedIn.headers.get("set-cookie")).toContain("Secure");
+    expect(await (await fetch(`${local}/api/web/data`, { headers: { ...forwarded, cookie: cookieOf(signedIn) } })).text()).toBe("chrona");
+    expect((await web.handle(login(origin, "login"))).status).toBe(200);
+  } finally { web.closeRemote(); }
+});
+
 function cookieOf(response: Response) { return response.headers.get("set-cookie")!.split(";", 1)[0]!; }
 async function fixture(apiKey?: string, publicUrl?: string, requireSetupLink = false) {
   let time = 1_800_000_000_000;

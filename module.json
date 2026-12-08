@@ -242,6 +242,16 @@
       }
     },
     {
+      "name": "remote-entry",
+      "description": "Open or close the password-protected loopback Web entry for Device Access.",
+      "visibility": ["modules"],
+      "agentTool": false,
+      "agentCallable": false,
+      "idempotent": true,
+      "parameters": {"type":"object","properties":{"origin":{"type":["string","null"]},"cloudflare":{"type":"boolean"}},"required":["origin"]},
+      "output": {"type":"object","properties":{"port":{"type":["number","null"]}},"required":["port"],"additionalProperties":false}
+    },
+    {
       "name": "page-set",
       "agentCallable": false,
       "agentTool": false,
