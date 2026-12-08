@@ -1,5 +1,5 @@
-import { useState, type FormEvent, type ReactNode } from "react";
-import { Ellipsis } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Check, Copy, Ellipsis } from "lucide-react";
 import { Menu } from "@base-ui/react/menu";
 import { Toast } from "@base-ui/react/toast";
 import { Button, Disclosure } from "./controls";
@@ -35,11 +35,31 @@ export function StatCard({ label, value, children }: { label: string; value: Rea
 export const SplitWorkspace = Workspace;
 export function CodeBlock({ code, lineNumbers }: { code: string; lineNumbers?: boolean }) {
   const t = useTranslation();
-  const [status, setStatus] = useState("");
-  return <div className="ui-code"><Button size="xs" onClick={async () => {
-    try { await navigator.clipboard.writeText(code); setStatus(t("已复制")); }
-    catch (error) { console.error(JSON.stringify({ component: "web", event: "copy_failed", error: String(error) })); setStatus(t("复制失败")); }
-  }}>{t("复制")}</Button><span role="status">{status}</span><pre><code>{lineNumbers ? code.split("\n").map((line, index) => <span key={index}><i aria-hidden="true">{index + 1}</i>{line}{"\n"}</span>) : code}</code></pre></div>;
+  const [status, setStatus] = useState<"已复制" | "复制失败">();
+  const resetTimer = useRef<number>(undefined);
+  useEffect(() => () => window.clearTimeout(resetTimer.current), []);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(code);
+      setStatus("已复制");
+    } catch (error) {
+      console.error(JSON.stringify({ component: "web", event: "copy_failed", error: String(error) }));
+      setStatus("复制失败");
+    }
+    window.clearTimeout(resetTimer.current);
+    resetTimer.current = window.setTimeout(() => setStatus(undefined), 2000);
+  }
+
+  return <div className="ui-code">
+    <div className="ui-code-actions" data-feedback={status ? "" : undefined}>
+      <span role="status">{status && t(status)}</span>
+      <Button type="button" size="icon-sm" aria-label={t("复制内容")} title={t("复制内容")} onClick={() => void copy()}>
+        {status === "已复制" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+      </Button>
+    </div>
+    <pre tabIndex={0}><code>{lineNumbers ? code.split("\n").map((line, index) => <span key={index}><i aria-hidden="true">{index + 1}</i>{line}{"\n"}</span>) : code}</code></pre>
+  </div>;
 }
 export const useToast = Toast.useToastManager;
 function Toasts() {

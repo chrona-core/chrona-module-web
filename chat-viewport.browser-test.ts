@@ -8,14 +8,17 @@ const root = import.meta.dir;
 const chat = join(root, '../chrona-module-chat/dist');
 const registered = { module: 'chat', moduleId: 'chat', id: 'main', title: 'Chat', layout: 'workspace', revision: '1', hash: 'fixture', hasStyle: true, tools: ['catalog', 'list', 'read', 'browse-directories', 'draft', 'execute'], keyed: [], props: {} };
 const transcript = [
-  { kind: 'tool', tool: 'fixture.read', callId: 'read', args: 'example.txt' },
+  { kind: 'tool', tool: 'fixture.read', callId: 'read', args: JSON.stringify({ command: 'read example.txt\n  --check' }) },
   { kind: 'result', tool: 'fixture.read', callId: 'read', text: 'Expanded output\n'.repeat(40) },
+  { kind: 'tool', tool: 'fixture.check', callId: 'check' },
+  { kind: 'result', tool: 'fixture.check', callId: 'check', text: 'Check failed', error: true },
   { kind: 'tool', tool: 'subagent', callId: 'solo', subagent: {
     version: 1, id: 'solo', execution: 'provider', title: 'Dependency scan', status: 'completed', runtimeLabel: 'Pi', depth: 1, prompt: 'Scan dependencies',
   } },
   { kind: 'tool', tool: 'subagent', callId: 'audit', subagent: {
     version: 1, id: 'audit', batchId: 'parallel', execution: 'provider', title: 'Audit', status: 'completed', runtimeLabel: 'Pi', depth: 1,
     steps: [{ kind: 'result', tool: 'read', text: 'Fixture audit passed' }],
+    summary: '**Audit passed**\n\n| Check | Result |\n| --- | --- |\n| Dependency | `ok` |',
   } },
   { kind: 'tool', tool: 'chat.delegate', callId: 'verify', subagent: {
     version: 1, id: 'verify', batchId: 'parallel', execution: 'chrona', title: 'Verify', status: 'waiting', runtimeLabel: 'Chrona', depth: 1,
@@ -45,27 +48,40 @@ test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversati
   const encoder = new TextEncoder();
   let previewedFile: { providerId: string; path: string } | undefined;
   let sentDraft: string | undefined;
+  const sendReceipt = Promise.withResolvers<void>();
+  const supplementReceipt = Promise.withResolvers<void>();
+  const bothSupplements = Promise.withResolvers<void>();
+  const supplements: { key: string; kind: string; input: { runId: string; text: string } }[] = [];
+  const streamConversation = () => ({ ...conversation, id: 'stream', messages: [], active: {
+    runId: 'live-tool', providerId: 'pi', transcript: [{ kind: 'tool', tool: 'bash', callId: 'live-command', args: '{"command":"fixture"}', output: toolOutput }],
+  } });
+  let toolOutput: string | undefined;
   const usage = { scope: 'run', cost: 0, input: 40, output: 2, total: 42, cacheRead: 0, cacheWrite: 0 };
   let savedDraftPatch: Record<string, unknown> | null = null;
+  const binding = { locality: 'local', hostId: 'local', hostName: 'Local', path: `/work/projects/${'very-long-folder-name/'.repeat(5)}checkout`, projectId: 'demo' };
+  const table = ['| Name | Result |', '| --- | --- |', ...Array.from({ length: 10 }, (_, i) => `| Table row ${i + 1} | Pass |`)].join('\n');
   const conversation = {
     id: 'long', archived: false, pinned: false, title: 'Long conversation', updatedAt: '2026-01-01T00:00:00Z', revision: 0, draft: '',
     settings: { providerId: 'pi', model: 'openai/gpt-late', thinking: '', tools: [{ moduleId: 'files-id', tool: 'read' }] }, attachments: [], operations: [], deliveries: [], active: null,
-    context: { contextId: 'current', providerId: 'pi' },
+    context: { contextId: 'current', providerId: 'pi' }, workspace: binding,
     messages: Array.from({ length: 50 }, (_, i) => i === 49
       ? { id: String(i), role: 'assistant', at: '2026-01-01T00:01:00Z', run: { runId: 'run', providerId: 'pi', contextId: 'current', events: [
         { kind: 'usage', payload: { value: { ...usage, contextTokens: 42, contextWindow: 200 } } },
         { kind: 'usage', payload: { value: { ...usage, contextTokens: null, contextWindow: null } } },
-      ], transcript: [...transcript, { kind: 'text', text: '[Absolute path](/tmp/absolute.ts#L2) · [File URI](file:///tmp/source.ts#L3)' }], ended: true } }
+      ], transcript: [...transcript, { kind: 'text', text: `[Absolute path](/tmp/absolute.ts#L2) · [File URI](file:///tmp/source.ts#L3)\n\n${table}` }], ended: true } }
       : { id: String(i), role: 'user', at: '2026-01-01T00:00:00Z', text: `Message ${i}`, attachments: [] }),
   };
-  const binding = { locality: 'local', hostId: 'local', hostName: 'Local', path: '/work/projects', projectId: 'demo' };
   const rows = [
-    conversation,
+    { ...conversation, workspace: undefined },
     { id: 'pinned-row', title: 'Pinned focus', pinned: true, archived: false, unread: true, updatedAt: '2026-01-02T00:00:00Z', runState: 'running' as const },
     { id: 'project-waiting', title: 'Project waiting', pinned: false, archived: false, unread: true, updatedAt: '2026-01-02T00:00:00Z', workspace: binding, runState: 'waiting' as const },
     { id: 'project-failed', title: 'Failed conversation', pinned: false, archived: false, updatedAt: '2026-01-02T00:00:00Z', workspace: { ...binding, projectId: 'failed-project' }, runState: 'error' as const },
     { id: 'qq-channel', title: 'QQ relay chat', pinned: false, archived: false, unread: true, updatedAt: '2026-01-02T00:00:00Z', origin: { moduleId: 'qq-id', name: 'qq' }, runState: 'running' as const },
-    ...Array.from({ length: 40 }, (_, i) => ({ id: `row-${i}`, title: `Sidebar conversation ${i}`, pinned: false, updatedAt: '2026-01-01T00:00:00Z', workspace: i === 0 ? binding : undefined, archived: false })),
+    ...Array.from({ length: 40 }, (_, i) => ({
+      id: `row-${i}`, title: i === 0 ? 'WideConversationTitle'.repeat(6) : `Sidebar conversation ${i}`,
+      pinned: false, updatedAt: '2026-01-01T00:00:00Z',
+      workspace: i === 0 ? { ...binding, projectId: undefined } : undefined, archived: false,
+    })),
     { id: 'archived', title: 'Archived fixture', pinned: false, updatedAt: '2026-01-01T00:00:00Z', archived: true },
   ];
   const provider = (id: string, name: string, available = true) => ({ id, name, available, capabilities: { conversation: true }, inspections: [{ query: 'directories', version: 1, scope: 'provider' }] });
@@ -139,6 +155,7 @@ test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversati
       const { target, args } = await request.json();
       if (target === 'chat.list') return Response.json({ items: rows });
       if (target === 'chat.read') {
+        if (args.id === 'stream') return Response.json(streamConversation());
         if (args.id === 'inline') return Response.json({ ...conversation, id: 'inline', revision: Number(inlineHasNewMessage), messages: [
           { id: 'diagram', role: 'assistant', run: { ended: true, transcript: [
             { kind: 'text', text: `\`\`\`mermaid\n${diagram}\n\`\`\`` },
@@ -150,7 +167,14 @@ test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversati
         return Response.json(args.id === 'long' ? conversation : { ...conversation, id: args.id, context: null, messages: [] });
       }
       if (target === 'chat.execute') {
+        if (args.id === 'stream') {
+          supplements.push(args);
+          if (supplements.length === 2) bothSupplements.resolve();
+          await supplementReceipt.promise;
+          return Response.json({ ...streamConversation(), operations: supplements.map(({ key, kind }) => ({ key, kind, status: 'succeeded' })) });
+        }
         sentDraft = args.input.snapshot.draft;
+        await sendReceipt.promise;
         conversation.revision++;
         return Response.json({ ...conversation, operations: [{ key: args.key, kind: args.kind, status: 'succeeded' }] });
       }
@@ -253,8 +277,28 @@ test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversati
       assert(headerGeo.scrollerTop <= 50, `single workspace header <= 50px (${headerGeo.scrollerTop})`);
       assert(headerGeo.sameRow && headerGeo.noOverlap, `header title and shell actions share single row without overlap at ${width}×${height}`);
       if (width === 1440) assert(headerGeo.columnWidth > 840, `wide adaptive chat column (${headerGeo.columnWidth} > 840)`);
-      await page.click('.chat-trace-trigger');
-      await page.waitForSelector('.chat-trace pre', { state: "visible" });
+      if (width >= 768) {
+        const path = page.locator('.chat-workspace-path');
+        assert(await path.evaluate(node => node.scrollWidth > node.clientWidth));
+        await path.focus();
+        await page.locator('.chat-workspace-tooltip').getByText(/very-long-folder-name/).waitFor();
+        await page.keyboard.press('Escape');
+      }
+      const toolGroup = page.locator('.chat-tool-group');
+      assert.equal(await toolGroup.locator('.chat-trace-trigger:visible').count(), 0);
+      await toolGroup.locator('summary').click();
+      assert.match(await toolGroup.locator('summary').innerText(), /1 (completed|项完成)/);
+      const firstTool = toolGroup.locator('.chat-trace-trigger').first();
+      assert.equal(await firstTool.locator('code').innerText(), 'read example.txt --check');
+      await firstTool.click();
+      await toolGroup.locator('pre').waitFor({ state: 'visible' });
+      const preview = page.locator('.chat-thread .markdown-table-preview');
+      assert.equal(await preview.locator('tbody tr').count(), 8);
+      await preview.locator('button').click();
+      assert.equal(await preview.locator('tbody tr').count(), 10);
+      assert(await preview.locator('.markdown-table-scroll').evaluate(node => node.scrollHeight <= node.clientHeight + 1));
+      await preview.locator('button').click();
+      assert.equal(await preview.locator('tbody tr').count(), 8);
       await assertFits(`${width}×${height} expanded code`);
       assert(await page.$eval('.chat-scroller .renderer-scroll-area', element => element.scrollHeight > element.clientHeight));
       const single = page.locator('.chat-subagent-card').filter({ hasText: 'Dependency scan' });
@@ -265,6 +309,8 @@ test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversati
       await batch.getByRole('button', { name: /Audit/ }).click();
       const sheet = page.getByRole('dialog');
       await sheet.getByRole('heading', { name: 'Audit', exact: true }).waitFor();
+      await sheet.locator('.markdown strong').getByText('Audit passed').waitFor();
+      await sheet.getByRole('cell', { name: 'ok' }).locator('code').waitFor();
       assert.equal(await sheet.getByRole('button', { name: /Stop subagent|停止此子代理/ }).count(), 0);
       if (width < 768) await sheet.locator('select').selectOption('verify');
       else await sheet.getByRole('tab', { name: 'Verify' }).click();
@@ -309,6 +355,23 @@ test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversati
         assert(sidebarChecks.channelSummary.includes('QQ'), 'QQ channel group visible');
         assert(sidebarChecks.groupStates.includes('waiting') && sidebarChecks.groupStates.includes('running'), 'collapsed project/channel headers show runState');
         assert.equal(sidebarChecks.pinnedDot, 'running');
+        const recent = page.locator(`${sidebar} [data-group="recent"]`);
+        assert.equal(await recent.locator('li').count(), 20);
+        assert(await page.$eval(`${sidebar} .chat-sidebar-scroll`, scroll =>
+          scroll.scrollWidth === scroll.clientWidth && [...scroll.querySelectorAll('.chat-row-meta, .chat-row-title')].some(label => label.scrollWidth > label.clientWidth)),
+        `long sidebar labels fit their rows at ${width}×${height}`);
+        if (en && theme === 'light') {
+          const search = page.locator(`${sidebar} .chat-search-box input`);
+          await search.fill('Sidebar conversation 39');
+          await recent.getByText('Sidebar conversation 39', { exact: true }).waitFor();
+          assert.equal(await recent.locator('li').count(), 1);
+          await search.clear();
+          await recent.getByRole('button', { name: 'Show more conversations' }).click();
+          assert.equal(await recent.locator('li').count(), 40);
+          await recent.getByRole('button', { name: 'Show more conversations' }).click();
+          assert.equal(await recent.locator('li').count(), 41);
+          assert.equal(await recent.getByRole('button', { name: 'Show more conversations' }).count(), 0);
+        }
         const failedProject = page.locator(`${sidebar} .chat-project details`).filter({ has: page.locator('summary').filter({ hasText: 'Failed project' }) });
         await failedProject.locator('summary').waitFor({ state: 'visible' });
         assert.equal(await failedProject.locator('summary .chat-group-state').count(), 0);
@@ -387,7 +450,8 @@ test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversati
     }), 'ModelPicker scrolls selected model into viewport');
     await page.keyboard.press('Escape');
     await page.waitForSelector('.ui-picker', { state: "hidden" });
-    await page.click('button[aria-label="对话设置"]');
+    await page.getByRole('button', { name: '对话操作' }).click();
+    await page.getByRole('menuitem', { name: '对话设置' }).click();
     await page.waitForSelector('[role="dialog"] form[aria-label="对话设置"]', { state: "attached" });
     assert.equal(await page.$$eval('[role="dialog"] button[type="submit"]', buttons => buttons.length), 1);
     savedDraftPatch = null;
@@ -419,7 +483,52 @@ test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversati
     await page.waitForFunction(selector => document.querySelector<HTMLTextAreaElement>(selector)?.value === 'Draft survives navigation', input);
     await page.click('.chat-composer button[aria-label="发送"]');
     await page.waitForFunction(selector => document.querySelector<HTMLTextAreaElement>(selector)?.value === '', input);
+    await page.locator(input).fill('Draft survives navigation');
+    await page.waitForFunction(() => document.querySelector('.chat-composer button[aria-label="发送"]')?.hasAttribute('disabled'));
+    const receipt = page.waitForResponse(response => response.url().endsWith('/api/web/call') && response.request().postDataJSON().target === 'chat.execute');
+    sendReceipt.resolve();
+    await receipt;
     assert.equal(sentDraft, 'Draft survives navigation');
+    await page.waitForFunction(() => !document.querySelector('.chat-composer button[aria-label="发送"]')?.hasAttribute('disabled'));
+    assert.equal(await page.locator(input).inputValue(), 'Draft survives navigation');
+
+    inlineMode = 'active';
+    await page.goto(new URL('/chat?conversation=stream', server.url).href);
+    await page.getByRole('button', { name: /bash fixture/ }).click();
+    await page.getByText('等待工具输出…', { exact: true }).waitFor();
+    toolOutput = 'Partial tool response';
+    for (const stream of eventStreams) stream.enqueue(encoder.encode(`data: ${JSON.stringify({ ...update, payload: { id: 'stream' } })}\n\n`));
+    await page.getByText(toolOutput, { exact: true }).waitFor();
+    const toolBlock = page.locator('.chat-trace .ui-code').filter({ hasText: toolOutput });
+    const copyButton = toolBlock.getByRole('button', { name: '复制内容', exact: true });
+    await copyButton.focus();
+    assert(await toolBlock.evaluate(block => {
+      const actions = block.querySelector('.ui-code-actions')!;
+      const button = actions.querySelector('button')!.getBoundingClientRect();
+      const bounds = block.getBoundingClientRect();
+      return getComputedStyle(actions).opacity === '1' && button.top - bounds.top <= 12
+        && bounds.right - button.right <= 12 && button.width >= 24 && button.height >= 24;
+    }), 'the tool output copy icon is visible at the upper right on keyboard focus');
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.keyboard.press('Enter');
+    await toolBlock.getByRole('status').filter({ hasText: '已复制' }).waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), toolOutput);
+    for (let index = 0; index < 2; index++) {
+      await page.locator(input).fill('Follow up');
+      await page.locator(input).press('Enter');
+      await page.waitForFunction(selector => document.querySelector<HTMLTextAreaElement>(selector)?.value === '', input);
+    }
+    const received = page.waitForResponse(response => response.url().endsWith('/api/web/call') && response.request().postDataJSON().target === 'chat.execute');
+    await bothSupplements.promise;
+    await page.getByText('Follow up', { exact: true }).nth(1).waitFor();
+    assert.equal(supplements.length, 2);
+    assert.notEqual(supplements[0]?.key, supplements[1]?.key);
+    assert.deepEqual(supplements.map(({ kind, input }) => ({ kind, input })), [
+      { kind: 'message', input: { runId: 'live-tool', text: 'Follow up' } },
+      { kind: 'message', input: { runId: 'live-tool', text: 'Follow up' } },
+    ]);
+    supplementReceipt.resolve();
+    await received;
     for (const route of ['/history', '/sessions/retired']) {
       await page.goto(new URL(route, server.url).href);
       await page.waitForSelector('main [role="alert"]', { state: "attached" });
@@ -427,6 +536,8 @@ test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversati
     }
     console.log('Chat viewport and retired route regressions passed.');
   } finally {
+    sendReceipt.resolve();
+    supplementReceipt.resolve();
     await server.stop(true);
   }
 });

@@ -24,6 +24,15 @@ test("code renderer receives the parsed language and source without changing inl
   expect(html).toMatch(/<code[^>]*>inline<\/code>/);
 });
 
+test("[WEB-052] Markdown previews the first eight rows and offers to expand the table", () => {
+  const rows = Array.from({ length: 10 }, (_, index) => `| Row ${index + 1} |`);
+  const html = renderToStaticMarkup(<Markdown content={["| Name |", "| --- |", ...rows].join("\n")} />);
+  expect(html.match(/<tr\b/g)).toHaveLength(9);
+  expect(html).toContain("Row 8");
+  expect(html).not.toContain("Row 9");
+  expect(html).toMatch(/<button[^>]+aria-expanded="false"/);
+});
+
 test("Markdown offers each table's cell text and alignment with the original semantic fallback", () => {
   const content = [
     "| Left | Center | Right | Plain |\n| :--- | :---: | ---: | --- |\n| **bold** | `code` | [link](/files) | escaped \\| pipe |",

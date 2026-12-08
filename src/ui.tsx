@@ -3,7 +3,7 @@ import { ChevronDown, Check } from "lucide-react";
 import { Tabs as BaseTabs } from "@base-ui/react/tabs";
 import { Field as BaseField } from "@base-ui/react/field";
 import { defaultComponents, defaultRehypePlugins, Streamdown } from "streamdown";
-import { Children, createContext, isValidElement, useContext, type InputHTMLAttributes, type ReactNode } from "react";
+import { Children, cloneElement, createContext, isValidElement, useContext, useId, useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { CodeBlock } from "./steward-ui";
 import { useTranslation } from "./locale";
 import { ControlInput } from "./controls";
@@ -121,9 +121,34 @@ function cellText(node: MarkdownElement["children"][number]): string {
   if (node.tagName === "br") return "\n";
   return node.children.map(cellText).join("");
 }
+const markdownTablePreviewRows = 8;
+
+function MarkdownTablePreview(props: MarkdownTableProps) {
+  const t = useTranslation();
+  const id = useId();
+  const [expanded, setExpanded] = useState(false);
+  let rowCount = 0;
+  const children = Children.map(props.children, child => {
+    if (!isValidElement<{ children?: ReactNode }>(child) || child.type !== defaultComponents.tbody) return child;
+    const rows = Children.toArray(child.props.children);
+    const firstRow = rowCount;
+    rowCount += rows.length;
+    return expanded ? child : cloneElement(child, {}, rows.slice(0, Math.max(0, markdownTablePreviewRows - firstRow)));
+  });
+  return <div className="markdown-table-preview">
+    <div id={id} className="markdown-table-scroll" tabIndex={0} role="region" aria-label={t("表格")}>
+      <table data-streamdown="table" className={props.className}>{children}</table>
+    </div>
+    {rowCount > markdownTablePreviewRows && <button className="ui-button" data-variant="ghost" data-size="xs" type="button"
+      aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}>
+      {t(expanded ? "收起表格" : "展开全部行")}
+    </button>}
+  </div>;
+}
+
 function MarkdownTable(props: MarkdownTableProps) {
   const renderTable = useContext(markdownTableRenderer);
-  const fallback = <StreamdownTable {...props} />;
+  const fallback = <MarkdownTablePreview {...props} />;
   if (!renderTable || !props.node) return fallback;
   const head = tableElements(props.node, "thead")[0];
   const headers = tableElements(tableElements(head, "tr")[0], "th");

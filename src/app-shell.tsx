@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { House, Grid2X2, MessageCircle, Settings2, PanelLeftClose, PanelLeftOpen, Monitor, Moon, Sun, Cpu } from "lucide-react";
+import { CircleUser, House, Grid2X2, MessageCircle, Settings2, PanelLeftClose, PanelLeftOpen, Monitor, Moon, Sun, Cpu } from "lucide-react";
 import { Menu } from "@base-ui/react/menu";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { Button } from "./controls";
@@ -98,12 +98,12 @@ export function AppShell({ authenticated, path, pageTitle, pageActions, layout, 
           <RailLink href="/settings" label={t("设置")} Icon={Settings2} current={current === "/settings"} />
         </div>
       </nav></Tooltip.Provider>
-      <Button className="rail-toggle" variant="ghost" size="icon" aria-label={t(compact && !tabletExpanded ? "展开导航" : "收起导航")} onClick={toggleRail}>{compact && !tabletExpanded ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}</Button>
+      <Button className="rail-toggle" variant="ghost" size="icon" aria-label={t(compact && !tabletExpanded ? "展开导航" : "收起导航")} onClick={toggleRail}>{compact && !tabletExpanded ? <PanelLeftOpen size={16} strokeWidth={1.5} /> : <PanelLeftClose size={16} strokeWidth={1.5} />}</Button>
     </aside>}
     <header className="shell-header">
       <span className="shell-title">{authenticated ? context : "Chrona"}</span>
       <div className="shell-actions">{pageActions}<LanguageSelect /><ThemePicker />
-        {authenticated && <Menu.Root><Menu.Trigger className="ui-button" data-variant="ghost" data-size="sm">{t("更多")}</Menu.Trigger>
+        {authenticated && <Menu.Root><Menu.Trigger className="ui-button" data-variant="ghost" data-size="icon-sm" aria-label={t("导航与账户")} title={t("导航与账户")}><CircleUser size={16} strokeWidth={1.5} aria-hidden="true" /></Menu.Trigger>
           <Menu.Portal><Menu.Positioner align="end" sideOffset={6} className="ui-menu-position"><Menu.Popup className="shell-menu">
             {shortcuts.length > 0 && <div className="shell-menu-label">{t("已固定应用")}</div>}
             {shortcuts.map(pin => {
