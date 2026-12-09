@@ -5,9 +5,9 @@ import { FilterBar } from "./page-layout";
 import { Badge, ItemRow } from "./steward-ui";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { ArrowDown, ArrowUp, Check, ChevronDown, Ellipsis, Pin, Plus, X } from "lucide-react";
-import { useTranslation } from "./locale";
+import { useLocale, useTranslation } from "./locale";
 import { Dialog } from "./overlays";
-import { pageHref, pageIcon, type RegisteredPage } from "./system/registered-pages";
+import { localizePage, pageHref, pageIcon, type RegisteredPage } from "./system/registered-pages";
 
 export type Shortcut = { moduleId: string; pageId: string; title: string };
 const storageKey = "chrona.web.pinned-apps";
@@ -72,8 +72,9 @@ export function PagePinToggle({ page }: { page: RegisteredPage }) {
 
 export function PinAppButton({ pages }: { pages: RegisteredPage[] }) {
   const t = useTranslation();
+  const locale = useLocale();
   const shortcuts = useSyncExternalStore(subscribe, snapshot, () => empty);
-  const choices = pages.filter(page => !isCore(page)).map(toPin);
+  const choices = pages.filter(page => !isCore(page)).map(page => toPin(localizePage(page, locale)));
   if (!choices.length) return null;
   if (choices.length > 1) return <Menu.Root>
     <Menu.Trigger className="pin-app-button"><Pin size={14} aria-hidden="true" />{t("固定到导航")}<ChevronDown size={14} aria-hidden="true" /></Menu.Trigger>

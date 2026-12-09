@@ -1,10 +1,10 @@
 import { PageHeader, FilterBar, Select, SectionPanel, StatusBanner } from "../ui";
 import { Badge, ItemRow } from "../steward-ui";
 import { useState } from "react";
-import { useTranslation } from "../locale";
+import { useLocale, useTranslation } from "../locale";
 import { AlertTriangle, ArrowUpRight, Cpu, Wrench } from "lucide-react";
 import type { App } from "./detail-types";
-import { pageHref, type RegisteredPage } from "./registered-pages";
+import { localizePage, pageHref, type RegisteredPage } from "./registered-pages";
 import { runtimeText } from "./text";
 import { useQuery, QueryStatus } from "./query";
 
@@ -14,6 +14,7 @@ import { pageIcon } from "./registered-pages";
 type SystemApp = { name: string; description: string };
 export function AppsPage() {
   const t = useTranslation();
+  const locale = useLocale();
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("all");
   const pages = useQuery<RegisteredPage[]>("pages");
@@ -25,7 +26,8 @@ export function AppsPage() {
   const matches = (...values: (string | undefined)[]) => !term || values.some(value => value?.toLocaleLowerCase().includes(term));
   const inCategory = (id: string) => category === "all" || (category === "providers") === providerModules.has(id);
   const store = pages.data?.find(page => page.module === 'store' && page.id === 'main');
-  const launchers = pages.data?.filter(page => page !== store && inCategory(page.moduleId) && matches(page.title, page.module, page.description)) ?? [];
+  const launchers = (pages.data ?? []).map(page => localizePage(page, locale))
+    .filter(page => inCategory(page.moduleId) && matches(page.title, page.module, page.description));
   const installed = apps.data?.filter(app => inCategory(app.id) && matches(app.name, app.id, app.description)) ?? [];
   const attention = (app: App) => Boolean(app.activeHash && app.status !== "paused"
     && ["unavailable", "unknown", "backoff"].includes(app.health.runtime?.state ?? ""));

@@ -57,6 +57,27 @@ test("[WEB-032] [WEB-045] registered modules render in the shell, contain asset 
   }
 });
 
+test("[WEB-062] launcher text, search and pinned titles follow the selected language", async ({ page, workbenchOrigin }) => {
+  await page.addInitScript(() => localStorage.setItem("chrona.web.language", "en"));
+  await page.goto(`${workbenchOrigin}/apps`);
+  await page.locator('input[name="password"]').fill("workbench-password");
+  await page.click('form button[type="submit"]');
+  const card = page.locator('.app-launch[href="/p/workbench/guide"]');
+  const shortcut = page.locator(".shell-pinned a[href='/p/workbench/guide']");
+  const search = page.getByRole("searchbox");
+  await expect(card).toContainText("Browse the example project.");
+  await card.locator("..").getByRole("button", { name: "Pin to navigation" }).click();
+  await expect(shortcut).toHaveAccessibleName("Project guide");
+  await search.fill("example project");
+  await expect(card).toBeVisible();
+  await page.getByRole("combobox", { name: "Language" }).click();
+  await page.getByRole("option", { name: "简体中文" }).click();
+  await expect(shortcut).toHaveAccessibleName("项目指南");
+  await expect(card).toHaveCount(0);
+  await search.fill("示例项目");
+  await expect(card).toContainText("浏览示例项目。");
+});
+
 test.describe("registered Chat extension slots", () => {
   test.use({ workbenchState: "slots" });
 

@@ -66,6 +66,7 @@ let workbenchSettings = { compact: false };
 const list = (items: unknown[] = []) => ({ items, nextCursor: null });
 let handler: (request: Request) => Promise<Response>;
 let tool: (event: unknown) => Promise<unknown>;
+const disconnectHandlers: (() => void | Promise<void>)[] = [];
 class ModelError extends Error { constructor(readonly code: string, message: string) { super(message); } }
 const data = join(temporary, "data");
 await mkdir(data);
@@ -79,6 +80,7 @@ const fixture = {
     input,
   ),
   on: (kind: string, callback: typeof tool) => { if (kind === "tool") tool = callback; },
+  onDisconnect: (callback: () => void | Promise<void>) => { disconnectHandlers.push(callback); },
   chrona: {
     paths: { module: base, data, content: join(temporary, "content") },
     dependencies: { notify: "notify-id", remind: "remind-id" },
@@ -139,7 +141,7 @@ Object.assign(globalThis, { chronaWorkbenchFixture: fixture });
 const serverBundle = await Bun.build({ entrypoints: [join(base, "index.ts")], target: "bun", format: "esm", plugins: [{
   name: "workbench chrona fixture", setup(build) {
     build.onResolve({ filter: /^chrona$/ }, () => ({ path: "fixture", namespace: "workbench" }));
-    build.onLoad({ filter: /.*/, namespace: "workbench" }, () => ({ contents: "export const { chrona, on, ModelError, applicationCall, readItems } = globalThis.chronaWorkbenchFixture", loader: "js" }));
+    build.onLoad({ filter: /.*/, namespace: "workbench" }, () => ({ contents: "export const { chrona, on, onDisconnect, ModelError, applicationCall, readItems } = globalThis.chronaWorkbenchFixture", loader: "js" }));
   },
 }] });
 const entry = join(temporary, "server.mjs");
@@ -319,6 +321,7 @@ if (apps.length) {
     const bundle = await buildChronaPage({ entry: source, module: owner.name });
     await tool!({ id: "page-set", caller: { kind: "module", module: owner.name, moduleId: owner.id, hash: owner.activeHash }, args: {
       id, title, layout, tools: ["list"], description, icon, ...bundle,
+      ...(id === "guide" && { localizations: { en: { description: "Browse the example project." }, "zh-CN": { title: "项目指南", description: "浏览示例项目。" } } }),
     } });
   }
 }
@@ -381,6 +384,7 @@ if (process.argv.includes("--watch")) {
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, async () => {
   for (const watcher of watchers) watcher.close();
   server.stop(true);
+  for (const disconnect of disconnectHandlers) await disconnect();
   await rm(temporary, { recursive: true, force: true });
   process.exit();
 });

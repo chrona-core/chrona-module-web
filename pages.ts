@@ -18,12 +18,16 @@ const pageMatch = z.discriminatedUnion("slot", [
   z.object({ slot: z.enum(["chat.markdown-table", ...additiveInlineSlots, "chat.file-preview"]) }).strict(),
 ]) satisfies z.ZodType<PageMatch>;
 export const vendorJavascriptFile = /^vendor-(?:0|[1-9]\d*)\.js$/;
+const pageTitle = z.string().trim().min(1).max(80);
+const pageDescription = z.string().trim().min(1).max(160);
+const pageTranslation = z.object({ title: pageTitle, description: pageDescription }).partial().strict();
 export const pageDefinition = z.object({
-  id: slug, title: z.string().trim().min(1).max(80),
+  id: slug, title: pageTitle,
   layout: z.enum(["document", "workspace"]).default("document"),
   surface: z.enum(["page", "modal", "inline"]).optional(),
   match: pageMatch.optional(),
   description: z.string().trim().max(160).optional(), icon: slug.optional(),
+  localizations: z.object({ en: pageTranslation.optional(), "zh-CN": pageTranslation.optional() }).strict().optional(),
   javascript: z.string().min(1), css: z.string().optional(), vendorCss: z.string().optional(),
   vendorJavascript: z.record(z.string().regex(vendorJavascriptFile), z.string().min(1)).optional(),
   props: z.record(z.string(), z.unknown()).default({}),
@@ -106,12 +110,17 @@ function listTools(deps: Deps): Deps["tools"] {
 }
 export function createPages(deps: Deps) {
   // Page registrations are rebuilt by apps; keep the previous format untouched for rollback.
-  const file = join(deps.dataDir, "pages-v3.json");
+  const file = join(deps.dataDir, "pages-v4.json");
+  const previousFile = join(deps.dataDir, "pages-v3.json");
   let cached: Page[] | undefined, pending: Promise<unknown> = Promise.resolve(), readers: Promise<unknown> = Promise.resolve();
   async function load() {
     if (cached) return cached;
     try {
-      const saved = z.object({ pages: z.unknown().array() }).strict().parse(JSON.parse(await readFile(file, "utf8")));
+      const contents = await readFile(file, "utf8").catch(error => {
+        if (error.code !== "ENOENT") throw error;
+        return readFile(previousFile, "utf8");
+      });
+      const saved = z.object({ pages: z.unknown().array() }).strict().parse(JSON.parse(contents));
       cached = saved.pages.filter(page => !page || typeof page !== "object" || !("purpose" in page) || page.purpose !== "settings").map(page => storedPage.parse(page));
     }
     catch (error) { if ((error as { code?: string }).code !== "ENOENT") throw error; cached = []; }
@@ -174,8 +183,8 @@ export function createPages(deps: Deps) {
         catch (error) { if ((error as { code?: string }).code === "conflict") return null; throw error; }
         const { javascript, css, vendorCss, vendorJavascript, contracts, ...metadata } = page;
         if (withRevision) return { ...metadata, hasStyle: Boolean(css || vendorCss), ...(vendorJavascript && Object.keys(vendorJavascript).length ? { hasVendorJavascript: true } : {}) };
-        const { module, moduleId, id, title, description, icon } = page;
-        return { module, moduleId, id, title, ...(description ? { description } : {}), ...(icon ? { icon } : {}) };
+        const { module, moduleId, id, title, description, localizations, icon } = page;
+        return { module, moduleId, id, title, ...(description ? { description } : {}), ...(localizations ? { localizations } : {}), ...(icon ? { icon } : {}) };
       }));
       return results.flatMap(result => { if (result.status === "rejected") throw result.reason; return result.value ? [result.value] : []; });
     }); },
@@ -197,7 +206,7 @@ export async function describeCatalog(options: { sdk?: boolean; moduleDir?: stri
     "Import { buildChronaPage } from \"@chrona/web-ui/build-page\" in build.ts to bundle a default React component wrapped with defineChronaPage. Import UI and data hooks from \"@chrona/web-ui\". The browser import map supplies React, React DOM, Query and icons.",
     "author.template variant:page supplies complete locked sources and workspace shims (.chrona/, bunfig.toml, tsconfig.json) and writes dist/page.js with bun run build.",
     "Keep list rows compact (ItemRow: max 1 inline primary button + RowActionMenu ⋯ for secondary/destructive actions), cap feeds with BoundedList, and collapse healthy/empty states to a single-line StatusBanner.",
-    "Register page-set {id,title,description?,icon?,layout,surface?,match?,javascript,css?,vendorCss?,vendorJavascript?,props?,tools?,content?} from the active version. Use the module settings tool for management settings, and verify both themes, both languages, and 1440×900, 1024×768 and 390×844 viewports.",
+    "Register page-set {id,title,description?,localizations?,icon?,layout,surface?,match?,javascript,css?,vendorCss?,vendorJavascript?,props?,tools?,content?} from the active version. Set localizations.en and localizations.zh-CN with optional title and description overrides for launchers. Use the module settings tool for management settings, and verify both themes, both languages, and 1440×900, 1024×768 and 390×844 viewports.",
     "Use surface:modal with match.slot chat.file-preview for the Chat file preview. Use surface:inline for Chat Markdown code, tool results, Markdown tables, composer footer, turn footer, model output footer and floating actions. See docs/web-executable-components.md for exact slot IDs, payloads and fallback behavior.",
   ] };
   if (!options.sdk) return base;

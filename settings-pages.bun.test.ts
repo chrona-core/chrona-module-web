@@ -15,9 +15,9 @@ test("legacy settings registrations are ignored while existing work pages load a
   const { deps, caller, input } = await fixture();
   const pages = createPages(deps);
   await pages.tool("page-set", input, caller);
-  const saved = await Bun.file(`${deps.dataDir}/pages-v3.json`).json();
+  const saved = await Bun.file(`${deps.dataDir}/pages-v4.json`).json();
   saved.pages.unshift({ ...saved.pages[0], id: "legacy", purpose: "settings" });
-  await writeFile(`${deps.dataDir}/pages-v3.json`, JSON.stringify(saved));
+  await writeFile(`${deps.dataDir}/pages-v4.json`, JSON.stringify(saved));
   const restarted = createPages(deps);
   expect(await restarted.get("fixture", "legacy")).toBeNull();
   expect((await restarted.list()).map(page => page.id)).toEqual([input.id]);

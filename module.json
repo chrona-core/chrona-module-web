@@ -349,7 +349,24 @@
           },
           "description": {
             "type": "string",
-            "description": "Display description, at most 160 characters."
+            "description": "Default display description, at most 160 characters."
+          },
+          "localizations": {
+            "type": "object",
+            "description": "Optional title and description overrides by Web language, at most 80 and 160 characters respectively.",
+            "properties": {
+              "en": {
+                "type": "object",
+                "properties": { "title": { "type": "string" }, "description": { "type": "string" } },
+                "additionalProperties": false
+              },
+              "zh-CN": {
+                "type": "object",
+                "properties": { "title": { "type": "string" }, "description": { "type": "string" } },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
           },
           "icon": {
             "type": "string",

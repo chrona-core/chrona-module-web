@@ -87,6 +87,6 @@ test("overlapping reads serialize durable pruning without losing retained owners
   const pages = createPages(f.deps);
   const reads = await Promise.all(Array.from({ length: 12 }, (_, index) => index % 2 ? pages.list() : pages.get("beta", "main")));
   expect(reads).toHaveLength(12);
-  expect(JSON.parse(await readFile(`${f.dataDir}/pages-v3.json`, "utf8")).pages).toHaveLength(2);
+  expect(JSON.parse(await readFile(`${f.dataDir}/pages-v4.json`, "utf8")).pages).toHaveLength(2);
   expect((await createPages(f.deps).list()).map(page => page.module)).toEqual(["beta"]);
 });

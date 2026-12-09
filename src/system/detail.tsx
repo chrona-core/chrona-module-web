@@ -2,9 +2,10 @@ import { Disclosure } from "../controls";
 import { Activity, ArrowLeft, ArrowUpRight, LayoutList, Pause, Play, Settings2, Wrench } from "lucide-react";
 import { ModuleSettingsPanel, useModuleSettings } from "./declarative-settings";
 import { PinAppButton } from "../pinned-apps";
-import { useTranslation } from "../locale";
+import { useLocale, useTranslation } from "../locale";
 import { Card, List, Stack, Time } from "../ui";
 import {
+  localizePage,
   pageHref,
   pagesForApp,
   type RegisteredPage,
@@ -59,12 +60,13 @@ function Contracts({ name, system }: { name: string; system: boolean }) {
 }
 function AppOverview({ app, pages }: { app: App; pages?: RegisteredPage[] }) {
   const t = useTranslation();
+  const locale = useLocale();
   const statuses: Record<string, string> = {
     active: app.activeHash ? t("已启用") : t("尚未启用"),
     paused: t("已暂停"),
     migrating: t("数据处理中"),
   };
-  const launchers = pagesForApp(pages, app);
+  const launchers = pagesForApp(pages, app).map(page => localizePage(page, locale));
   const paused = app.status === "paused";
   const canChangeStatus = app.activeHash && ((app.status === "active" && app.capabilities.disable) || (paused && app.capabilities.enable));
   const canRemove = app.activeHash && app.capabilities.remove && app.status !== "migrating";
