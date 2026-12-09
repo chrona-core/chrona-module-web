@@ -19,7 +19,7 @@ async function copyRelease(resources: string, name: string, source: string) {
   }
 }
 
-export async function prepareReleases(root: string, resources: string, additional: Record<string, string> = {}, notifyCallback?: string) {
+export async function prepareReleases(root: string, resources: string, additional: Record<string, string> = {}, notifyCallback?: string, moduleCa?: string) {
   const releases = { web: webRoot, ...additional };
   for (const [name, source] of Object.entries(releases)) await copyRelease(resources, name, source);
   if (notifyCallback) {
@@ -44,6 +44,7 @@ export async function prepareReleases(root: string, resources: string, additiona
 if [ "$1" = install ]; then
   exec ${quote(process.execPath)} --no-env-file ${quote(join(import.meta.dir, "offline-web-dependencies.fixture.ts"))} ${quote(resources)} ${quote(JSON.stringify(releases))}
 fi
+${moduleCa ? `export NODE_EXTRA_CA_CERTS=${quote(moduleCa)}` : ""}
 exec ${quote(process.execPath)} "$@"
 `;
   await writeFile(join(bin, "bun"), script, { mode: 0o700 });
@@ -66,8 +67,8 @@ export async function createInitialInstallationInstance(prefix = "chrona-e01-", 
   const currentPort = () => Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response() });
   return {
     root, dataDir, origin,
-    async prepareReleases(additional?: Record<string, string>, notifyCallback?: string) {
-      const hashes = await prepareReleases(root, resources, additional, notifyCallback);
+    async prepareReleases(additional?: Record<string, string>, notifyCallback?: string, moduleCa?: string) {
+      const hashes = await prepareReleases(root, resources, additional, notifyCallback, moduleCa);
       env.PATH = [join(root, "bin"), env.PATH].join(delimiter);
       return hashes;
     },

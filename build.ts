@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstat, readdir, readFile, unlink } from "node:fs/promises";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 import { compile, optimize } from "@tailwindcss/node";
 import { Scanner } from "@tailwindcss/oxide";
 import { runtimeImports } from "./runtime-map";
@@ -25,7 +25,7 @@ async function buildWeb() {
   const root = import.meta.dirname;
   const browser = await Bun.build({ entrypoints: [join(root, "src/main.tsx"), ...Object.values(runtimeImports).map(path => join(root, "src", path.slice(1).replace(/\.js$/, ".ts")))], outdir: join(root, "runtime"), naming: { entry: "[name].js", chunk: "chunk-[hash].js" }, target: "browser", format: "esm", splitting: true, minify: true, define: { "process.env.NODE_ENV": '"production"' } });
   if (!browser.success) throw new AggregateError(browser.logs, "Cannot build browser runtime");
-  const outputNames = new Set(browser.outputs.map(output => output.path.split("/").at(-1)));
+  const outputNames = new Set(browser.outputs.map(output => win32.basename(output.path)));
   for (const name of await readdir(join(root, "runtime"))) {
     if (/^chunk-[a-z0-9]+\.js$/.test(name) && !outputNames.has(name)) await unlink(join(root, "runtime", name));
   }
@@ -42,7 +42,7 @@ async function buildWeb() {
   const utilities = optimize(theme.build(classes), { minify: true }).code.replaceAll(/#0000\b/g, "transparent");
   const css = await Promise.all(["src/tokens.css", "src/base.css", "src/pages.css", "shell.css"].map(path => readFile(join(root, path), "utf8")));
   await Bun.write(join(root, "style.css"), ["@layer reset, tokens, base, components, module-custom, utilities;", ...css, utilities].join("\n"));
-  const artifactPaths = ["sdk/build-page.js", "style.css", "web-runtime.js", ...browser.outputs.map(output => `runtime/${output.path.split("/").at(-1)}`).sort()];
+  const artifactPaths = ["sdk/build-page.js", "style.css", "web-runtime.js", ...[...outputNames].sort().map(name => `runtime/${name}`)];
   const ignored = new Set([".git", ".serena", "node_modules", "runtime", "pages.js", ".venv", ".chrona"]);
   const source: string[] = [];
   let sourceBytes = 0;

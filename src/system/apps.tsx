@@ -24,7 +24,8 @@ export function AppsPage() {
   const term = search.trim().toLocaleLowerCase();
   const matches = (...values: (string | undefined)[]) => !term || values.some(value => value?.toLocaleLowerCase().includes(term));
   const inCategory = (id: string) => category === "all" || (category === "providers") === providerModules.has(id);
-  const launchers = pages.data?.filter(page => inCategory(page.moduleId) && matches(page.title, page.module, page.description)) ?? [];
+  const store = pages.data?.find(page => page.module === 'store' && page.id === 'main');
+  const launchers = pages.data?.filter(page => page !== store && inCategory(page.moduleId) && matches(page.title, page.module, page.description)) ?? [];
   const installed = apps.data?.filter(app => inCategory(app.id) && matches(app.name, app.id, app.description)) ?? [];
   const attention = (app: App) => Boolean(app.activeHash && app.status !== "paused"
     && ["unavailable", "unknown", "backoff"].includes(app.health.runtime?.state ?? ""));
@@ -47,7 +48,8 @@ export function AppsPage() {
     />;
   };
   return <div className="app-directory apps-catalog">
-    <PageHeader level={1} title={t("应用")} filters={<FilterBar searchValue={search} onSearchChange={setSearch}
+    <PageHeader level={1} title={t("应用")} actions={store && <a className="ui-button" data-size="sm" data-variant="primary"
+      href={pageHref(store)}>{t("探索应用")}</a>} filters={<FilterBar searchValue={search} onSearchChange={setSearch}
       searchPlaceholder={t("名称、标识或说明")} searchLabel={t("搜索应用")}
       onReset={term || category !== "all" ? () => { setSearch(""); setCategory("all"); } : undefined}>
       <Select label={t("模块类别")} value={category} onChange={setCategory} options={categories} />
