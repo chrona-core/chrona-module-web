@@ -6,7 +6,7 @@ import { createRegistrationTest } from './registration-test';
 
 const root = import.meta.dir;
 const chat = join(root, '../chrona-module-chat/dist');
-const registered = { module: 'chat', moduleId: 'chat', id: 'main', title: 'Chat', layout: 'workspace', revision: '1', hash: 'fixture', hasStyle: true, tools: ['catalog', 'list', 'read', 'browse-directories', 'draft', 'execute'], keyed: [], props: {} };
+const registered = { module: 'chat', moduleId: 'chat', id: 'main', title: 'Chat', layout: 'workspace', revision: '1', hash: 'fixture', hasStyle: true, content: { tool: 'attachment-content' }, tools: ['catalog', 'list', 'read', 'browse-directories', 'draft', 'execute'], keyed: [], props: {} };
 const transcript = [
   { kind: 'tool', tool: 'fixture.read', callId: 'read', args: JSON.stringify({ command: 'read example.txt\n  --check' }) },
   { kind: 'result', tool: 'fixture.read', callId: 'read', text: 'Expanded output\n'.repeat(40) },
@@ -69,7 +69,7 @@ test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversati
         { kind: 'usage', payload: { value: { ...usage, contextTokens: 42, contextWindow: 200 } } },
         { kind: 'usage', payload: { value: { ...usage, contextTokens: null, contextWindow: null } } },
       ], transcript: [...transcript, { kind: 'text', text: `[Absolute path](/tmp/absolute.ts#L2) · [File URI](file:///tmp/source.ts#L3)\n\n${table}` }], ended: true } }
-      : { id: String(i), role: 'user', at: '2026-01-01T00:00:00Z', text: `Message ${i}`, attachments: [] }),
+      : { id: String(i), role: 'user', at: '2026-01-01T00:00:00Z', text: `Message ${i}`, attachments: i === 48 ? [{ id: 'attachment', name: 'fixture.png' }] : [] }),
   };
   const rows = [
     { ...conversation, workspace: undefined },
@@ -107,6 +107,7 @@ test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversati
     const path = new URL(request.url).pathname;
     if (path.startsWith('/runtime/') || path === '/style.css') return webAsset(request);
     if (path === '/api/web/pages/chat/main/source') return new Response(Bun.file(join(chat, 'ui.js')));
+    if (path === '/api/web/pages/chat/main/content') return new Response(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ZsAAAAASUVORK5CYII=', 'base64'), { headers: { 'content-type': 'image/png' } });
     if (path === '/api/web/pages/chat/main/style') {
       const css = await Bun.file(join(chat, 'ui.css')).text();
       return new Response(`@layer module-custom { @scope ([data-chrona-app="chat"][data-chrona-revision="1"]) { ${css} } }`, { headers: { 'content-type': 'text/css' } });
@@ -472,6 +473,16 @@ test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversati
       await page.waitForSelector('[role=dialog]', { state: "hidden" });
       assert.equal(new URL(page.url()).searchParams.get('conversation'), 'long');
     }
+    await page.getByRole('button', { name: 'fixture.png' }).click();
+    const imageDialog = page.getByRole('dialog', { name: 'fixture.png' });
+    await imageDialog.getByRole('img', { name: 'fixture.png' }).waitFor();
+    await imageDialog.locator('.chat-preview-viewport').hover();
+    await page.mouse.wheel(0, -120);
+    await imageDialog.getByText('125%').waitFor();
+    await imageDialog.getByRole('button', { name: '适应窗口' }).click();
+    await imageDialog.getByText('100%').waitFor();
+    await page.keyboard.press('Escape');
+    await imageDialog.waitFor({ state: 'hidden' });
     const input = '.chat-composer textarea';
     await page.locator(input).fill('Draft survives navigation');
     await page.click('button[title="Pinned focus"]');

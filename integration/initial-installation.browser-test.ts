@@ -76,11 +76,24 @@ test("[DIRECT-001] [DIRECT-002] first sign-in configures a direct model and rece
   test.setTimeout(120_000);
   const instance = await createInitialInstallationInstance("chrona-direct-first-run-", 1);
   const requests: { model: string; messages: { role: string; content: string }[] }[] = [];
+  const releaseStream = Promise.withResolvers<void>();
   const model = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
     if (new URL(request.url).pathname !== "/v1/chat/completions") return new Response(null, { status: 404 });
     if (request.headers.get("authorization") !== "Bearer synthetic-direct-key") return new Response(null, { status: 401 });
     requests.push(await request.json() as typeof requests[number]);
     const text = ["OK", "A reply from the direct provider.", "A second reply from the direct provider."][requests.length - 1];
+    if (requests.length === 2) {
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream<Uint8Array>({ async start(controller) {
+        const chunk = (value: string) => controller.enqueue(encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: value } }] })}\n\n`));
+        chunk('A reply from');
+        await releaseStream.promise;
+        chunk(' the direct provider.');
+        controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+        controller.close();
+      } });
+      return new Response(stream, { headers: { 'content-type': 'text/event-stream' } });
+    }
     return Response.json({ choices: [{ message: { content: text } }],
       usage: { prompt_tokens: 10, completion_tokens: 8 } });
   } });
@@ -149,14 +162,24 @@ test("[DIRECT-001] [DIRECT-002] first sign-in configures a direct model and rece
     await page.getByRole("link", { name: "前往对话" }).click();
     await page.locator(".chat-composer textarea").fill("Hello from onboarding");
     await page.getByRole("button", { name: "发送", exact: true }).click();
-    await expect(page.getByText("A reply from the direct provider.", { exact: true })).toBeVisible({ timeout: 20_000 });
-    await page.locator(".chat-composer textarea").fill("A second turn");
-    await page.getByRole("button", { name: "发送", exact: true }).click();
-    await expect(page.getByText("A second reply from the direct provider.", { exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('A reply from', { exact: true })).toBeVisible({ timeout: 20_000 });
+    await page.locator('.chat-composer textarea').fill('A second turn');
+    const injected = page.waitForResponse(response => response.url().endsWith('/api/web/call') &&
+      response.request().postDataJSON()?.args?.kind === 'message');
+    await page.getByRole('button', { name: '发送', exact: true }).click();
+    await injected;
+    await expect(page.locator('.chat-composer').getByText('A second turn', { exact: true })).toBeVisible();
+    releaseStream.resolve();
+    await expect(page.getByText('A second reply from the direct provider.', { exact: true })).toBeVisible({ timeout: 20_000 });
+    const thread = page.locator('.chat-thread');
+    const text = await thread.innerText();
+    expect(text.indexOf('A reply from the direct provider.')).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf('A second turn')).toBeGreaterThan(text.indexOf('A reply from the direct provider.'));
+    expect(text.indexOf('A second reply from the direct provider.')).toBeGreaterThan(text.indexOf('A second turn'));
     expect(requests).toHaveLength(3);
     expect(requests[2]?.messages).toEqual(expect.arrayContaining([{ role: "user", content: "Hello from onboarding" }, { role: "assistant", content: "A reply from the direct provider." }]));
     expect(requests.map(request => request.model)).toEqual(Array(3).fill("fixture-model"));
-  } finally { model.stop(true); await instance.dispose(); }
+  } finally { releaseStream.resolve(); model.stop(true); await instance.dispose(); }
 });
 
 test("[JOURNEY-008] E01 installs approved applications and restores access through the CLI", async ({ page, context }) => {

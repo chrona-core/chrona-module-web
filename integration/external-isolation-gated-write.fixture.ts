@@ -131,7 +131,7 @@ chrona.call = async (target, args, options) => {
   } };
   ports.packages = { async install({ dir }) {
     const dependencies = join(dir, 'node_modules');
-    if (await Bun.file(join(dir, 'draft-mime.ts')).exists()) await cp(join(root, 'chrona-module-mail-attachments/node_modules'), dependencies, { recursive: true });
+    if (await Bun.file(join(dir, 'draft-mime.ts')).exists()) await cp(join(root, 'chrona-module-mail/node_modules'), dependencies, { recursive: true });
     else {
       await mkdir(dependencies);
       if (await Bun.file(join(dir, 'authentication.ts')).exists()) {
@@ -147,7 +147,7 @@ chrona.call = async (target, args, options) => {
       properties: { query: asText, args: { type: 'object', properties: {}, additionalProperties: true }, version: { type: 'number' }, providerId: asText, operationId: asText, configurationRevision: asText } }, output: {} },
   ] }));
   const modules = new Map<string, { id: string; hash: string; manifest: ReturnType<typeof moduleManifestSchema.parse> }>();
-  for (const name of ['web', 'chat', 'notify', 'mail-attachments', 'file-viewer', 'mermaid', 'mcp']) {
+  for (const name of ['web', 'chat', 'notify', 'mail', 'file-viewer', 'mermaid', 'mcp']) {
     const files = name === 'file-viewer' ? await viewerMaterial() : await snapshotModuleMaterial(root, `chrona-module-${name}`);
     if (name === 'mcp' && !files.some(file => file.path === 'authentication.ts')) {
       const metadata = files.find(file => file.path === 'chrona-material.json')!;

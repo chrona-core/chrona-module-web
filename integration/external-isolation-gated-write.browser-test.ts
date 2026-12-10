@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { draftsPath, draftValidity, imapHost, imapPassword, imapUser, largeMessageUid, startImapFixture } from '../../chrona-module-mail-attachments/mail-imap.fixture';
+import { draftsPath, draftValidity, imapHost, imapPassword, imapUser, largeMessageUid, startImapFixture } from '../../chrona-module-mail/mail-imap.fixture';
 import { expect, test } from '../browser-test.fixture';
 import { externalIsolationFixture, marker, mcpKey, password, previewPrompt, reportTitle, setupKey } from './external-isolation-gated-write.fixture';
 
@@ -91,6 +91,7 @@ test('[JOURNEY-017] isolated read-only previews and single-use writes through We
     await expect(mermaid.locator('pre')).toContainText(`${external}/diagram`);
     await thread.getByRole('link', { name: 'Open evidence', exact: true }).click();
     const file = page.getByRole('dialog', { name: 'evidence.md' });
+    await file.getByRole('button', { name: '源码', exact: true }).click();
     await expect(file.locator('pre')).toContainText(`${external}/file`);
     await file.getByRole('button', { name: 'Markdown', exact: true }).click();
     await expect(file.getByRole('heading', { name: reportTitle })).toBeVisible();

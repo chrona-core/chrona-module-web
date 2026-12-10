@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { imapHost, imapPassword, imapUser, largeMessageUid, startImapFixture } from "../../chrona-module-mail-attachments/mail-imap.fixture";
+import { imapHost, imapPassword, imapUser, largeMessageUid, startImapFixture } from "../../chrona-module-mail/mail-imap.fixture";
 import { expect, test, viewports } from "../browser-test.fixture";
 import { createChatRecoveryInstance, password, setupKey } from "./chat-recovery.fixture";
 
