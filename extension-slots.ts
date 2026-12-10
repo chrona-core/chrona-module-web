@@ -8,7 +8,8 @@ export type InlineMatch =
   | { slot: "chat.tool-result"; tool: string }
   | { slot: "chat.markdown-table" | AdditiveInlineSlot };
 export type ModalMatch = { slot: "chat.file-preview" };
-export type PageMatch = InlineMatch | ModalMatch;
+export type AppsTabMatch = { slot: "apps.tab" };
+export type PageMatch = InlineMatch | ModalMatch | AppsTabMatch;
 
 export type MarkdownTableInput = {
   slot: "chat.markdown-table";

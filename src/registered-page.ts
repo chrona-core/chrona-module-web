@@ -1,10 +1,9 @@
 import type { SystemHost } from "./system/adapter";
 import type { Args, ModuleHost } from "./module-host";
-import type { PageMatch } from "../extension-slots";
 import { assets } from "./module-loader";
 import type { RegisteredPage } from "./system/registered-pages";
 
-export type Page = RegisteredPage & { surface?: "page" | "modal" | "inline"; match?: PageMatch; layout?: "document" | "workspace"; revision: string; hash: string; javascript?: string; css?: string; hasStyle?: boolean; hasVendorJavascript?: boolean; props: Args; tools: string[]; keyed: string[]; content?: { tool: string } };
+export type Page = RegisteredPage & { surface?: "page" | "modal" | "inline"; layout?: "document" | "workspace"; revision: string; hash: string; javascript?: string; css?: string; hasStyle?: boolean; hasVendorJavascript?: boolean; props: Args; tools: string[]; keyed: string[]; content?: { tool: string } };
 export type Deps = Pick<ModuleHost, "navigate" | "call" | "contentUrl" | "openSettings" | "openModal" | "openModalSlot" | "closeModal" | "renderInline">;
 export function registeredDeps(page: Page, web: SystemHost["web"], navigate: ModuleHost["navigate"]): Deps {
   return {

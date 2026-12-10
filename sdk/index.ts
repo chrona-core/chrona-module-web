@@ -3,7 +3,7 @@ export { FilterablePicker, type FilterablePickerProps, type PickerGroup } from "
 export * from "../src/steward-ui";
 export { defineChronaPage, InlineRenderer, useModuleHost, useModuleModal, useModuleQuery, useModuleMutation, useModuleEvent, useLocale } from "../src/module-host";
 export type { Args, ModuleHost, ModuleModalRequest, ModuleModalSlotRequest, ModuleEvent } from "../src/module-host";
-export type { ChatFilePreviewInput, InlineInput, InlineMatch, MarkdownTableInput, ModalMatch, PageMatch } from "../extension-slots";
+export type { AppsTabMatch, ChatFilePreviewInput, InlineInput, InlineMatch, MarkdownTableInput, ModalMatch, PageMatch } from "../extension-slots";
 export { useIdempotentMutation, ReceiptStatus } from "../src/receipts";
 export { useLocation, useUnsavedChanges } from "../src/router";
 export { useConfirmation } from "../src/overlays";

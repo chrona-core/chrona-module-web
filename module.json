@@ -317,13 +317,14 @@
           "surface": {
             "type": "string",
             "enum": ["page", "modal", "inline"],
-            "description": "Modal surfaces open separately. Inline surfaces render in a matching host slot."
+            "description": "Defaults to page. Use page for apps.tab. Modal surfaces open separately. Inline surfaces render in a matching host slot."
           },
           "match": {
+            "description": "apps.tab contributes a page tab at /apps?tab=<module>/<id> and requires surface page or omission.",
             "anyOf": [
               { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.markdown-code"] }, "language": { "type": "string" } }, "required": ["slot", "language"], "additionalProperties": false },
               { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.tool-result"] }, "tool": { "type": "string" } }, "required": ["slot", "tool"], "additionalProperties": false },
-              { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.file-preview", "chat.markdown-table", "chat.composer-footer", "chat.turn-footer", "chat.model-output-footer", "chat.floating-actions"] } }, "required": ["slot"], "additionalProperties": false }
+              { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.file-preview", "chat.markdown-table", "chat.composer-footer", "chat.turn-footer", "chat.model-output-footer", "chat.floating-actions", "apps.tab"] } }, "required": ["slot"], "additionalProperties": false }
             ]
           },
           "vendorCss": {

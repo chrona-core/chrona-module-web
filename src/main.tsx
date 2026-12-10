@@ -13,7 +13,7 @@ import { resolveModalSlot } from "../extension-slots";
 import { ConfirmationProvider, ModuleModalFallback, ModuleModalOverlay, Sheet } from "./overlays";
 import { confirmDiscard, navigate, useLocation, useRouter } from "./router";
 import { translate as t, useLocale } from "./locale";
-import { localizePage } from "./system/registered-pages";
+import { appsTabValue, localizePage } from "./system/registered-pages";
 import { QueryStatus } from "./system/query";
 import type { SystemParams } from "./system/page";
 import type { SystemHost } from "./system/adapter";
@@ -159,6 +159,10 @@ function App() {
   const pageInventory = useQuery(read("pages"));
   const pages = useMemo(() => ((pageInventory.data ?? []) as Page[]).map(page => localizePage(page, locale)), [pageInventory.data, locale]);
   const selected = authenticated ? pages.find(page => pageLocation(page) === (path === "/chat" ? "/p/chat/main" : path)) : undefined;
+  const tab = path === "/apps" ? url.searchParams.get("tab") : null;
+  const embedded = authenticated && tab !== null
+    ? pages.find(page => page.match?.slot === "apps.tab" && appsTabValue(page) === tab) : undefined;
+  const activePage = selected ?? embedded;
   useEffect(() => {
     if (path === "/today") navigate(`/${url.search}${url.hash}`, true);
     else if (path.startsWith("/apps/")) {
@@ -182,18 +186,20 @@ function App() {
   const inlineInventory = useQuery({
     queryKey: ["system", "pages", { surface: "inline" }],
     queryFn: () => request("/pages?surface=inline") as Promise<Page[]>,
-    enabled: selected?.module === "chat",
+    enabled: activePage?.module === "chat",
   });
   const inlinePages = inlineInventory.isError ? undefined : inlineInventory.data;
-  const deps = useMemo<Deps | null>(() => selected ? { ...registeredDeps(selected, request, navigate),
+  const deps = useMemo<Deps | null>(() => activePage ? { ...registeredDeps(activePage, request, navigate),
     openSettings: () => setSettingsLocation(location),
     openModal: request => setModal({ origin: location, request }),
     closeModal: () => setModal(null),
-    ...(selected.module === "chat" && {
+    ...(activePage.module === "chat" && {
       openModalSlot: request => setModal({ origin: location, request }),
       renderInline: (input, fallback) => renderInlineSlot(inlinePages, input, fallback, page => registeredDeps(page, request, navigate)),
     }),
-  } : null, [selected, location, inlinePages]);
+  } : null, [activePage, location, inlinePages]);
+  const pageView = activePage && deps && <PageView key={`${activePage.moduleId}:${activePage.id}:${activePage.revision}`} deps={deps}
+    page={embedded ? { ...embedded, props: { ...embedded.props, embedded: true } } : activePage} />;
   const params = systemRoute(url);
   const status = state.data?.authStatus;
   const mode = !status ? "error" : status.passwordSet ? "login" : status.canSetup ? "setup" : status.requiresSetupLink ? "setup-link" : "bootstrap";
@@ -203,12 +209,14 @@ function App() {
   else if (!selected && (path.startsWith("/p/") || path === "/chat") && (pageInventory.isPending || pageInventory.isError)) {
     content = <QueryStatus query={{ data: pageInventory.data, error: pageInventory.error?.message ?? "", retry: () => { void pageInventory.refetch(); } }} />;
   }
-  else if (selected && deps) content = <PageView key={`${selected.moduleId}:${selected.id}:${selected.revision}`} page={selected} deps={deps} />;
-  else content = <SystemView key={params.name} params={params} host={host} navigate={navigate} />;
+  else if (selected) content = pageView;
+  else content = <SystemView key={params.name}
+    params={params.name === "apps" && embedded ? { ...params, tab: { value: appsTabValue(embedded), content: pageView } } : params}
+    host={host} navigate={navigate} />;
   const links: { href: string; label: string }[] = [];
   const mind = pages.find(page => page.module === "mind" && page.id === "main");
   if (mind && mind !== selected) links.unshift({ href: feedbackHref(mind, selected, url), label: "反馈此页" });
-  return <AppShell authenticated={authenticated} path={path} pageTitle={selected?.title} pageActions={selected && <SystemProviders host={host}><WorkPageSettings key={pageLocation(selected)} page={selected} open={settingsLocation === location} setOpen={open => setSettingsLocation(open ? location : undefined)} /></SystemProviders>} layout={selected?.layout ?? "document"} navigationPages={pages} links={links} logout={async () => { try { await host.auth!("/logout", { method: "POST", body: {} }); } catch (error) { log("logout_failed", error); } }}>{content}{activeModal && <ModuleModalOverlay request={activeModal} title={modalPage && localizePage(modalPage, locale).title} loading={modalInventory.isPending} onClose={() => setModal(null)}>
+  return <AppShell authenticated={authenticated} path={path} pageTitle={selected?.title} pageActions={activePage && <SystemProviders host={host}><WorkPageSettings key={pageLocation(activePage)} page={activePage} open={settingsLocation === location} setOpen={open => setSettingsLocation(open ? location : undefined)} /></SystemProviders>} layout={selected?.layout ?? "document"} navigationPages={pages} links={links} logout={async () => { try { await host.auth!("/logout", { method: "POST", body: {} }); } catch (error) { log("logout_failed", error); } }}>{content}{activeModal && <ModuleModalOverlay request={activeModal} title={modalPage && localizePage(modalPage, locale).title} loading={modalInventory.isPending} onClose={() => setModal(null)}>
     {modalPage && <PageView key={`${modalPage.revision}:${JSON.stringify(activeModal.props)}`} page={{ ...modalPage, props: { ...modalPage.props, ...activeModal.props } }}
       deps={{ ...registeredDeps(modalPage, request, navigate), closeModal: () => setModal(null) }}
       {...("slot" in activeModal && {

@@ -10,6 +10,10 @@
 
 在应用 `activated` 处理器中调用 `web.page-set`，声明 `id`、`title`、`layout: "document" | "workspace"`、所用的应用 `tools` 及构建结果。可附 `description`、`icon`、JSON `props` 和 `content: { tool }`。用可选的 `localizations: { en: { title, description }, "zh-CN": { title, description } }` 提供入口文案。Web 按当前语言逐字段选择，缺少的字段使用顶层 `title` 或 `description`。模块管理设置通过 owner `settings` 工具提供。构建器合并 CSS 并拒绝 `@import`，Web 在样式响应中统一加上 `module-custom` 层及应用和修订号作用域。CSS 使用组件类和语义 token。
 
+主页面的图标和双语入口文案可从应用自己的 `meta.json` 读取，字段约定见 [Author 开发说明](../chrona-module-author/DEVELOPMENT.md#应用展示元数据)。
+
+要在「应用」页提供标签，登记 `match: { slot: "apps.tab" }`，省略 `surface` 或设为 `"page"`。标签地址为 `/apps?tab=<module>/<id>`，组件通过 `useModuleHost().props.embedded === true` 识别嵌入场景。独立页面仍可通过 `/p/<module>/<id>` 打开。详见 [Web 可执行页面](docs/web-executable-components.md#应用页标签)。
+
 用 `useModuleHost()` 读取本页参数、调用声明工具、导航及生成同源内容 URL。用 `useModuleQuery`、`useModuleMutation` 和 `useModuleEvent` 处理读取、变更和事件。副作用结果未知时保留原请求 key，查询原回执。页面卸载时释放自建监听器、定时器、媒体及对象 URL。
 
 ## 共享界面

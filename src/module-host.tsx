@@ -10,6 +10,7 @@ export type ModuleModalRequest = ModuleModalOptions & { module: string; id: stri
 export type ModuleModalSlotRequest = ModuleModalOptions & ModalMatch & { props: ChatFilePreviewInput };
 export type ModuleHost = {
   module: string; moduleId: string; hash: string; id: string; revision: string;
+  /** Registered props. Web sets embedded to true when the page renders in apps.tab. */
   props: Args;
   call<T = unknown>(tool: string, args?: Args): Promise<T>;
   navigate(path: string, replace?: boolean): void;

@@ -2,13 +2,14 @@ import { useTranslation } from "../locale";
 import { TodayPage } from "./today";
 import { LoginPage, type LoginMode } from "./login";
 import { Activity } from "./activity";
-import { AppsPage } from "./apps";
+import { AppsPage, type AppsTab } from "./apps";
 import { ProviderSettings, Settings } from "./settings";
 import { Detail, type DetailRoute } from "./detail";
 
 import { Card } from "../ui";
 export type SystemParams =
-  | { name: "today" | "apps" | "settings" | "system-apps" }
+  | { name: "today" | "settings" | "system-apps" }
+  | { name: "apps"; tab?: AppsTab }
   | { name: "providers"; provider: string | null; onboarding?: boolean }
   | { name: "login"; message?: string; messageValues?: Record<string, unknown>; mode?: LoginMode }
   | { name: "activity"; module: string; system?: boolean }
@@ -20,7 +21,7 @@ export function SystemPage({ params }: { params: SystemParams }) {
     case "today":
       return <TodayPage />;
     case "apps":
-      return <AppsPage />;
+      return <AppsPage tab={params.tab} />;
     case "system-apps":
       return <Activity system />;
     case "settings":

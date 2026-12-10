@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "title": "Web",
+  "titleZh": "网页界面",
+  "description": "在浏览器中访问 Chrona 应用、设置和活动。",
+  "descriptionEn": "Open the Chrona browser interface for apps, settings, and activity.",
+  "category": "Core",
+  "categoryZh": "核心组件",
+  "icon": "globe"
+}

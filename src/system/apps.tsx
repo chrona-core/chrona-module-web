@@ -1,22 +1,26 @@
 import { PageHeader, FilterBar, Select, SectionPanel, StatusBanner } from "../ui";
 import { Badge, ItemRow } from "../steward-ui";
-import { useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Tabs } from "../controls";
 import { useLocale, useTranslation } from "../locale";
+import { navigate } from "../router";
 import { AlertTriangle, ArrowUpRight, Cpu, Wrench } from "lucide-react";
 import type { App } from "./detail-types";
-import { localizePage, pageHref, type RegisteredPage } from "./registered-pages";
+import { appsTabValue, localizePage, pageHref, pageIcon, type RegisteredPage } from "./registered-pages";
 import { runtimeText } from "./text";
 import { useQuery, QueryStatus } from "./query";
 
 import { PagePinToggle, isCore } from "../pinned-apps";
-import { pageIcon } from "./registered-pages";
 
 type SystemApp = { name: string; description: string };
-export function AppsPage() {
+export type AppsTab = { value: string; content: ReactNode };
+const myApps = "my-apps";
+export function AppsPage({ tab }: { tab?: AppsTab }) {
   const t = useTranslation();
   const locale = useLocale();
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("all");
+  const tabList = useRef<HTMLDivElement>(null);
   const pages = useQuery<RegisteredPage[]>("pages");
   const apps = useQuery<App[]>("modules");
   const providers = useQuery<{ items: { moduleId: string }[]; remoteModule?: { id: string } | null }>("providers");
@@ -25,9 +29,24 @@ export function AppsPage() {
   const term = search.trim().toLocaleLowerCase();
   const matches = (...values: (string | undefined)[]) => !term || values.some(value => value?.toLocaleLowerCase().includes(term));
   const inCategory = (id: string) => category === "all" || (category === "providers") === providerModules.has(id);
-  const store = pages.data?.find(page => page.module === 'store' && page.id === 'main');
-  const launchers = (pages.data ?? []).map(page => localizePage(page, locale))
-    .filter(page => inCategory(page.moduleId) && matches(page.title, page.module, page.description));
+  const localizedPages = (pages.data ?? []).map(page => localizePage(page, locale));
+  const contributions = localizedPages.filter(page => page.match?.slot === "apps.tab")
+    .sort((a, b) => a.module.localeCompare(b.module, "en") || a.id.localeCompare(b.id, "en"));
+  const hasTabs = contributions.length > 0;
+  useEffect(() => {
+    const list = tabList.current;
+    if (!list) return;
+    const revealSelected = () => {
+      const options = { block: "nearest", inline: "nearest", container: "nearest" } as const;
+      list.querySelector('[aria-selected="true"]')?.scrollIntoView(options);
+    };
+    revealSelected();
+    const resize = new ResizeObserver(revealSelected);
+    resize.observe(list);
+    return () => resize.disconnect();
+  }, [tab?.value, contributions.length, locale]);
+  const launchers = localizedPages.filter(page => page.match?.slot !== "apps.tab"
+    && inCategory(page.moduleId) && matches(page.title, page.module, page.description));
   const installed = apps.data?.filter(app => inCategory(app.id) && matches(app.name, app.id, app.description)) ?? [];
   const attention = (app: App) => Boolean(app.activeHash && app.status !== "paused"
     && ["unavailable", "unknown", "backoff"].includes(app.health.runtime?.state ?? ""));
@@ -49,13 +68,13 @@ export function AppsPage() {
       primaryAction={<a className="ui-button" data-size="xs" data-variant="ghost" href={`/modules/${encodeURIComponent(app.id)}`}>{t("查看应用")}<ArrowUpRight size={14} aria-hidden="true" /></a>}
     />;
   };
-  return <div className="app-directory apps-catalog">
-    <PageHeader level={1} title={t("应用")} actions={store && <a className="ui-button" data-size="sm" data-variant="primary"
-      href={pageHref(store)}>{t("探索应用")}</a>} filters={<FilterBar searchValue={search} onSearchChange={setSearch}
-      searchPlaceholder={t("名称、标识或说明")} searchLabel={t("搜索应用")}
-      onReset={term || category !== "all" ? () => { setSearch(""); setCategory("all"); } : undefined}>
-      <Select label={t("模块类别")} value={category} onChange={setCategory} options={categories} />
-    </FilterBar>} />
+  const filters = <FilterBar searchValue={search} onSearchChange={setSearch}
+    searchPlaceholder={t("名称、标识或说明")} searchLabel={t("搜索应用")}
+    onReset={term || category !== "all" ? () => { setSearch(""); setCategory("all"); } : undefined}>
+    <Select label={t("模块类别")} value={category} onChange={setCategory} options={categories} />
+  </FilterBar>;
+  const directory = <div className="grid gap-[16px]">
+    {hasTabs && filters}
     {category !== "all" && <QueryStatus query={providers} />}
     <SectionPanel title={t("应用页面")} flush>
       <QueryStatus query={pages} />
@@ -80,6 +99,21 @@ export function AppsPage() {
         : apps.data && <div className="ui-bounded-footer">{t("没有匹配的应用。")}</div>}
     </SectionPanel>
   </div>;
+  return <Tabs.Root className="app-directory apps-catalog" value={tab?.value ?? myApps}
+    onValueChange={value => navigate(value === myApps ? "/apps" : `/apps?tab=${value}`)}>
+    <PageHeader level={1} title={t("应用")} filters={hasTabs ? undefined : filters} tabs={hasTabs &&
+      <Tabs.List ref={tabList} className="ui-tabs flex-nowrap overflow-x-auto" aria-label={t("应用")}>
+        <Tabs.Tab className="flex-none whitespace-nowrap" value={myApps}>{t("我的应用")}</Tabs.Tab>
+        {contributions.map(page => {
+          const value = appsTabValue(page), Icon = pageIcon(page.icon);
+          return <Tabs.Tab key={value} value={value} title={page.description} className="inline-flex flex-none items-center gap-[6px] whitespace-nowrap">
+            <Icon size={15} aria-hidden="true" />{page.title}
+          </Tabs.Tab>;
+        })}
+      </Tabs.List>} />
+    {hasTabs ? <Tabs.Panel value={myApps}>{directory}</Tabs.Panel> : directory}
+    {tab && <Tabs.Panel key={tab.value} value={tab.value}>{tab.content}</Tabs.Panel>}
+  </Tabs.Root>;
 }
 
 export function SystemAppsPage() {

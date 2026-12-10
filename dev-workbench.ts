@@ -85,12 +85,19 @@ const fixture = {
     paths: { module: base, data, content: join(temporary, "content") },
     dependencies: { notify: "notify-id", remind: "remind-id" },
     serve: (callback: typeof handler) => { handler = callback; },
-    async call(address: string | { moduleId: string; tool: string }, input?: { approval?: string; target?: { moduleId: string; tool: string }; action?: string; values?: { compact: boolean } }) {
+    async call(address: string | { moduleId: string; tool: string }, input?: { approval?: string; moduleId?: string; target?: { moduleId: string; tool: string }; action?: string; values?: { compact: boolean } }) {
       const target = typeof address === "string" ? address : `${address.moduleId}.${address.tool}`;
       if (state === "slow") await Bun.sleep(350);
       if (state === "error" && target === "activity.runtime") throw new ModelError("unavailable", "Fixture runtime unavailable");
       switch (target) {
         case "modules.list": return list(apps);
+        case "modules.disable":
+        case "modules.enable": {
+          const app = apps.find(app => app.id === input?.moduleId);
+          if (!app) throw new ModelError("not_found", "No fixture app");
+          app.status = target === "modules.disable" ? "paused" : "active";
+          return { status: app.status };
+        }
         case "modules.tools":
           if (!input?.target) return list(tools);
           if (input.target.moduleId !== workbenchApp.id || input.target.tool !== "settings") throw new ModelError("not_found", "No settings tool");
@@ -348,6 +355,37 @@ export default function Contribution() {
     await tool!({ id: "page-set", caller: { kind: "module", module: owner.name, moduleId: owner.id, hash: owner.activeHash },
       args: { id, title: id, surface, match, javascript } });
   }
+}
+if (state === "apps-tabs") {
+  const source = join(temporary, "apps-tab.tsx");
+  await Bun.write(source, `import { Button, PageShell, SectionPanel, StatusBanner, useModuleHost, useModuleQuery } from "@chrona/web-ui";
+export default function AppsTabFixture() {
+  const { props, openModal } = useModuleHost();
+  const result = useModuleQuery("list");
+  return <PageShell><SectionPanel title="Tab fixture">
+    <div data-tab-props>{JSON.stringify(props)}</div>
+    {result.data && <StatusBanner title={result.data.value} />}
+    <Button onClick={() => openModal({ module: "workbench", id: "tab-modal", title: "Tab modal" })}>Open tab modal</Button>
+  </SectionPanel></PageShell>;
+}`);
+  for (const [owner, id, title, titleZh] of [
+    [workbenchApp, "reports", "Reports", "报告"],
+    [workbenchApp, "browse", "Workbench browser", "工作台浏览"],
+    [mindApp, "index", "Mind resources", "记忆资源"],
+  ] as const) {
+    const bundle = await buildChronaPage({ entry: source, module: owner.name });
+    await tool!({ id: "page-set", caller: { kind: "module", module: owner.name, moduleId: owner.id, hash: owner.activeHash }, args: {
+      id, title, description: "Default tab description", icon: "folder-open", layout: "workspace", tools: ["list"],
+      match: { slot: "apps.tab" }, ...(id === "reports" && { surface: "page" }),
+      props: { marker: id, embedded: false },
+      localizations: { en: { description: "Browse fixture content." }, "zh-CN": { title: titleZh, description: "浏览测试内容。" } },
+      ...bundle, css: "[data-tab-props] { border-inline-start: 3px solid var(--accent); }",
+    } });
+  }
+  await tool!({ id: "page-set", caller: { kind: "module", module: workbenchApp.name, moduleId: workbenchApp.id, hash: workbenchApp.activeHash }, args: {
+    id: "tab-modal", title: "Tab modal", surface: "modal",
+    javascript: 'import { jsx } from "react/jsx-runtime"; export default function TabModal() { return jsx("p", { children: "Modal contents" }); }',
+  } });
 }
 const clients = new Set<ReadableStreamDefaultController<string>>();
 const server = Bun.serve({ hostname: "127.0.0.1", port: Number(process.env.CHRONA_WORKBENCH_PORT ?? 0), async fetch(request) {

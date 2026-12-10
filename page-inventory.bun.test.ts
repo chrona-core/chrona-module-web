@@ -83,6 +83,38 @@ test("Chat slot registrations require their matching surface and permit multiple
   expect(await f.pages.list(true, "inline")).toMatchObject([{ module: "beta", match: { slot: "chat.composer-footer" } }]);
 });
 
+test("[WEB-064] apps tab registration is strict and the default inventory checks current activity and tools", async () => {
+  const f = await fixture(false);
+  const caller = { kind: "module", module: "alpha", moduleId: "alpha-id", hash: "approved" };
+  const match = { slot: "apps.tab" };
+  const localizations = { en: { title: "Browse reports", description: "Read reports." }, "zh-CN": { title: "浏览报告", description: "读取报告。" } };
+  const contribution = { ...input, match, localizations, icon: "folder-open", description: "Default description" };
+  for (const surface of ["modal", "inline"]) {
+    await expect(f.pages.tool("page-set", { ...contribution, surface }, caller)).rejects.toMatchObject({ code: "invalid" });
+  }
+  await expect(f.pages.tool("page-set", { ...contribution, match: { ...match, language: "en" } }, caller)).rejects.toMatchObject({ code: "invalid" });
+  const implicit = await f.pages.tool("page-set", contribution, caller);
+  const explicit = await f.pages.tool("page-set", { ...contribution, id: "explicit", surface: "page" }, caller);
+  const metadata = { module: "alpha", moduleId: "alpha-id", title: "Page", match, localizations, icon: "folder-open", description: "Default description" };
+  expect(await f.pages.list()).toEqual([{ ...metadata, ...implicit }, { ...metadata, ...explicit }]);
+  const restarted = createPages(f.deps);
+  expect(await restarted.list(true)).toMatchObject([{ ...metadata, ...implicit }, { ...metadata, ...explicit, surface: "page" }]);
+  expect(await restarted.list(true, "modal")).toEqual([]);
+  expect(await restarted.list(true, "inline")).toEqual([]);
+  expect(await restarted.get("alpha", "main")).toMatchObject({ ...implicit, match, javascript });
+
+  f.modules[0]!.status = "paused";
+  expect(await restarted.list(true)).toEqual([]);
+  await expect(restarted.tool("page-set", contribution, caller)).rejects.toMatchObject({ code: "conflict" });
+  f.modules[0]!.status = "active";
+  f.modules[0]!.activeHash = "next";
+  expect(await restarted.list(true)).toEqual([]);
+  f.modules[0]!.activeHash = "approved";
+  expect(await restarted.list()).toHaveLength(2);
+  f.state.inventory[0]!.inputSchema = { properties: { text: { type: "string" } } };
+  expect(await restarted.list(true)).toEqual([]);
+});
+
 test("navigation discovers all apps once per operation while individual page reads keep filtered discovery", async () => {
   const f = await fixture();
   expect((await f.pages.list()).map(page => `${page.module}/${page.id}`)).toEqual(["alpha/main", "alpha/second", "beta/main", "beta/second"]);

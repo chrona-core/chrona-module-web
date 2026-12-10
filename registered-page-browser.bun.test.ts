@@ -78,6 +78,122 @@ test("[WEB-062] launcher text, search and pinned titles follow the selected lang
   await expect(card).toContainText("浏览示例项目。");
 });
 
+test.describe("registered apps tabs", () => {
+  test.use({ workbenchState: "apps-tabs" });
+
+  test("[WEB-064] apps tabs use active registry metadata and preserve page hosting and browser history", async ({ page, workbenchOrigin }, testInfo) => {
+    await page.goto(`${workbenchOrigin}/apps`);
+    await page.locator('input[name="password"]').fill("workbench-password");
+    const bootstrap = page.waitForResponse(response => response.url().endsWith("/api/web/bootstrap") && response.ok());
+    await page.click('form button[type="submit"]');
+    const { pages: initialPages } = await (await bootstrap).json();
+    const { revision } = initialPages.find((item: { module: string; id: string }) => item.module === "workbench" && item.id === "browse");
+    const metadata = {
+      module: "workbench", id: "browse", match: { slot: "apps.tab" }, title: "Workbench browser",
+      localizations: { en: { description: "Browse fixture content." }, "zh-CN": { title: "工作台浏览", description: "浏览测试内容。" } },
+      icon: "folder-open", revision: expect.any(String),
+    };
+    expect(initialPages).toContainEqual(expect.objectContaining(metadata));
+    expect(await (await page.request.get(`${workbenchOrigin}/api/web/pages`)).json()).toContainEqual(expect.objectContaining({ ...metadata, revision }));
+
+    const tabs = page.getByRole("tablist", { name: "Apps" });
+    const myApps = tabs.getByRole("tab", { name: "My apps" });
+    const mind = tabs.getByRole("tab", { name: "Mind resources" });
+    const browse = tabs.getByRole("tab", { name: "Workbench browser" });
+    const panel = page.getByRole("tabpanel").and(page.locator(":not([inert])"));
+    const props = panel.locator("[data-tab-props]");
+    await expect(tabs.getByRole("tab")).toHaveText(["My apps", "Mind resources", "Workbench browser", "Reports"]);
+    await expect(myApps).toHaveAttribute("aria-selected", "true");
+    await expect(panel).toHaveAccessibleName("My apps");
+    await expect(panel.getByRole("searchbox")).toBeVisible();
+    await expect(panel.getByRole("combobox")).toBeVisible();
+    await expect(panel.locator('.app-launch[href="/p/workbench/guide"]')).toBeVisible();
+    await expect(panel.locator('.app-launch[href="/p/workbench/browse"], .app-launch[href="/p/workbench/reports"], .app-launch[href="/p/mind/index"]')).toHaveCount(0);
+    await expect(browse.locator(".lucide-folder-open")).toHaveCount(1);
+    await expect(browse).toHaveAttribute("title", "Browse fixture content.");
+
+    await myApps.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(mind).toBeFocused();
+    await expect(page).toHaveURL(`${workbenchOrigin}/apps`);
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(`${workbenchOrigin}/apps?tab=mind/index`);
+    await expect(panel).toHaveAccessibleName("Mind resources");
+    await expect(page.getByRole("searchbox")).toHaveCount(0);
+    await expect(props).toHaveText('{"marker":"index","embedded":true}');
+    const toolCall = page.waitForRequest(request => request.url().endsWith("/api/web/call") && request.postDataJSON()?.target === "workbench.list");
+    await browse.click();
+    expect((await toolCall).postDataJSON()).toMatchObject({ page: { module: "workbench", id: "browse", revision } });
+    await expect(page).toHaveURL(`${workbenchOrigin}/apps?tab=workbench/browse`);
+    await expect(panel).toHaveAccessibleName("Workbench browser");
+    await expect(panel.getByText("Shared React and Query context are active.")).toBeVisible();
+    await expect(page.locator(".web-shell-app")).toHaveAttribute("data-layout", "document");
+    await expect(props).toHaveText('{"marker":"browse","embedded":true}');
+    await expect(props).toHaveCSS("border-left-width", "3px");
+    await panel.getByRole("button", { name: "Open tab modal" }).click();
+    await expect(page.getByRole("dialog", { name: "Tab modal" })).toContainText("Modal contents");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
+
+    await page.goBack();
+    await expect(panel).toHaveAccessibleName("Mind resources");
+    await page.goBack();
+    await expect(panel).toHaveAccessibleName("My apps");
+    await page.goForward();
+    await expect(panel).toHaveAccessibleName("Mind resources");
+    await page.goForward();
+    await expect(panel).toHaveAccessibleName("Workbench browser");
+    await page.reload();
+    await expect(props).toHaveText('{"marker":"browse","embedded":true}');
+    await page.goto(`${workbenchOrigin}/apps?tab=workbench%2Freports`);
+    await expect(panel).toHaveAccessibleName("Reports");
+    await expect(props).toHaveText('{"marker":"reports","embedded":true}');
+
+    for (const viewport of viewports) {
+      await page.setViewportSize(viewport);
+      await expect(tabs.getByRole("tab", { name: "Reports" })).toBeInViewport({ ratio: 1 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.screenshot({ path: testInfo.outputPath(`apps-tabs-${viewport.width}.png`) });
+    }
+    await page.getByRole("button", { name: "Theme", exact: true }).click();
+    await page.getByRole("menuitemradio", { name: "Dark", exact: true }).click();
+    await page.getByRole("combobox", { name: "Language" }).click();
+    await page.getByRole("option", { name: "简体中文" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await expect(page.getByRole("tab", { name: "报告" })).toHaveAttribute("title", "浏览测试内容。");
+    await expect(panel).toHaveAccessibleName("报告");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath("apps-tabs-390-zh-dark.png") });
+
+    await page.goto(`${workbenchOrigin}/p/workbench/browse`);
+    await expect(page.locator("[data-tab-props]")).toHaveText('{"marker":"browse","embedded":false}');
+    await expect(page.locator(".web-shell-app")).toHaveAttribute("data-layout", "workspace");
+    await expect(page.getByRole("tablist")).toHaveCount(0);
+    await page.goto(`${workbenchOrigin}/apps?tab=workbench/missing`);
+    await expect(panel).toHaveAccessibleName("我的应用");
+    await expect(page).toHaveURL(`${workbenchOrigin}/apps?tab=workbench/missing`);
+
+    await page.getByRole("tab", { name: "工作台浏览" }).click();
+    await expect(panel).toHaveAccessibleName("工作台浏览");
+    const setStatus = (id: string, action: "disable" | "enable") => page.request.post(`${workbenchOrigin}/api/web/modules/${id}/${action}`, { data: {} });
+    expect((await setStatus("workbench-id", "disable")).ok()).toBe(true);
+    await expect(panel).toHaveAccessibleName("我的应用");
+    await expect(page.getByRole("tab")).toHaveText(["我的应用", "记忆资源"]);
+    expect((await setStatus("mind-id", "disable")).ok()).toBe(true);
+    await expect(page.getByRole("tablist")).toHaveCount(0);
+    await expect(page.locator(".chrona-page-header").getByRole("searchbox")).toBeVisible();
+    await expect(page.locator('.app-launch[href="/p/chat/main"]')).toBeVisible();
+    await expect(page).toHaveURL(`${workbenchOrigin}/apps?tab=workbench/browse`);
+    expect((await setStatus("workbench-id", "enable")).ok()).toBe(true);
+    await expect(panel).toHaveAccessibleName("工作台浏览");
+    await expect(props).toHaveText('{"marker":"browse","embedded":true}');
+
+    await page.goto(`${workbenchOrigin}/apps/workbench-id?tab=settings`);
+    await expect(page).toHaveURL(`${workbenchOrigin}/modules/workbench-id?tab=settings`);
+    await expect(page.locator('main input[name="compact"]')).toBeVisible();
+  });
+});
+
 test.describe("registered Chat extension slots", () => {
   test.use({ workbenchState: "slots" });
 
@@ -254,7 +370,7 @@ test("[WEB-041] [WEB-046] [WEB-048] [WEB-056] registered workbench geometry, nav
         await page.waitForSelector('.shell-pinned a[href="/p/workbench/main"]', { state: "hidden" });
         await page.click('.shell-nav a[href="/activity"]');
       } else {
-        await page.$$eval('.shell-header button', (buttons, label) => buttons.find(button => button.textContent?.trim() === label)!.click(), lang === 'en' ? 'More' : '更多');
+        await page.getByRole('button', { name: lang === 'en' ? 'Navigation and account' : '导航与账户', exact: true }).click();
         await page.click('.shell-menu a[href="/activity"]');
       }
       await page.waitForSelector('[role="tabpanel"] .ui-bounded-footer', { state: "attached", timeout: 5000 }).catch(async error => {

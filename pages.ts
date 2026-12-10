@@ -15,7 +15,7 @@ const slug = z.string().regex(/^[a-z][a-z0-9-]{0,40}$/);
 const pageMatch = z.discriminatedUnion("slot", [
   z.object({ slot: z.literal("chat.markdown-code"), language: z.string().regex(/^[a-z0-9_+-]{1,64}$/) }).strict(),
   z.object({ slot: z.literal("chat.tool-result"), tool: z.string().regex(/^[a-zA-Z0-9_.:-]{1,200}$/) }).strict(),
-  z.object({ slot: z.enum(["chat.markdown-table", ...additiveInlineSlots, "chat.file-preview"]) }).strict(),
+  z.object({ slot: z.enum(["chat.markdown-table", ...additiveInlineSlots, "chat.file-preview", "apps.tab"]) }).strict(),
 ]) satisfies z.ZodType<PageMatch>;
 export const vendorJavascriptFile = /^vendor-(?:0|[1-9]\d*)\.js$/;
 const pageTitle = z.string().trim().min(1).max(80);
@@ -57,7 +57,8 @@ export function pageErrors(input: unknown): string[] {
   const parsed = pageDefinition.safeParse(input);
   if (!parsed.success) return parsed.error.issues.map(issue => `${issue.path.join(".")}: ${issue.message}`);
   const { surface, match, javascript, css, vendorCss, vendorJavascript = {} } = parsed.data;
-  if (match?.slot === "chat.file-preview" ? surface !== "modal" : (surface === "inline") !== Boolean(match)) {
+  const matchSurface = match?.slot === "apps.tab" ? "page" : match?.slot === "chat.file-preview" ? "modal" : "inline";
+  if (match ? (surface ?? "page") !== matchSurface : surface === "inline") {
     return ["组件必须声明与呈现类型对应的匹配条件"];
   }
   if (Buffer.byteLength(javascript) > pageJavascriptLimit) return ["页面 JavaScript 不得超过 256 KiB"];
@@ -183,8 +184,9 @@ export function createPages(deps: Deps) {
         catch (error) { if ((error as { code?: string }).code === "conflict") return null; throw error; }
         const { javascript, css, vendorCss, vendorJavascript, contracts, ...metadata } = page;
         if (withRevision) return { ...metadata, hasStyle: Boolean(css || vendorCss), ...(vendorJavascript && Object.keys(vendorJavascript).length ? { hasVendorJavascript: true } : {}) };
-        const { module, moduleId, id, title, description, localizations, icon } = page;
-        return { module, moduleId, id, title, ...(description ? { description } : {}), ...(localizations ? { localizations } : {}), ...(icon ? { icon } : {}) };
+        const { module, moduleId, id, title, description, localizations, icon, match, revision } = page;
+        return { module, moduleId, id, title, ...(description ? { description } : {}), ...(localizations ? { localizations } : {}), ...(icon ? { icon } : {}),
+          ...(match?.slot === "apps.tab" ? { match, revision } : {}) };
       }));
       return results.flatMap(result => { if (result.status === "rejected") throw result.reason; return result.value ? [result.value] : []; });
     }); },
@@ -207,6 +209,7 @@ export async function describeCatalog(options: { sdk?: boolean; moduleDir?: stri
     "author.template variant:page supplies complete locked sources and workspace shims (.chrona/, bunfig.toml, tsconfig.json) and writes dist/page.js with bun run build.",
     "Keep list rows compact (ItemRow: max 1 inline primary button + RowActionMenu ⋯ for secondary/destructive actions), cap feeds with BoundedList, and collapse healthy/empty states to a single-line StatusBanner.",
     "Register page-set {id,title,description?,localizations?,icon?,layout,surface?,match?,javascript,css?,vendorCss?,vendorJavascript?,props?,tools?,content?} from the active version. Set localizations.en and localizations.zh-CN with optional title and description overrides for launchers. Use the module settings tool for management settings, and verify both themes, both languages, and 1440×900, 1024×768 and 390×844 viewports.",
+    "Use match: { slot: 'apps.tab' } with the default or explicit page surface to contribute a tab at /apps?tab=<module>/<id>. The embedded page receives its registered props and host.props.embedded = true and remains available at /p/<module>/<id>.",
     "Use surface:modal with match.slot chat.file-preview for the Chat file preview. Use surface:inline for Chat Markdown code, tool results, Markdown tables, composer footer, turn footer, model output footer and floating actions. See docs/web-executable-components.md for exact slot IDs, payloads and fallback behavior.",
   ] };
   if (!options.sdk) return base;

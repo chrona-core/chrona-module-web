@@ -22,7 +22,8 @@ export type InlineMatch =
   | { slot: "chat.markdown-code"; language: string }
   | { slot: "chat.tool-result"; tool: string }
   | { slot: "chat.markdown-table" | "chat.composer-footer" | "chat.turn-footer" | "chat.model-output-footer" | "chat.floating-actions" };
-export type PageMatch = InlineMatch | ModalMatch;
+export type AppsTabMatch = { slot: "apps.tab" };
+export type PageMatch = InlineMatch | ModalMatch | AppsTabMatch;
 export type MarkdownTableInput = {
   slot: "chat.markdown-table";
   headers: string[];
@@ -43,6 +44,7 @@ export type ModuleHost = {
   hash: string;
   id: string;
   revision: string;
+  /** Registered props. Web sets embedded to true when the page renders in apps.tab. */
   props: Args;
   call<T = unknown>(tool: string, args?: Args): Promise<T>;
   navigate(path: string, replace?: boolean): void;
