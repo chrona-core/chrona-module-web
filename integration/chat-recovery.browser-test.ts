@@ -25,7 +25,7 @@ async function chooseModel(page: Page) {
   const dialog = page.getByRole("dialog", { name: "Select model" });
   await expect(dialog.getByRole("button", { name: "Local · Alternate", exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Local · Fixture", exact: true }).click();
-  await dialog.getByRole("option").filter({ has: page.getByText(model.label, { exact: true }) }).click();
+  await dialog.getByRole("button").filter({ has: page.getByText(model.label, { exact: true }) }).click();
   await expect(page.locator(".chat-model-button")).toHaveText(model.label);
 }
 
@@ -189,8 +189,27 @@ for (const viewport of viewports) {
 
       await test.step("Reconnect the page, answer the question and restore the same ordered receipts", async () => {
         const reconnected = sse();
-        await page.reload();
-        expect((await reconnected).headers()["content-type"]).toContain("text/event-stream");
+        const catalogStarted = Promise.withResolvers<void>();
+        const releaseCatalog = Promise.withResolvers<void>();
+        await page.route("**/api/web/call", async route => {
+          if (route.request().postDataJSON()?.target === "chat.catalog") {
+            catalogStarted.resolve();
+            await releaseCatalog.promise;
+          }
+          await route.continue();
+        });
+        try {
+          await page.reload();
+          expect((await reconnected).headers()["content-type"]).toContain("text/event-stream");
+          const mobile = viewport.width < 768;
+          if (mobile) await page.locator(".chat-mobile-toggle").click();
+          await catalogStarted.promise;
+          const sidebar = page.locator(mobile ? ".chat-sidebar-sheet" : ".workspace-sidebar");
+          await expect(sidebar.locator(".chat-project summary").getByText(project, { exact: true })).toBeVisible();
+          if (mobile) await page.keyboard.press("Escape");
+        } finally {
+          releaseCatalog.resolve();
+        }
         await expect(page).toHaveURL(firstUrl);
         await expect(composer(page)).toHaveValue(draft);
         await expect(thread(page).getByText(question, { exact: true })).toHaveCount(1);

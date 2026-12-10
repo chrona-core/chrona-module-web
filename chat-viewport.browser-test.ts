@@ -6,7 +6,7 @@ import { createRegistrationTest } from './registration-test';
 
 const root = import.meta.dir;
 const chat = join(root, '../chrona-module-chat/dist');
-const registered = { module: 'chat', moduleId: 'chat', id: 'main', title: 'Chat', layout: 'workspace', revision: '1', hash: 'fixture', hasStyle: true, content: { tool: 'attachment-content' }, tools: ['catalog', 'list', 'read', 'browse-directories', 'draft', 'execute'], keyed: [], props: {} };
+const registered = { module: 'chat', moduleId: 'chat', id: 'main', title: 'Chat', layout: 'workspace', revision: '1', hash: 'fixture', hasStyle: true, content: { tool: 'attachment-content' }, tools: ['catalog', 'list', 'read', 'project', 'browse-directories', 'draft', 'execute'], keyed: [], props: {} };
 const transcript = [
   { kind: 'tool', tool: 'fixture.read', callId: 'read', args: JSON.stringify({ command: 'read example.txt\n  --check' }) },
   { kind: 'result', tool: 'fixture.read', callId: 'read', text: 'Expanded output\n'.repeat(40) },
@@ -203,6 +203,7 @@ test('[WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069] Chat preserves viewp
         return Response.json({ ...conversation, operations: [{ key: args.key, kind: args.kind, status: 'succeeded' }] });
       }
       if (target === 'chat.catalog') return Response.json(catalog);
+      if (target === 'chat.project' && args.action === 'list') return Response.json({ items: catalog.projects });
       if (target === 'chat.draft') {
         const patch = JSON.parse(args.patch);
         savedDraftPatch = patch;
