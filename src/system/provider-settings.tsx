@@ -86,6 +86,7 @@ export function ProviderSettings({ selected, onboarding = false, selectedModules
     const timer = setInterval(() => { providers.retry(); pages.retry(); }, 1500);
     return () => clearInterval(timer);
   }, [onComplete, firstProvider, chatReady, providers.retry, pages.retry]);
+  const remoteNeedsHost = remote && selectedModules?.includes(remote.name) && !candidates.some(driver => driver.moduleName === remote.name);
   const direct = firstProvider?.moduleName === "direct";
   const testPassed = Boolean(firstProvider && tested === firstProvider.id);
   const manage = (module: { id: string; name: string }, title: string) => setDrawer({ ...module, title });
@@ -106,8 +107,9 @@ export function ProviderSettings({ selected, onboarding = false, selectedModules
         options={candidates.map(driver => ({ value: driver.id, label: driver.name }))}
         onChange={value => { setDefaultId(value); setTested(undefined); }} />}
       <StatusBanner tone={testPassed ? "success" : firstProvider?.available ? "neutral" : "warning"}
-        title={t(testPassed ? "模型连接测试通过" : firstProvider?.available ? "模型提供方已就绪。" : !firstProvider
-          ? "正在等待模型提供方就绪…" : direct ? "请保存模型地址、模型 ID 和 API Key。" : "请按下方提示启用所选模型。")}
+        title={t(testPassed ? "模型连接测试通过" : firstProvider?.available ? "模型提供方已就绪。" : remoteNeedsHost && !firstProvider
+          ? "请先添加远端节点。" : !firstProvider ? "正在等待模型提供方就绪…" : direct
+          ? "请保存模型地址、模型 ID 和 API Key。" : "请按下方提示启用所选模型。")}
         action={direct && <Button disabled={!firstProvider?.available || testConnection.pending} onClick={() => void testConnection.act(async () => {
           if (!firstProvider) return;
           setTested(undefined);
@@ -120,6 +122,7 @@ export function ProviderSettings({ selected, onboarding = false, selectedModules
       {testConnection.error && <Alert>{t(testConnection.error)}</Alert>}
       {firstProvider && <ModuleSettingsPanel key={firstProvider.id} id={firstProvider.moduleId} name={firstProvider.moduleName}
         onSave={() => { setTested(undefined); providers.retry(); }} />}
+      {remoteNeedsHost && <ModuleSettingsPanel id={remote.id} name={remote.name} onSave={providers.retry} />}
       <Button variant="primary" disabled={action.pending || !chatReady || !chat || !firstProvider?.available}
         onClick={() => void action.act(async () => {
           if (!chat || !firstProvider) return;

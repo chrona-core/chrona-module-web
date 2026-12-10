@@ -650,6 +650,7 @@
   "返回安装": "Back to installation",
   "3. 配置模型并开始对话": "3. Configure your model and start chatting",
   "正在等待模型提供方就绪…": "Waiting for the model provider to start…",
+  "请先添加远端节点。": "Add a remote host to connect to a model.",
   "请保存模型地址、模型 ID 和 API Key。": "Save your model endpoint, model ID, and API key below.",
   "请按下方提示启用所选模型。": "Follow the instructions below to enable your selected model.",
   "检查并启用应用": "Review and activate apps",
