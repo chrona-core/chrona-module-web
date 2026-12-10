@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { OnboardingProgress } from "../../onboarding";
 import { useLocale, useTranslation } from "../locale";
 import { navigate } from "../router";
-import { Button, Input, PageHeader, PageShell, SectionPanel, Select, StatusBanner } from "../ui";
+import { Button, Input, PageHeader, PageShell, SectionPanel, StatusBanner } from "../ui";
 import { Alert, ItemRow } from "../steward-ui";
 import { useAction } from "./action";
 import { Approval } from "./components";
@@ -12,7 +12,7 @@ import type { Approval as ApprovalData } from "./types";
 
 type Offer = {
   name: string; title: string; titleZh: string; category: string; commit: string; status: string;
-  requirements?: string; requirementsEn?: string; unavailable?: string; unavailableEn?: string;
+  description?: string; descriptionEn?: string; requirements?: string; requirementsEn?: string; unavailable?: string; unavailableEn?: string;
   approvalId?: string; submission?: { error?: string };
 };
 
@@ -56,10 +56,10 @@ function Wizard({ initial }: { initial: OnboardingProgress }) {
       if (failures.length) throw new Error(failures.join("\n"));
     });
   }
-  const skip = () => void action.act(async () => {
+  async function skip() {
     await save({ ...progress, status: "skipped" });
     navigate("/apps");
-  });
+  }
   if (status !== "incomplete") return <PageShell width="standard">
     <PageHeader level={1} title={t("设置 Chrona")} />
     <StatusBanner title={t(status === "complete" ? "已完成设置" : "已跳过设置")} action={<Button onClick={() => void action.act(async () => {
@@ -68,58 +68,56 @@ function Wizard({ initial }: { initial: OnboardingProgress }) {
     {action.error && <Alert>{action.error}</Alert>}
   </PageShell>;
   if (step === "configure") return <ProviderSettings onboarding selected={preferred} selectedModules={selected}
-    onBack={() => save({ ...progress, step: "review" })}
+    onBack={() => save({ ...progress, step: "review" })} onSkip={skip}
     onComplete={async () => { await save({ ...progress, status: "complete" }); navigate("/chat"); }} />;
 
-  const phase = step === "select" ? t("选择提供方") : t("检查并启用应用");
+  const selecting = step === "select";
+  const activated = requested.filter(item => item?.status === "installed").length;
+  const back = () => void action.act(() => save({ ...progress, step: "select" }));
   return <PageShell width="standard">
-    <PageHeader level={1} title={phase} badge={<span aria-current="step">{t("第 {{value1}} 步，共 4 步", { value1: step === "select" ? "2" : "3" })}</span>} />
+    <PageHeader level={1} title={t("开始使用 Chat")}
+      actions={<Button type="button" disabled={action.pending} onClick={() => void action.act(skip)}>{t("稍后设置")}</Button>} />
     {action.error && <Alert>{action.error}</Alert>}
     <QueryStatus query={catalog} />
-    {step === "select" ? <SectionPanel flush title={t("模型提供方")} headingRef={heading}
-      subtitle={t("选择要与 Chat 一起安装的提供方。可选择多个，也可以稍后设置。")}
-      action={<Button type="button" disabled={action.pending} onClick={skip}>{t("跳过设置")}</Button>}>
+    {selecting ? <><SectionPanel flush title={t("1. 选择如何连接模型")} headingRef={heading}
+      subtitle={t("选一个你已经能用的模型服务，也可以多选。Chat 将和所选应用一起安装。")}>
       {providers.map(item => {
         const checked = selected.includes(item.name);
         const available = ["installed", "available", "pending_approval", "checking"].includes(item.status);
-        return <ItemRow key={item.name} title={title(item)}
-          subtitle={[zh ? item.requirements : item.requirementsEn, zh ? item.unavailable : item.unavailableEn].filter(Boolean).join(" · ")}
-          primaryAction={<Input type="checkbox" checked={checked} aria-label={t("选择 {{value1}}", { value1: title(item) })}
+        const id = `onboarding-choice-${item.name}`;
+        return <ItemRow key={item.name} title={<label htmlFor={id}>{title(item)}</label>}
+          subtitle={<><span>{zh ? item.description : item.descriptionEn}</span><br />
+            <span id={`${id}-requirements`}>{[zh ? item.requirements : item.requirementsEn, zh ? item.unavailable : item.unavailableEn].filter(Boolean).join(" · ")}</span></>}
+          primaryAction={<Input id={id} name={item.name} type="checkbox" checked={checked} aria-describedby={`${id}-requirements`}
             disabled={action.pending || !available && !checked} onChange={() => setProgress({ ...progress,
               selected: checked ? selected.filter(name => name !== item.name) : [...selected, item.name],
               preferred: checked && preferred === item.name ? null : preferred,
             })} />} />;
       })}
-      {selected.length > 0 && <ItemRow title={t("新对话默认")}
-        primaryAction={<Select label={t("新对话默认")} hideLabel value={preferred ?? ""}
-          options={[{ value: "", label: t("自动选择") }, ...providers.filter(item => selected.includes(item.name)).map(item => ({ value: item.name, label: title(item) }))]}
-          onChange={value => setProgress({ ...progress, preferred: value || null })} />} />}
-      {catalog.data && <ItemRow title="Chat" subtitle={t("安装 Chat 后即可配置模型并开始对话。")}
-        primaryAction={<Button variant="primary" type="button" disabled={action.pending || selected.length === 0} onClick={install}>{t("提交安装")}</Button>} />}
-    </SectionPanel> : <SectionPanel title={t("待处理的应用")} headingRef={heading}
-      subtitle={t("查看权限详情，逐项批准要启用的应用。")}
-      action={<Button type="button" disabled={action.pending} onClick={refresh}>{t("刷新")}</Button>}>
+    </SectionPanel>
+      <Button variant="primary" type="button" disabled={action.pending || !catalog.data || !selected.length}
+        onClick={install}>{t("安装 Chat 和所选应用")}</Button>
+    </> : <SectionPanel title={t("2. 安装并启用应用")} headingRef={heading}
+      subtitle={t("已启用 {{value1}} / {{value2}} 个应用。检查下方权限并批准，各应用才会启用。", { value1: String(activated), value2: String(requested.length) })}
+      action={<Button type="button" disabled={action.pending} onClick={back}>{t("返回选择")}</Button>}>
       <QueryStatus query={approvals} />
-      <Button type="button" disabled={action.pending} onClick={skip}>{t("跳过设置")}</Button>
       {catalog.data && requested.map((item, index) => {
         if (!item) return <StatusBanner key={index} title={t("商店中缺少该应用")} tone="warning" />;
         const approval = approvals.data?.find(row => row.id === item.approvalId && row.action === "activate_module");
         return approval ? <Approval key={approval.id} props={{ approval, summarize: true }} />
-          : <StatusBanner key={item.name} tone={item.status === "installed" ? "success" : "neutral"} title={`${title(item)} · ${t(states[item.status] ?? "暂不可用")}`}>
+          : <StatusBanner key={item.name} tone={item.status === "installed" ? "success" : item.status === "rejected" ? "warning" : "neutral"}
+            title={`${title(item)} · ${t(states[item.status] ?? "暂不可用")}`}>
             {item.submission?.error ?? (zh ? item.unavailable : item.unavailableEn)}
           </StatusBanner>;
       })}
-      <ItemRow title={t("下一步")}
-        primaryAction={<>
-          <Button type="button" disabled={action.pending} onClick={() => void action.act(() => save({ ...progress, step: "select" }))}>{t("返回选择")}</Button>
-          {requested.some(item => item?.status === "available") && <Button type="button" disabled={action.pending} onClick={install}>{t("提交安装")}</Button>}
-          <Button type="button" variant="primary" disabled={action.pending || !ready}
-            onClick={() => void action.act(() => save({ ...progress, step: "configure" }))}>{t("配置提供方")}</Button>
-        </>} />
+      {ready && <Button type="button" variant="primary" disabled={action.pending}
+        onClick={() => void action.act(() => save({ ...progress, step: "configure" }))}>{t("继续配置模型")}</Button>}
+      {requested.some(item => item?.status === "available") &&
+        <Button type="button" disabled={action.pending} onClick={install}>{t("重试未启用的应用")}</Button>}
     </SectionPanel>}
   </PageShell>;
 }
 
 const states: Record<string, string> = {
-  available: "待提交", installed: "已启用", checking: "正在检查", pending_approval: "等待审批", rejected: "未获批准", unconfirmed: "等待确认结果", inactive: "已停用", unavailable: "暂不可用",
+  available: "等待下载", installed: "已启用", checking: "正在安装和检查", pending_approval: "等待审批", rejected: "安装或审批未通过", unconfirmed: "等待确认结果", inactive: "已停用", unavailable: "暂不可用",
 };

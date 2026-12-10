@@ -112,7 +112,7 @@ test("[WEB-066] [STORE-017] [DIRECT-001] [DIRECT-002] first sign-in configures a
     await page.getByLabel("New password", { exact: true }).fill("synthetic-direct-password");
     await page.getByLabel("Confirm new password", { exact: true }).fill("synthetic-direct-password");
     await page.getByRole("button", { name: "Set password and sign in" }).click();
-    await expect(page.getByRole("heading", { name: "Choose providers" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "1. Choose how to connect to a model" })).toBeVisible();
     const modules = async () => (await (await page.request.get(`${instance.origin}/api/web/modules`)).json()) as Module[];
     expect((await modules()).filter(row => row.status === "active").map(row => row.name).sort()).toEqual(["store", "web"]);
     const db = new Database(join(instance.dataDir, "chrona.db"), { readonly: true });
@@ -128,53 +128,45 @@ test("[WEB-066] [STORE-017] [DIRECT-001] [DIRECT-002] first sign-in configures a
 
     for (const provider of ["Antigravity", "Codex", "Direct", "Pi", "Remote"]) await expect(page.getByText(provider, { exact: true })).toBeVisible();
     await expect(page.getByText("Requires an OpenAI-compatible endpoint, API key, and model ID.")).toBeVisible();
-    await page.getByRole("button", { name: "Skip setup" }).click();
+    await page.getByRole("button", { name: "Set up later" }).click();
     await page.waitForURL("**/apps");
     await page.goto(`${instance.origin}/onboarding`);
     await expect(page.getByText("Setup skipped", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Reopen setup" }).click();
-    const directProvider = page.getByRole("checkbox", { name: "Select Direct" });
-    const piProvider = page.getByRole("checkbox", { name: "Select Pi" });
+    const directProvider = page.getByRole("checkbox", { name: "Direct" });
+    const piProvider = page.getByRole("checkbox", { name: "Pi" });
     await directProvider.check();
     await piProvider.check();
     await expect(directProvider).toBeChecked();
     await piProvider.uncheck();
-    await page.getByRole("combobox", { name: "Default for new conversations" }).click();
-    await page.getByRole("option", { name: "Direct", exact: true }).click();
-    await page.getByRole("button", { name: "Request installation" }).click();
-    await expect(page.getByRole("heading", { name: "Review and activate apps" })).toBeVisible();
+    await page.getByRole("button", { name: "Install Chat and selected apps" }).click();
+    await expect(page.getByRole("heading", { name: "2. Install and activate apps" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Approve", exact: true })).toHaveCount(2, { timeout: 35_000 });
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Review and activate apps" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "2. Install and activate apps" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Details" }).first()).toBeVisible();
     await page.getByRole("button", { name: "Details" }).first().click();
     for (let count = 2; count > 0; count--) {
       await expect(page.getByRole("button", { name: "Approve", exact: true })).toHaveCount(count);
       await page.getByRole("button", { name: "Approve", exact: true }).first().click();
     }
-    await page.getByRole("button", { name: "Configure providers" }).click();
-    const heading = page.getByRole("heading", { name: "Finish setup to start chatting" });
+    await page.getByRole("button", { name: "Continue to model setup" }).click();
+    const heading = page.getByRole("heading", { name: "3. Configure your model and start chatting" });
     await expect(heading).toBeVisible();
-    const guide = page.getByRole("region", { name: "Finish setup to start chatting" });
-    await expect(guide.getByRole("combobox", { name: "Default for new conversations" })).toHaveText(/Direct/i);
-    await guide.getByRole("button", { name: "Configure", exact: true }).click();
-    const dialog = page.getByRole("dialog");
-    await dialog.getByLabel("API Key").fill("synthetic-wrong-key");
-    await dialog.getByLabel("Model ID").fill("fixture-model");
-    await dialog.getByLabel("Base URL").fill(new URL("/v1", model.url).href);
-    await dialog.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(dialog.getByText("Saved.", { exact: true })).toBeVisible();
-    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    const guide = page.getByRole("region", { name: "3. Configure your model and start chatting" });
+    await expect(guide.getByLabel("API Key")).toBeVisible();
+    await guide.getByLabel("API Key").fill("synthetic-wrong-key");
+    await guide.getByLabel("Model ID").fill("fixture-model");
+    await guide.getByLabel("Base URL").fill(new URL("/v1", model.url).href);
+    await guide.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(guide.getByText("Saved.", { exact: true })).toBeVisible();
     await guide.getByRole("button", { name: "Test connection" }).click();
     await expect(guide.getByText("The model service rejected authentication. Check the API key and model permissions.")).toBeVisible();
-    await guide.getByRole("button", { name: "Configure", exact: true }).click();
-    await dialog.getByLabel("API Key").fill("synthetic-direct-key");
-    await dialog.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(dialog.getByText("Saved.", { exact: true })).toBeVisible();
-    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await guide.getByLabel("API Key").fill("synthetic-direct-key");
+    await guide.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(guide.getByText("Saved.", { exact: true })).toBeVisible();
     await guide.getByRole("button", { name: "Test connection" }).click();
     await expect(guide.getByText("Model connection verified")).toBeVisible();
-    await expect(page.getByText("Default model: fixture-model · 1 available models")).toBeVisible();
     for (const language of ["en", "zh-CN"]) {
       for (const theme of ["light", "dark"]) {
         await page.evaluate(({ language, theme }) => {
@@ -182,7 +174,7 @@ test("[WEB-066] [STORE-017] [DIRECT-001] [DIRECT-002] first sign-in configures a
           localStorage.setItem("chrona.theme", theme);
         }, { language, theme });
         await page.reload();
-        await expect(page.getByRole("heading", { name: language === "en" ? "Finish setup to start chatting" : "完成最后一步即可开始对话" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: language === "en" ? "3. Configure your model and start chatting" : "3. 配置模型并开始对话" })).toBeVisible();
         for (const viewport of viewports) {
           await page.setViewportSize(viewport);
           expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);

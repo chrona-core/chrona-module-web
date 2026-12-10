@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Laptop, Plus, Server } from "lucide-react";
 import type { ProviderDashboardView, ProviderDriverCard, ProviderHostGroup } from "../../provider-dashboard-types";
 import { useTranslation } from "../locale";
@@ -56,8 +56,8 @@ function HostSubtitle({ host }: { host: ProviderHostGroup }) {
   </span>;
 }
 
-export function ProviderSettings({ selected, onboarding = false, selectedModules, onBack, onComplete }: {
-  selected: string | null; onboarding?: boolean; selectedModules?: string[]; onBack?: () => Promise<void>; onComplete?: () => Promise<void>;
+export function ProviderSettings({ selected, onboarding = false, selectedModules, onBack, onSkip, onComplete }: {
+  selected: string | null; onboarding?: boolean; selectedModules?: string[]; onBack?: () => Promise<void>; onSkip?: () => Promise<void>; onComplete?: () => Promise<void>;
 }) {
   const t = useTranslation(), action = useAction();
   const providers = useQuery<ProviderDashboardView>("providers");
@@ -66,6 +66,8 @@ export function ProviderSettings({ selected, onboarding = false, selectedModules
   const [tested, setTested] = useState<string>();
   const [defaultId, setDefaultId] = useState<string>();
   const testConnection = useAction();
+  const wizardHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { wizardHeading.current?.focus(); }, []);
   const data = providers.data, hosts = data?.hosts ?? [], drivers = hosts.flatMap(host => host.drivers);
   const remote = data?.remoteModule, chat = data?.chatModule;
   const online = hosts.filter(host => host.drivers.some(driver => driver.available)).length;
@@ -92,11 +94,43 @@ export function ProviderSettings({ selected, onboarding = false, selectedModules
     await action.call("module-settings-write", { id: chat.id, input: { action: "write", values: { defaultProvider: value } } });
     providers.retry();
   });
+  if (onComplete) return <PageShell width="standard">
+    <PageHeader level={1} title={t("开始使用 Chat")} actions={<>
+      {onBack && <Button disabled={action.pending} onClick={() => void action.act(onBack)}>{t("返回安装")}</Button>}
+      {onSkip && <Button disabled={action.pending} onClick={() => void action.act(onSkip)}>{t("稍后设置")}</Button>}
+    </>} />
+    <QueryStatus query={providers} />
+    {action.error && <Alert>{action.error}</Alert>}
+    <SectionPanel title={t("3. 配置模型并开始对话")} headingRef={wizardHeading}>
+      {candidates.length > 1 && <Select label={t("新对话默认")} value={defaultProvider || firstProvider?.id || ""}
+        options={candidates.map(driver => ({ value: driver.id, label: driver.name }))}
+        onChange={value => { setDefaultId(value); setTested(undefined); }} />}
+      <StatusBanner tone={testPassed ? "success" : firstProvider?.available ? "neutral" : "warning"}
+        title={t(testPassed ? "模型连接测试通过" : firstProvider?.available ? "模型提供方已就绪。" : !firstProvider
+          ? "正在等待模型提供方就绪…" : direct ? "请保存模型地址、模型 ID 和 API Key。" : "请按下方提示启用所选模型。")}
+        action={direct && <Button disabled={!firstProvider?.available || testConnection.pending} onClick={() => void testConnection.act(async () => {
+          if (!firstProvider) return;
+          setTested(undefined);
+          const result = await testConnection.call("module-settings-write", { id: firstProvider.moduleId, input: { action: "test-connection" } }) as { ok: boolean; message: string };
+          if (!result.ok) throw new Error(result.message);
+          setTested(firstProvider.id);
+        })}>{t(testConnection.pending ? "正在测试连接…" : "测试连接")}</Button>}>
+        {firstProvider?.statusReason && t(firstProvider.statusReason)}
+      </StatusBanner>
+      {testConnection.error && <Alert>{t(testConnection.error)}</Alert>}
+      {firstProvider && <ModuleSettingsPanel key={firstProvider.id} id={firstProvider.moduleId} name={firstProvider.moduleName}
+        onSave={() => { setTested(undefined); providers.retry(); }} />}
+      <Button variant="primary" disabled={action.pending || !chatReady || !chat || !firstProvider?.available}
+        onClick={() => void action.act(async () => {
+          if (!chat || !firstProvider) return;
+          await action.call("module-settings-write", { id: chat.id, input: { action: "write", values: { defaultProvider: firstProvider.id } } });
+          await onComplete();
+        })}>{t("完成设置并开始对话")}</Button>
+    </SectionPanel>
+  </PageShell>;
   return <PageShell width="standard">
-    <PageHeader level={1} title={t(onComplete ? "配置提供方" : "模型提供方")}
-      badge={onComplete && <span aria-current="step">{t("第 {{value1}} 步，共 4 步", { value1: "4" })}</span>} actions={<>
-      {onBack ? <Button onClick={() => void action.act(onBack)} disabled={action.pending}>{t("返回审批")}</Button> :
-        <a className="ui-button" data-size="sm" href="/settings"><ArrowLeft size={15} aria-hidden="true" />{t("设置")}</a>}
+    <PageHeader level={1} title={t("模型提供方")} actions={<>
+      <a className="ui-button" data-size="sm" href="/settings"><ArrowLeft size={15} aria-hidden="true" />{t("设置")}</a>
       {remote && <Button size="sm" onClick={() => manage(remote, t("管理远端节点"))}><Plus size={15} aria-hidden="true" />{t("管理远端节点")}</Button>}
       {!onboarding && chatReady && <a className="ui-button" data-variant="primary" data-size="sm" href="/chat">{t("前往对话")}</a>}
     </>} />
@@ -107,9 +141,6 @@ export function ProviderSettings({ selected, onboarding = false, selectedModules
         ? firstProvider.available ? "模型已配置，可测试连接。" : "请配置 API Key 和模型 ID。"
         : firstProvider?.available ? "模型提供方已就绪。" : firstProvider?.id === "pi" ? "请确认本机已安装 Pi 并完成模型认证。" : "请选择并配置模型提供方。")} />
       {testConnection.error && <Alert>{t(testConnection.error)}</Alert>}
-      {onComplete && candidates.length > 0 && <Select label={t("新对话默认")} value={defaultProvider}
-        options={[{ value: "", label: t("自动选择") }, ...candidates.map(driver => ({ value: driver.id, label: driver.name }))]}
-        onChange={value => { setDefaultId(value); setTested(undefined); }} />}
       <div className="provider-badges">
         {firstProvider && <Button size="sm" onClick={() => {
           setTested(undefined);
@@ -121,12 +152,7 @@ export function ProviderSettings({ selected, onboarding = false, selectedModules
           if (!result.ok) throw new Error(result.message);
           setTested(firstProvider.id);
         })}>{t(testConnection.pending ? "正在测试连接…" : "测试连接")}</Button>}
-        {onComplete ? <Button variant="primary" disabled={action.pending || !chatReady || !chat || !firstProvider?.available}
-          onClick={() => void action.act(async () => {
-            if (!chat) return;
-            await action.call("module-settings-write", { id: chat.id, input: { action: "write", values: { defaultProvider } } });
-            await onComplete();
-          })}>{t("完成设置并开始对话")}</Button> : chatReady && (testPassed || firstProvider?.available) &&
+        {chatReady && (testPassed || firstProvider?.available) &&
           <a className="ui-button" data-variant="primary" data-size="sm" href="/chat">{t("前往对话")}</a>}
       </div>
     </SectionPanel>}
