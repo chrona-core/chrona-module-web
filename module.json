@@ -324,7 +324,7 @@
             "anyOf": [
               { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.markdown-code"] }, "language": { "type": "string" } }, "required": ["slot", "language"], "additionalProperties": false },
               { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.tool-result"] }, "tool": { "type": "string" } }, "required": ["slot", "tool"], "additionalProperties": false },
-              { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.file-preview", "chat.markdown-table", "chat.composer-footer", "chat.turn-footer", "chat.model-output-footer", "chat.floating-actions", "apps.tab"] } }, "required": ["slot"], "additionalProperties": false }
+              { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.file-preview", "chat.markdown-table", "chat.composer-footer", "chat.turn-footer", "chat.model-output-footer", "chat.floating-actions", "apps.tab", "apps.home"] } }, "required": ["slot"], "additionalProperties": false }
             ]
           },
           "vendorCss": {

@@ -15,7 +15,7 @@ const slug = z.string().regex(/^[a-z][a-z0-9-]{0,40}$/);
 const pageMatch = z.discriminatedUnion("slot", [
   z.object({ slot: z.literal("chat.markdown-code"), language: z.string().regex(/^[a-z0-9_+-]{1,64}$/) }).strict(),
   z.object({ slot: z.literal("chat.tool-result"), tool: z.string().regex(/^[a-zA-Z0-9_.:-]{1,200}$/) }).strict(),
-  z.object({ slot: z.enum(["chat.markdown-table", ...additiveInlineSlots, "chat.file-preview", "apps.tab"]) }).strict(),
+  z.object({ slot: z.enum(["chat.markdown-table", ...additiveInlineSlots, "chat.file-preview", "apps.tab", "apps.home"]) }).strict(),
 ]) satisfies z.ZodType<PageMatch>;
 export const vendorJavascriptFile = /^vendor-(?:0|[1-9]\d*)\.js$/;
 const pageTitle = z.string().trim().min(1).max(80);
@@ -57,7 +57,7 @@ export function pageErrors(input: unknown): string[] {
   const parsed = pageDefinition.safeParse(input);
   if (!parsed.success) return parsed.error.issues.map(issue => `${issue.path.join(".")}: ${issue.message}`);
   const { surface, match, javascript, css, vendorCss, vendorJavascript = {} } = parsed.data;
-  const matchSurface = match?.slot === "apps.tab" ? "page" : match?.slot === "chat.file-preview" ? "modal" : "inline";
+  const matchSurface = match?.slot === "apps.tab" || match?.slot === "apps.home" ? "page" : match?.slot === "chat.file-preview" ? "modal" : "inline";
   if (match ? (surface ?? "page") !== matchSurface : surface === "inline") {
     return ["组件必须声明与呈现类型对应的匹配条件"];
   }
@@ -186,7 +186,7 @@ export function createPages(deps: Deps) {
         if (withRevision) return { ...metadata, hasStyle: Boolean(css || vendorCss), ...(vendorJavascript && Object.keys(vendorJavascript).length ? { hasVendorJavascript: true } : {}) };
         const { module, moduleId, id, title, description, localizations, icon, match, revision } = page;
         return { module, moduleId, id, title, ...(description ? { description } : {}), ...(localizations ? { localizations } : {}), ...(icon ? { icon } : {}),
-          ...(match?.slot === "apps.tab" ? { match, revision } : {}) };
+          ...(match?.slot === "apps.tab" || match?.slot === "apps.home" ? { match, revision } : {}) };
       }));
       return results.flatMap(result => { if (result.status === "rejected") throw result.reason; return result.value ? [result.value] : []; });
     }); },

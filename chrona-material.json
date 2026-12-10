@@ -199,7 +199,7 @@
     },
     {
       "path": "web-runtime.js",
-      "sha256": "36e130e93eaa5ac70f6040ea02f30bb49c59d0bf307a7ba10abff5a4eafca20b",
+      "sha256": "c48316fe9bcf2b26d51974ce8ecc3f61bdc260e20bfa6ac9a86faf27525cc38c",
       "executable": false
     },
     {
@@ -269,7 +269,7 @@
     },
     {
       "path": "runtime/main.js",
-      "sha256": "c688f59b82d5caf47171c414b2a3bfed619fecf8dff894c4090d6b3f94953f8f",
+      "sha256": "ee716c41d2f39e8bfe46b980d1765c31d274d924847bc384348b3f3ee48339ca",
       "executable": false
     },
     {

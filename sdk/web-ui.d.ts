@@ -22,7 +22,7 @@ export type InlineMatch =
   | { slot: "chat.markdown-code"; language: string }
   | { slot: "chat.tool-result"; tool: string }
   | { slot: "chat.markdown-table" | "chat.composer-footer" | "chat.turn-footer" | "chat.model-output-footer" | "chat.floating-actions" };
-export type AppsTabMatch = { slot: "apps.tab" };
+export type AppsTabMatch = { slot: "apps.tab" | "apps.home" };
 export type PageMatch = InlineMatch | ModalMatch | AppsTabMatch;
 export type MarkdownTableInput = {
   slot: "chat.markdown-table";

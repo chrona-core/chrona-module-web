@@ -6470,7 +6470,7 @@ var slug = string2().regex(/^[a-z][a-z0-9-]{0,40}$/);
 var pageMatch = discriminatedUnion("slot", [
   object({ slot: literal("chat.markdown-code"), language: string2().regex(/^[a-z0-9_+-]{1,64}$/) }).strict(),
   object({ slot: literal("chat.tool-result"), tool: string2().regex(/^[a-zA-Z0-9_.:-]{1,200}$/) }).strict(),
-  object({ slot: _enum(["chat.markdown-table", ...additiveInlineSlots, "chat.file-preview", "apps.tab"]) }).strict()
+  object({ slot: _enum(["chat.markdown-table", ...additiveInlineSlots, "chat.file-preview", "apps.tab", "apps.home"]) }).strict()
 ]);
 var vendorJavascriptFile = /^vendor-(?:0|[1-9]\d*)\.js$/;
 var pageTitle = string2().trim().min(1).max(80);
@@ -6509,7 +6509,7 @@ function pageErrors(input) {
   if (!parsed.success)
     return parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
   const { surface, match, javascript, css, vendorCss, vendorJavascript = {} } = parsed.data;
-  const matchSurface = match?.slot === "apps.tab" ? "page" : match?.slot === "chat.file-preview" ? "modal" : "inline";
+  const matchSurface = match?.slot === "apps.tab" || match?.slot === "apps.home" ? "page" : match?.slot === "chat.file-preview" ? "modal" : "inline";
   if (match ? (surface ?? "page") !== matchSurface : surface === "inline") {
     return ["\u7EC4\u4EF6\u5FC5\u987B\u58F0\u660E\u4E0E\u5448\u73B0\u7C7B\u578B\u5BF9\u5E94\u7684\u5339\u914D\u6761\u4EF6"];
   }
@@ -6683,7 +6683,7 @@ function createPages(deps) {
             ...description ? { description } : {},
             ...localizations ? { localizations } : {},
             ...icon ? { icon } : {},
-            ...match?.slot === "apps.tab" ? { match, revision } : {}
+            ...match?.slot === "apps.tab" || match?.slot === "apps.home" ? { match, revision } : {}
           };
         }));
         return results.flatMap((result) => {

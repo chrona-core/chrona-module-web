@@ -15,7 +15,7 @@ import { PagePinToggle, isCore } from "../pinned-apps";
 type SystemApp = { name: string; description: string };
 export type AppsTab = { value: string; content: ReactNode };
 const myApps = "my-apps";
-export function AppsPage({ tab }: { tab?: AppsTab }) {
+export function AppsPage({ tab, home }: { tab?: AppsTab; home?: ReactNode }) {
   const t = useTranslation();
   const locale = useLocale();
   const [search, setSearch] = useState("");
@@ -45,7 +45,7 @@ export function AppsPage({ tab }: { tab?: AppsTab }) {
     resize.observe(list);
     return () => resize.disconnect();
   }, [tab?.value, contributions.length, locale]);
-  const launchers = localizedPages.filter(page => page.match?.slot !== "apps.tab"
+  const launchers = localizedPages.filter(page => !page.match
     && inCategory(page.moduleId) && matches(page.title, page.module, page.description));
   const installed = apps.data?.filter(app => inCategory(app.id) && matches(app.name, app.id, app.description)) ?? [];
   const attention = (app: App) => Boolean(app.activeHash && app.status !== "paused"
@@ -101,7 +101,7 @@ export function AppsPage({ tab }: { tab?: AppsTab }) {
   </div>;
   return <Tabs.Root className="app-directory apps-catalog" value={tab?.value ?? myApps}
     onValueChange={value => navigate(value === myApps ? "/apps" : `/apps?tab=${value}`)}>
-    <PageHeader level={1} title={t("应用")} filters={hasTabs ? undefined : filters} tabs={hasTabs &&
+    <PageHeader level={1} title={t("应用")} filters={hasTabs || home ? undefined : filters} tabs={hasTabs &&
       <Tabs.List ref={tabList} className="ui-tabs flex-nowrap overflow-x-auto" aria-label={t("应用")}>
         <Tabs.Tab className="flex-none whitespace-nowrap" value={myApps}>{t("我的应用")}</Tabs.Tab>
         {contributions.map(page => {
@@ -111,7 +111,7 @@ export function AppsPage({ tab }: { tab?: AppsTab }) {
           </Tabs.Tab>;
         })}
       </Tabs.List>} />
-    {hasTabs ? <Tabs.Panel value={myApps}>{directory}</Tabs.Panel> : directory}
+    {hasTabs ? <Tabs.Panel value={myApps}>{home ?? directory}</Tabs.Panel> : home ?? directory}
     {tab && <Tabs.Panel key={tab.value} value={tab.value}>{tab.content}</Tabs.Panel>}
   </Tabs.Root>;
 }

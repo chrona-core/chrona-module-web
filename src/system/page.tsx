@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useTranslation } from "../locale";
 import { TodayPage } from "./today";
 import { LoginPage, type LoginMode } from "./login";
@@ -9,7 +10,7 @@ import { Detail, type DetailRoute } from "./detail";
 import { Card } from "../ui";
 export type SystemParams =
   | { name: "today" | "settings" | "system-apps" }
-  | { name: "apps"; tab?: AppsTab }
+  | { name: "apps"; tab?: AppsTab; home?: ReactNode }
   | { name: "providers"; provider: string | null; onboarding?: boolean }
   | { name: "login"; message?: string; messageValues?: Record<string, unknown>; mode?: LoginMode }
   | { name: "activity"; module: string; system?: boolean }
@@ -21,7 +22,7 @@ export function SystemPage({ params }: { params: SystemParams }) {
     case "today":
       return <TodayPage />;
     case "apps":
-      return <AppsPage tab={params.tab} />;
+      return <AppsPage tab={params.tab} home={params.home} />;
     case "system-apps":
       return <Activity system />;
     case "settings":

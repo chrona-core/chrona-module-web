@@ -162,7 +162,9 @@ function App() {
   const tab = path === "/apps" ? url.searchParams.get("tab") : null;
   const embedded = authenticated && tab !== null
     ? pages.find(page => page.match?.slot === "apps.tab" && appsTabValue(page) === tab) : undefined;
-  const activePage = selected ?? embedded;
+  const homes = path === "/apps" && authenticated && !embedded ? pages.filter(page => page.match?.slot === "apps.home") : [];
+  const home = homes.length === 1 ? homes[0] : undefined;
+  const activePage = selected ?? embedded ?? home;
   useEffect(() => {
     if (path === "/today") navigate(`/${url.search}${url.hash}`, true);
     else if (path.startsWith("/apps/")) {
@@ -198,8 +200,12 @@ function App() {
       renderInline: (input, fallback) => renderInlineSlot(inlinePages, input, fallback, page => registeredDeps(page, request, navigate)),
     }),
   } : null, [activePage, location, inlinePages]);
+  const launchers = home && pages.filter(page => !page.match).map(page => {
+    const { module, id, title, description, icon } = localizePage(page, locale);
+    return { module, id, title, description, icon };
+  });
   const pageView = activePage && deps && <PageView key={`${activePage.moduleId}:${activePage.id}:${activePage.revision}`} deps={deps}
-    page={embedded ? { ...embedded, props: { ...embedded.props, embedded: true } } : activePage} />;
+    page={embedded || home ? { ...activePage, props: { ...activePage.props, embedded: true, ...(home ? { launchers } : {}) } } : activePage} />;
   const params = systemRoute(url);
   const status = state.data?.authStatus;
   const mode = !status ? "error" : status.passwordSet ? "login" : status.canSetup ? "setup" : status.requiresSetupLink ? "setup-link" : "bootstrap";
@@ -211,12 +217,12 @@ function App() {
   }
   else if (selected) content = pageView;
   else content = <SystemView key={params.name}
-    params={params.name === "apps" && embedded ? { ...params, tab: { value: appsTabValue(embedded), content: pageView } } : params}
+    params={params.name === "apps" ? { ...params, ...(embedded ? { tab: { value: appsTabValue(embedded), content: pageView } } : {}), ...(home ? { home: pageView } : {}) } : params}
     host={host} navigate={navigate} />;
   const links: { href: string; label: string }[] = [];
   const mind = pages.find(page => page.module === "mind" && page.id === "main");
   if (mind && mind !== selected) links.unshift({ href: feedbackHref(mind, selected, url), label: "反馈此页" });
-  return <AppShell authenticated={authenticated} path={path} pageTitle={selected?.title} pageActions={activePage && <SystemProviders host={host}><WorkPageSettings key={pageLocation(activePage)} page={activePage} open={settingsLocation === location} setOpen={open => setSettingsLocation(open ? location : undefined)} /></SystemProviders>} layout={selected?.layout ?? "document"} navigationPages={pages} links={links} logout={async () => { try { await host.auth!("/logout", { method: "POST", body: {} }); } catch (error) { log("logout_failed", error); } }}>{content}{activeModal && <ModuleModalOverlay request={activeModal} title={modalPage && localizePage(modalPage, locale).title} loading={modalInventory.isPending} onClose={() => setModal(null)}>
+  return <AppShell authenticated={authenticated} path={path} pageTitle={selected?.title} pageActions={activePage && <SystemProviders host={host}><WorkPageSettings key={pageLocation(activePage)} page={activePage} open={settingsLocation === location} setOpen={open => setSettingsLocation(open ? location : undefined)} /></SystemProviders>} layout={selected?.layout ?? "document"} navigationPages={pages.filter(page => page.match?.slot !== "apps.home")} links={links} logout={async () => { try { await host.auth!("/logout", { method: "POST", body: {} }); } catch (error) { log("logout_failed", error); } }}>{content}{activeModal && <ModuleModalOverlay request={activeModal} title={modalPage && localizePage(modalPage, locale).title} loading={modalInventory.isPending} onClose={() => setModal(null)}>
     {modalPage && <PageView key={`${modalPage.revision}:${JSON.stringify(activeModal.props)}`} page={{ ...modalPage, props: { ...modalPage.props, ...activeModal.props } }}
       deps={{ ...registeredDeps(modalPage, request, navigate), closeModal: () => setModal(null) }}
       {...("slot" in activeModal && {
