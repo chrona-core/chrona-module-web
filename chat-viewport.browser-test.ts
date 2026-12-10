@@ -17,7 +17,8 @@ const transcript = [
   } },
   { kind: 'tool', tool: 'subagent', callId: 'audit', subagent: {
     version: 1, id: 'audit', batchId: 'parallel', execution: 'provider', title: 'Audit', status: 'completed', runtimeLabel: 'Pi', depth: 1,
-    steps: [{ kind: 'result', tool: 'read', text: 'Fixture audit passed' }],
+    steps: [{ kind: 'tool', tool: 'read', callId: 'audit-read', argsSummary: 'fixture.txt' },
+      { kind: 'text', text: '**Audit progress**' }, { kind: 'result', tool: 'read', callId: 'audit-read', text: 'Fixture audit passed' }],
     summary: '**Audit passed**\n\n| Check | Result |\n| --- | --- |\n| Dependency | `ok` |',
   } },
   { kind: 'tool', tool: 'chat.delegate', callId: 'verify', subagent: {
@@ -29,7 +30,7 @@ const fileViewer = join(root, '../chrona-module-file-viewer/dist');
 const filePage = { module: 'file-viewer', moduleId: 'file-viewer', id: 'preview', title: 'File preview', layout: 'document', surface: 'modal', match: { slot: 'chat.file-preview' }, revision: '1', hash: 'fixture', hasVendorJavascript: true, tools: [], keyed: [], props: {} };
 const mermaid = join(root, '../chrona-module-mermaid/dist');
 const diagram = 'graph TD\n  A[Start] --> B[Finish]';
-test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversation behavior', async ({ page }) => {
+test('[WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069] Chat preserves viewport, task and conversation behavior', async ({ page }, testInfo) => {
   const registration = await createRegistrationTest(join(mermaid, '../index.ts'));
   const renderers = await (async () => {
     try {
@@ -44,6 +45,13 @@ test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversati
   })();
   let inlineMode: 'inactive' | 'active' | 'broken' | 'conflict' = 'inactive';
   let inlineHasNewMessage = false;
+  let backgroundStatus: 'running' | 'waiting' | 'completed' = 'waiting';
+  let backgroundStartedAt = new Date(Date.now() - 15_000).toISOString();
+  let parentContinues = false;
+  const publish = (id: string) => {
+    const event = { type: 'module.event', moduleId: 'chat', module: 'chat', topic: 'conversation.updated', payload: { id } };
+    for (const stream of eventStreams) stream.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+  };
   const eventStreams = new Set<ReadableStreamDefaultController<Uint8Array>>();
   const encoder = new TextEncoder();
   let previewedFile: { providerId: string; path: string } | undefined;
@@ -71,6 +79,14 @@ test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversati
       ], transcript: [...transcript, { kind: 'text', text: `[Absolute path](/tmp/absolute.ts#L2) · [File URI](file:///tmp/source.ts#L3)\n\n${table}` }], ended: true } }
       : { id: String(i), role: 'user', at: '2026-01-01T00:00:00Z', text: `Message ${i}`, attachments: i === 48 ? [{ id: 'attachment', name: 'fixture.png' }] : [] }),
   };
+  const backgroundConversation = () => ({ ...conversation,
+    ...(parentContinues && { active: { runId: 'next-turn', liveReply: 'Parent keeps writing' } }),
+    messages: conversation.messages.map(message => !message.run ? message : {
+    ...message, run: { ...message.run, transcript: message.run.transcript.map(part => 'subagent' in part && part.subagent?.id === 'verify'
+      ? { ...part, subagent: { ...part.subagent, startedAt: backgroundStartedAt, status: backgroundStatus,
+        ...(backgroundStatus === 'completed' ? { summary: 'Verification finished', endedAt: new Date().toISOString() } : {}),
+        pendingApproval: backgroundStatus === 'waiting' ? part.subagent.pendingApproval : undefined } } : part) },
+  }) });
   const rows = [
     { ...conversation, workspace: undefined },
     { id: 'pinned-row', title: 'Pinned focus', pinned: true, archived: false, unread: true, updatedAt: '2026-01-02T00:00:00Z', runState: 'running' as const },
@@ -154,8 +170,12 @@ test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversati
     }
     if (path === '/api/web/call') {
       const { target, args } = await request.json();
-      if (target === 'chat.list') return Response.json({ items: rows });
+      if (target === 'chat.list') return Response.json({ items: rows.map(row => row.id === 'long'
+        ? { ...row, runState: backgroundStatus === 'completed' ? undefined : backgroundStatus } : row) });
       if (target === 'chat.read') {
+        if (args.id === 'delegated' || args.id === 'orphan') return Response.json({ ...conversation, id: args.id, title: 'Verify child', messages: [],
+          delegation: { parentConversationId: args.id === 'orphan' ? 'missing-parent' : 'long' } });
+        if (args.id === 'missing-parent') return Response.json({ message: 'Conversation not found' }, { status: 404 });
         if (args.id === 'stream') return Response.json(streamConversation());
         if (args.id === 'inline') return Response.json({ ...conversation, id: 'inline', revision: Number(inlineHasNewMessage), messages: [
           { id: 'diagram', role: 'assistant', run: { ended: true, transcript: [
@@ -165,7 +185,7 @@ test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversati
           ] } },
           ...(inlineHasNewMessage ? [{ id: 'new-message', role: 'user', text: 'New message after diagram' }] : []),
         ] });
-        return Response.json(args.id === 'long' ? conversation : { ...conversation, id: args.id, context: null, messages: [] });
+        return Response.json(args.id === 'long' ? backgroundConversation() : { ...conversation, id: args.id, context: null, messages: [] });
       }
       if (target === 'chat.execute') {
         if (args.id === 'stream') {
@@ -173,6 +193,9 @@ test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversati
           if (supplements.length === 2) bothSupplements.resolve();
           await supplementReceipt.promise;
           return Response.json({ ...streamConversation(), operations: supplements.map(({ key, kind }) => ({ key, kind, status: 'succeeded' })) });
+        }
+        if (args.input.snapshot.draft === 'Chat while inspecting') {
+          return Response.json({ ...backgroundConversation(), operations: [{ key: args.key, kind: args.kind, status: 'succeeded' }] });
         }
         sentDraft = args.input.snapshot.draft;
         await sendReceipt.promise;
@@ -273,10 +296,11 @@ test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversati
         const title = document.querySelector('.chat-header h1')!.getBoundingClientRect();
         const actions = document.querySelector('.shell-header .shell-actions')!.getBoundingClientRect();
         const column = document.querySelector('.chat-thread')!.getBoundingClientRect();
-        return { scrollerTop: scroller.top, sameRow: Math.abs(title.top + title.height / 2 - (actions.top + actions.height / 2)) <= 12, noOverlap: title.right <= actions.left, columnWidth: column.width };
+        return { scrollerTop: scroller.top, sameRow: Math.abs(title.top + title.height / 2 - (actions.top + actions.height / 2)) <= 12, noOverlap: title.right <= actions.left, columnWidth: column.width, titleWidth: title.width };
       });
-      assert(headerGeo.scrollerTop <= 50, `single workspace header <= 50px (${headerGeo.scrollerTop})`);
+      assert(headerGeo.scrollerTop <= (width < 768 ? 80 : 50), `compact workspace header (${headerGeo.scrollerTop})`);
       assert(headerGeo.sameRow && headerGeo.noOverlap, `header title and shell actions share single row without overlap at ${width}×${height}`);
+      assert(headerGeo.titleWidth >= 80, `task actions leave room for the conversation title at ${width}×${height}`);
       if (width === 1440) assert(headerGeo.columnWidth > 840, `wide adaptive chat column (${headerGeo.columnWidth} > 840)`);
       if (width >= 768) {
         const path = page.locator('.chat-workspace-path');
@@ -302,26 +326,87 @@ test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversati
       assert.equal(await preview.locator('tbody tr').count(), 8);
       await assertFits(`${width}×${height} expanded code`);
       assert(await page.$eval('.chat-scroller .renderer-scroll-area', element => element.scrollHeight > element.clientHeight));
+      const approval = /Review request|去审批/;
+      const dock = page.locator('.chat-task-dock');
+      const taskHeader = page.locator('.chat-task-header');
+      await dock.getByRole('button', { name: approval }).waitFor();
+      await taskHeader.getByRole('button', { name: approval }).waitFor();
       const single = page.locator('.chat-subagent-card').filter({ hasText: 'Dependency scan' });
-      await single.locator('.chat-trace-trigger').click();
-      await single.getByText('Scan dependencies', { exact: true }).waitFor();
-      const batch = page.locator('.chat-subagent-card').filter({ hasText: /1\/2/ });
-      await batch.locator('.chat-trace-trigger').click();
-      await batch.getByRole('button', { name: /Audit/ }).click();
-      const sheet = page.getByRole('dialog');
-      await sheet.getByRole('heading', { name: 'Audit', exact: true }).waitFor();
-      await sheet.locator('.markdown strong').getByText('Audit passed').waitFor();
-      await sheet.getByRole('cell', { name: 'ok' }).locator('code').waitFor();
-      assert.equal(await sheet.getByRole('button', { name: /Stop subagent|停止此子代理/ }).count(), 0);
-      if (width < 768) await sheet.locator('select').selectOption('verify');
-      else await sheet.getByRole('tab', { name: 'Verify' }).click();
-      await sheet.getByRole('button', { name: /Review request|去审批/ }).waitFor();
-      await sheet.getByRole('button', { name: /Stop subagent|停止此子代理/ }).waitFor();
-      assert(await sheet.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
-      await assertFits(`${width}×${height} subagent drawer`);
+      await single.getByRole('button', { name: /Dependency scan/ }).click();
+      const inspector = width >= 1024 ? page.locator('.chat-task-inspector') : page.getByRole('dialog');
+      await inspector.getByRole('heading', { name: 'Dependency scan', exact: true }).waitFor();
+      await inspector.getByText('Scan dependencies', { exact: true }).waitFor({ state: 'hidden' });
+      await inspector.getByRole('button', { name: /^Task$|任务目标/ }).click();
+      await inspector.getByText('Scan dependencies', { exact: true }).waitFor();
       await page.keyboard.press('Escape');
-      await sheet.waitFor({ state: 'hidden' });
+      await inspector.waitFor({ state: 'hidden' });
+      const batch = page.locator('.chat-subagent-card').filter({ hasText: 'Audit' });
+      await batch.getByRole('button', { name: approval }).waitFor();
+      await batch.getByRole('button', { name: /Audit/ }).click();
+      await inspector.getByRole('heading', { name: 'Audit', exact: true }).waitFor();
+      await inspector.locator('.markdown strong').getByText('Audit passed').waitFor();
+      await inspector.getByRole('cell', { name: 'ok' }).locator('code').waitFor();
+      await inspector.locator('.markdown strong').getByText('Audit progress').waitFor();
+      assert.equal(await inspector.locator('.chat-trace-trigger').count(), 1);
+      await inspector.locator('.chat-trace-trigger').click();
+      await inspector.getByText('Fixture audit passed', { exact: true }).waitFor();
+      if (width >= 1024) {
+        const input = page.locator('.chat-composer textarea');
+        await input.fill('Chat while inspecting');
+        if (width === 1440) {
+          const sent = page.waitForResponse(response => response.url().endsWith('/api/web/call') && response.request().postDataJSON().target === 'chat.execute');
+          await page.locator('.chat-composer').getByRole('button', { name: /^Send$|^发送$/ }).click();
+          assert((await sent).ok());
+          await inspector.getByRole('heading', { name: 'Audit', exact: true }).waitFor();
+        } else await input.clear();
+        assert.equal(await page.getByRole('dialog').count(), 0);
+        await inspector.getByRole('tab', { name: /Verify/ }).click();
+      } else {
+        await inspector.getByRole('combobox').click();
+        await page.getByRole('option', { name: /Verify/ }).click();
+      }
+      await inspector.getByRole('button', { name: approval }).waitFor();
+      await inspector.getByRole('button', { name: /Stop subagent|停止此子代理/ }).waitFor();
+      assert(await inspector.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+      await assertFits(`${width}×${height} subagent inspector`);
+      await inspector.getByRole('button', { name: approval }).click();
+      const returnButton = page.getByRole('button', { name: /Back to parent conversation|返回父对话/ });
+      await returnButton.waitFor();
+      if (width >= 1024) await page.locator('.workspace-sidebar li[data-run-state="waiting"]').filter({ hasText: 'Long conversation' }).waitFor();
+      await returnButton.click();
+      await taskHeader.getByRole('button', { name: approval }).waitFor();
     }
+    inlineMode = 'active';
+    backgroundStatus = 'running';
+    parentContinues = true;
+    backgroundStartedAt = new Date(Date.now() - 15_000).toISOString();
+    await page.goto(new URL('/chat?conversation=long', server.url).href);
+    await page.getByText('Parent keeps writing').waitFor();
+    const dock = page.locator('.chat-task-dock');
+    await dock.getByRole('button', { name: /Expand background tasks|展开后台任务/ }).click();
+    await dock.getByRole('button', { name: /^Stop$|停止/ }).waitFor();
+    const elapsed = dock.locator('.chat-task-dock-list .chat-subagent-count').last();
+    const initial = await elapsed.innerText();
+    await page.waitForFunction(previous => document.querySelector('.chat-task-dock-list .chat-subagent-count')?.textContent !== previous, initial);
+    await dock.getByRole('button', { name: /Jump to message|定位到消息/ }).click();
+    await page.locator('.chat-subagent-card [data-chat-task="verify"] button:focus').waitFor();
+    backgroundStatus = 'waiting';
+    publish('long');
+    await dock.getByRole('button', { name: /Review request|去审批/ }).first().waitFor();
+    await page.locator('.chat-task-header').getByRole('button', { name: /Review request|去审批/ }).waitFor();
+    backgroundStatus = 'completed';
+    publish('long');
+    await dock.getByRole('button', { name: /View results|查看结果/ }).click();
+    await page.getByRole('dialog').getByText('Verification finished').waitFor();
+    await page.keyboard.press('Escape');
+    await dock.getByRole('button', { name: /Dismiss completion notice|关闭完成提示/ }).click();
+    await dock.waitFor({ state: 'detached' });
+    assert.equal(await page.locator('.chat-subagent-card [data-chat-task="verify"]:visible').count(), 0);
+    parentContinues = false;
+    backgroundStatus = 'waiting';
+    await page.goto(new URL('/chat?conversation=orphan', server.url).href);
+    await page.getByText(/parent conversation was deleted|父对话已删除/).waitFor();
+    inlineMode = 'inactive';
     const clickText = (selector: string, label: string) => page.$$eval(selector, (items, text) => {
       const item = items.find(node => node.textContent?.trim() === text) as HTMLElement | undefined;
       if (!item) throw new Error(`Missing ${text} in ${selector}`);
@@ -436,6 +521,14 @@ test('[WEB-026] Chat preserves viewport, inline renderer, preview and conversati
         await assertFits('model picker');
         await page.click('.ui-picker-item');
         await page.waitForFunction(() => document.querySelector('.chat-model-button')?.textContent?.includes('Claude'));
+        await page.goto(new URL(`/chat?conversation=long&lang=${lang}&theme=${theme}`, server.url).href);
+        await page.locator('.chat-task-header-pill').click();
+        const details = width >= 1024 ? page.locator('.chat-task-inspector') : page.getByRole('dialog');
+        await details.getByRole('button', { name: en ? 'Review request' : '去审批' }).waitFor();
+        await assertFits(`${width}×${height} ${lang} ${theme} task inspector`);
+        if (en && theme === 'dark') await page.screenshot({ path: testInfo.outputPath(`inspector-${width}x${height}.png`) });
+        await page.keyboard.press('Escape');
+        await details.waitFor({ state: 'hidden' });
       }
     }
     // Verify ModelPicker scroll-to-selected and single-form Conversation Settings on existing conversation
