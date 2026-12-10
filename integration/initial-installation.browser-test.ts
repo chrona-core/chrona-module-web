@@ -184,6 +184,35 @@ test("[WEB-066] [STORE-017] [DIRECT-001] [DIRECT-002] first sign-in configures a
         }
       }
     }
+    const onboardingRoute = "**/api/web/onboarding";
+    const providersRoute = "**/api/web/providers";
+    const progressResponse = await page.request.get(new URL("/api/web/onboarding", page.url()).href);
+    const providersResponse = await page.request.get(new URL("/api/web/providers", page.url()).href);
+    expect(progressResponse.ok()).toBe(true);
+    expect(providersResponse.ok()).toBe(true);
+    const progress = await progressResponse.json();
+    const dashboard = await providersResponse.json();
+    let codexRegistered = false;
+    await page.route(onboardingRoute, route => route.fulfill({ json: { ...progress, selected: ["direct", "codex"] } }));
+    await page.route(providersRoute, route => {
+      if (!codexRegistered) return route.fulfill({ json: dashboard });
+      const registered = structuredClone(dashboard);
+      const host = registered.hosts.find((item: { drivers: { id: string }[] }) => item.drivers.some(driver => driver.id === "direct"));
+      expect(host).toBeDefined();
+      host.drivers.push({ ...host.drivers.find((driver: { id: string }) => driver.id === "direct"), id: "codex", name: "Codex", moduleName: "codex" });
+      return route.fulfill({ json: registered });
+    });
+    await page.reload();
+    await expect(page.getByLabel("API Key")).toBeVisible();
+    await expect(page.getByText("等待提供方注册", { exact: true })).toBeVisible();
+    await expect(page.getByText("Codex", { exact: true })).toBeVisible();
+    codexRegistered = true;
+    await page.getByRole("button", { name: "配置 Codex", exact: true }).click({ timeout: 12_000 });
+    await expect(page.getByRole("button", { name: "配置 Direct model API", exact: true })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "新对话默认" })).toHaveText(/Direct/);
+    await page.unroute(onboardingRoute);
+    await page.unroute(providersRoute);
+    await page.reload();
     await page.getByRole("button", { name: "完成设置并开始对话" }).click();
     await page.locator(".chat-composer textarea").fill("Hello from onboarding");
     await page.getByRole("button", { name: "发送", exact: true }).click();

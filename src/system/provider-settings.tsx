@@ -4,7 +4,7 @@ import type { ProviderDashboardView, ProviderDriverCard, ProviderHostGroup } fro
 import { useTranslation } from "../locale";
 import { Sheet } from "../overlays";
 import { confirmDiscard } from "../router";
-import { Badge } from "../steward-ui";
+import { Badge, ItemRow } from "../steward-ui";
 import { Button, PageHeader, PageShell, SectionPanel, Select, StatusBanner } from "../ui";
 import { Alert } from "../steward-ui";
 import { useAction } from "./action";
@@ -17,6 +17,7 @@ const status = {
   online: { label: "在线", tone: "success" }, offline: { label: "离线", tone: "warning" },
   missing_credentials: { label: "缺少凭据", tone: "warning" }, disabled: { label: "已停用", tone: "neutral" },
 } as const;
+const moduleTitles: Record<string, string> = { pi: "Pi", codex: "Codex", direct: "Direct", antigravity: "Antigravity", remote: "Remote" };
 const capabilityLabels = { conversation: "对话", completion: "补全", images: "图片", resume: "会话续接" } as const;
 
 function DriverCard({ driver, preferred, selected, pending, configure, setDefault }: {
@@ -60,11 +61,12 @@ export function ProviderSettings({ selected, onboarding = false, selectedModules
   selected: string | null; onboarding?: boolean; selectedModules?: string[]; onBack?: () => Promise<void>; onSkip?: () => Promise<void>; onComplete?: () => Promise<void>;
 }) {
   const t = useTranslation(), action = useAction();
-  const providers = useQuery<ProviderDashboardView>("providers");
-  const pages = useQuery<RegisteredPage[]>("pages", {}, 30);
+  const providers = useQuery<ProviderDashboardView>("providers", {}, 0, true, onComplete ? 3000 : false);
+  const pages = useQuery<RegisteredPage[]>("pages", {}, 30, true, onComplete ? 3000 : false);
   const [drawer, setDrawer] = useState<Drawer>();
   const [tested, setTested] = useState<string>();
   const [defaultId, setDefaultId] = useState<string>();
+  const [configureId, setConfigureId] = useState<string>();
   const testConnection = useAction();
   const wizardHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { wizardHeading.current?.focus(); }, []);
@@ -78,14 +80,10 @@ export function ProviderSettings({ selected, onboarding = false, selectedModules
     (!selectedModules || selectedModules.includes(driver.moduleName)));
   const selectedDriver = candidates.find(driver => driver.id === selected || driver.moduleName === selected);
   const defaultProvider = defaultId ?? selectedDriver?.id ?? "";
-  const firstProvider = candidates.find(driver => driver.id === defaultProvider)
+  const defaultDriver = candidates.find(driver => driver.id === defaultProvider)
     ?? candidates.find(driver => driver.available) ?? candidates[0];
+  const firstProvider = candidates.find(driver => driver.id === configureId) ?? defaultDriver;
   const chatReady = pages.data?.some(page => page.module === "chat" && page.id === "main");
-  useEffect(() => {
-    if (!onComplete || firstProvider && chatReady) return;
-    const timer = setInterval(() => { providers.retry(); pages.retry(); }, 1500);
-    return () => clearInterval(timer);
-  }, [onComplete, firstProvider, chatReady, providers.retry, pages.retry]);
   const remoteNeedsHost = remote && selectedModules?.includes(remote.name) && !candidates.some(driver => driver.moduleName === remote.name);
   const direct = firstProvider?.moduleName === "direct";
   const testPassed = Boolean(firstProvider && tested === firstProvider.id);
@@ -103,9 +101,22 @@ export function ProviderSettings({ selected, onboarding = false, selectedModules
     <QueryStatus query={providers} />
     {action.error && <Alert>{action.error}</Alert>}
     <SectionPanel title={t("3. 配置模型并开始对话")} headingRef={wizardHeading}>
-      {candidates.length > 1 && <Select label={t("新对话默认")} value={defaultProvider || firstProvider?.id || ""}
+      {candidates.length > 1 && <Select label={t("新对话默认")} value={defaultDriver?.id || ""}
         options={candidates.map(driver => ({ value: driver.id, label: driver.name }))}
-        onChange={value => { setDefaultId(value); setTested(undefined); }} />}
+        onChange={setDefaultId} />}
+      {selectedModules && selectedModules.length > 1 && <div role="status" aria-atomic="false">
+        {selectedModules.flatMap(name => {
+          const matching = candidates.filter(driver => driver.moduleName === name);
+          if (!matching.length) return [<ItemRow key={name} title={moduleTitles[name] ?? name}
+            subtitle={t(name === remote?.name ? "请先添加远端节点。" : "等待提供方注册")} />];
+          return matching.map(driver => <ItemRow key={driver.id} title={driver.name}
+            subtitle={driver.statusReason ? t(driver.statusReason) : t(status[driver.statusState].label)}
+            primaryAction={driver.id === firstProvider?.id ? <Badge variant="info">{t("正在配置")}</Badge>
+              : <Button size="sm" onClick={() => void confirmDiscard().then(proceed => {
+                if (proceed) { setConfigureId(driver.id); setTested(undefined); }
+              })}>{t("配置 {{value1}}", { value1: driver.name })}</Button>} />);
+        })}
+      </div>}
       <StatusBanner tone={testPassed ? "success" : firstProvider?.available ? "neutral" : "warning"}
         title={t(testPassed ? "模型连接测试通过" : firstProvider?.available ? "模型提供方已就绪。" : remoteNeedsHost && !firstProvider
           ? "请先添加远端节点。" : !firstProvider ? "正在等待模型提供方就绪…" : direct
@@ -123,10 +134,10 @@ export function ProviderSettings({ selected, onboarding = false, selectedModules
       {firstProvider && <ModuleSettingsPanel key={firstProvider.id} id={firstProvider.moduleId} name={firstProvider.moduleName}
         onSave={() => { setTested(undefined); providers.retry(); }} />}
       {remoteNeedsHost && <ModuleSettingsPanel id={remote.id} name={remote.name} onSave={providers.retry} />}
-      <Button variant="primary" disabled={action.pending || !chatReady || !chat || !firstProvider?.available}
+      <Button variant="primary" disabled={action.pending || !chatReady || !chat || !defaultDriver?.available}
         onClick={() => void action.act(async () => {
-          if (!chat || !firstProvider) return;
-          await action.call("module-settings-write", { id: chat.id, input: { action: "write", values: { defaultProvider: firstProvider.id } } });
+          if (!chat || !defaultDriver) return;
+          await action.call("module-settings-write", { id: chat.id, input: { action: "write", values: { defaultProvider: defaultDriver.id } } });
           await onComplete();
         })}>{t("完成设置并开始对话")}</Button>
     </SectionPanel>
@@ -134,6 +145,7 @@ export function ProviderSettings({ selected, onboarding = false, selectedModules
   return <PageShell width="standard">
     <PageHeader level={1} title={t("模型提供方")} actions={<>
       <a className="ui-button" data-size="sm" href="/settings"><ArrowLeft size={15} aria-hidden="true" />{t("设置")}</a>
+      <Button size="sm" onClick={providers.retry}>{t("刷新")}</Button>
       {remote && <Button size="sm" onClick={() => manage(remote, t("管理远端节点"))}><Plus size={15} aria-hidden="true" />{t("管理远端节点")}</Button>}
       {!onboarding && chatReady && <a className="ui-button" data-variant="primary" data-size="sm" href="/chat">{t("前往对话")}</a>}
     </>} />
