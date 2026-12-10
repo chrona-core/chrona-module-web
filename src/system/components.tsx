@@ -39,7 +39,9 @@ export function AppRemoval({ props: { moduleId, name } }: { props: { moduleId: s
     {action.error ? <p role="alert" className="error">{action.error}</p> : null}
   </div>;
 }
-export function Approval({ props: { approval, destructive = approval.action === "delete_data" } }: { props: { approval: ApprovalData; destructive?: boolean } }) {
+export function Approval({ props: { approval, destructive = approval.action === "delete_data", summarize = false } }: {
+  props: { approval: ApprovalData; destructive?: boolean; summarize?: boolean };
+}) {
   const t = useTranslation();
   const action = useAction(), [result, setResult] = useState("");
   const decide = (decision: string) => void action.act(async () => {
@@ -56,7 +58,10 @@ export function Approval({ props: { approval, destructive = approval.action === 
     action.refresh();
   });
   if (result) return <div role="status" className="ok">{result}</div>;
-  return <DecisionCard source={t("审批")} meta={<Time value={approval.createdAt} />} title={approval.title} description={approval.detail} preview={approval.preview && <pre>{approval.preview}</pre>}
+  const summary = summarize ? approval.preview?.split("\n", 3) : undefined;
+  return <DecisionCard source={t("审批")} meta={<Time value={approval.createdAt} />} title={approval.title}
+    description={<>{approval.detail}{summary?.map(line => <span key={line}><br />{line}</span>)}</>}
+    preview={approval.preview && <pre>{approval.preview}</pre>}
     actions={<><ShadcnButton size="sm" variant={destructive ? "danger" : "primary"} loading={action.pending} onClick={() => decide("approve")}>{destructive ? t("确认删除") : t("批准")}</ShadcnButton><ShadcnButton size="sm" variant="outline" disabled={action.pending} onClick={() => decide("deny")}>{t("拒绝")}</ShadcnButton></>}>
     {action.error && <p role="alert" className="error">{action.error}</p>}
   </DecisionCard>;

@@ -9213,9 +9213,45 @@ async function createWebHttp(options) {
   };
 }
 
+// onboarding.ts
+import { rename as rename3, rm as rm2, writeFile as writeFile2 } from "fs/promises";
+import { join as join5 } from "path";
+var slug2 = string2().regex(/^[a-z][a-z0-9-]{1,40}$/);
+var progress = object({
+  status: _enum(["incomplete", "skipped", "complete"]),
+  step: _enum(["select", "review", "configure"]),
+  selected: array(slug2).max(20),
+  preferred: slug2.nullable()
+}).strict().refine((value) => new Set(value.selected).size === value.selected.length && (value.preferred === null || value.selected.includes(value.preferred)));
+var initial = { status: "incomplete", step: "select", selected: [], preferred: null };
+async function readOnboarding(directory) {
+  const file = Bun.file(join5(directory, "onboarding.json"));
+  try {
+    return progress.parse(await file.json());
+  } catch (error) {
+    if (error.code === "ENOENT")
+      return initial;
+    throw error;
+  }
+}
+async function saveOnboarding(directory, value) {
+  const parsed = progress.safeParse(value);
+  if (!parsed.success)
+    throw Object.assign(new Error("Invalid onboarding progress"), { code: "invalid" });
+  const path = join5(directory, "onboarding.json"), staging = `${path}.${crypto.randomUUID()}`;
+  try {
+    await writeFile2(staging, JSON.stringify(parsed.data) + `
+`, { mode: 384, flag: "wx" });
+    await rename3(staging, path);
+  } finally {
+    await rm2(staging, { force: true });
+  }
+  return parsed.data;
+}
+
 // web-assets.ts
 import { createHash as createHash4 } from "crypto";
-import { join as join5 } from "path";
+import { join as join6 } from "path";
 var bootScript = `try{const m=document.querySelector('meta[name="color-scheme"]'),t=localStorage.getItem("chrona.theme");if(t==="light"||t==="dark"){document.documentElement.dataset.theme=t;if(m)m.content=t}const l=localStorage.getItem("chrona.web.language");document.documentElement.lang=l==="zh-CN"||l==="en"?l:(navigator.languages||[]).some(x=>/^zh\\b/i.test(x))?"zh-CN":"en"}catch{}`;
 var scripts = new Set(["/runtime/main.js", ...Object.values(runtimeImports)]);
 var importMapHash = createHash4("sha256").update(importMap).digest("base64");
@@ -9232,7 +9268,7 @@ function webAssets(root) {
     const script = scripts.has(path) || /^\/runtime\/chunk-[A-Za-z0-9]+\.js$/.test(path);
     const style = path === "/style.css";
     const name = script || style ? path.slice(1) : "index.html";
-    const file = Bun.file(join5(root, name));
+    const file = Bun.file(join6(root, name));
     if (!await file.exists())
       return new Response("Not found", { status: 404 });
     const body = name === "index.html" ? (await file.text()).replace("<!--CHRONA_IMPORT_MAP-->", `<script type="importmap">${importMap}</script>`) : file;
@@ -9723,6 +9759,10 @@ async function api2(request, path) {
   const url = new URL(request.url), body = request.method === "POST" ? await request.json() : {};
   const context = { request, url, path, body, route: `${request.method} /${path.join("/")}` };
   const routes = {
+    "GET /onboarding": () => readOnboarding(chrona.paths.data),
+    "POST /onboarding": () => saveOnboarding(chrona.paths.data, body),
+    "GET /onboarding/catalog": () => onboardingStore("catalog", { official: true }),
+    "POST /onboarding/install": () => onboardingStore("install", object({ name: string2(), commit: string2() }).strict().parse(body)),
     "GET /approvals": readApprovals,
     "GET /today": () => todayView(call, recentChat),
     "GET /today-content": () => todayView(call, recentChat, false),
@@ -9755,6 +9795,12 @@ async function api2(request, path) {
       return result;
   }
   throw Object.assign(new Error(`No route ${context.route}`), { code: "not_found" });
+}
+async function onboardingStore(tool, args) {
+  const store = (await listPages()).find((page) => page.module === "store" && page.id === "main" && pageToolNames(page).includes(tool));
+  if (!store)
+    throw Object.assign(new Error("App Store is not available"), { code: "not_found" });
+  return applicationCall(`store.${tool}`, args, { expectedTarget: { moduleId: store.moduleId } });
 }
 async function moduleCall(body) {
   const args = body.args ?? {};

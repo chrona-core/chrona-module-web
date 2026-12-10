@@ -1,12 +1,14 @@
 import { useTranslation } from "../locale";
 import { Button as ShadcnButton } from "../controls";
-import { useContext } from "react";
+import { useCallback, useContext } from "react";
 import { useQuery as useCachedQuery } from "@tanstack/react-query";
 import { SystemContext } from "./action";
 export function useQuery<T>(tool: string, args: Record<string, unknown> = {}, _seconds = 0, enabled = true) {
   const context = useContext(SystemContext)!;
   const result = useCachedQuery({ queryKey: ["system", tool, args], queryFn: () => context.call(tool, args) as Promise<T>, enabled });
-  return { data: enabled ? result.data : undefined, error: enabled && result.error ? String(result.error) : "", retry: () => { void result.refetch(); } };
+  const { refetch } = result;
+  const retry = useCallback(() => { void refetch(); }, [refetch]);
+  return { data: enabled ? result.data : undefined, error: enabled && result.error ? String(result.error) : "", retry };
 }
 export function QueryStatus({ query }: { query: { data: unknown; error: string; retry: () => void } }) {
   const t = useTranslation();

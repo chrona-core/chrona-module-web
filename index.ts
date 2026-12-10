@@ -7,6 +7,7 @@ import { settingsView, updateSettings } from "./settings";
 import { appOverview, systemApps } from "./app-overview";
 import { decodeBase64 } from "./attachments";
 import { createWebHttp, readWebHostConfiguration } from "./http";
+import { readOnboarding, saveOnboarding } from "./onboarding";
 import { webAssets } from "./web-assets";
 import { providerDashboard } from "./provider-dashboard";
 import { createFilePreview } from "./file-preview";
@@ -202,6 +203,10 @@ async function api(request: Request, path: string[]) {
   const url = new URL(request.url), body = request.method === "POST" ? await request.json() as Args : {};
   const context: ApiContext = { request, url, path, body, route: `${request.method} /${path.join("/")}` };
   const routes: Record<string, ApiHandler> = {
+    "GET /onboarding": () => readOnboarding(chrona.paths.data),
+    "POST /onboarding": () => saveOnboarding(chrona.paths.data, body),
+    "GET /onboarding/catalog": () => onboardingStore("catalog", { official: true }),
+    "POST /onboarding/install": () => onboardingStore("install", z.object({ name: z.string(), commit: z.string() }).strict().parse(body)),
     "GET /approvals": readApprovals,
     "GET /today": () => todayView(call, recentChat),
     "GET /today-content": () => todayView(call, recentChat, false),
@@ -234,6 +239,11 @@ async function api(request: Request, path: string[]) {
     if (result !== NO_ROUTE) return result;
   }
   throw Object.assign(new Error(`No route ${context.route}`), { code: "not_found" });
+}
+async function onboardingStore(tool: "catalog" | "install", args: Args) {
+  const store = (await listPages()).find(page => page.module === "store" && page.id === "main" && pageToolNames(page).includes(tool));
+  if (!store) throw Object.assign(new Error("App Store is not available"), { code: "not_found" });
+  return applicationCall(`store.${tool}`, args, { expectedTarget: { moduleId: store.moduleId } });
 }
 async function moduleCall(body: Args) {
   const args = (body.args ?? {}) as Args;

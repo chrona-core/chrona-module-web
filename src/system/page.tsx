@@ -6,10 +6,11 @@ import { Activity } from "./activity";
 import { AppsPage, type AppsTab } from "./apps";
 import { ProviderSettings, Settings } from "./settings";
 import { Detail, type DetailRoute } from "./detail";
+import { Onboarding } from "./onboarding";
 
 import { Card } from "../ui";
 export type SystemParams =
-  | { name: "today" | "settings" | "system-apps" }
+  | { name: "today" | "settings" | "system-apps" | "onboarding" }
   | { name: "apps"; tab?: AppsTab; home?: ReactNode }
   | { name: "providers"; provider: string | null; onboarding?: boolean }
   | { name: "login"; message?: string; messageValues?: Record<string, unknown>; mode?: LoginMode }
@@ -21,6 +22,8 @@ export function SystemPage({ params }: { params: SystemParams }) {
   switch (params.name) {
     case "today":
       return <TodayPage />;
+    case "onboarding":
+      return <Onboarding />;
     case "apps":
       return <AppsPage tab={params.tab} home={params.home} />;
     case "system-apps":

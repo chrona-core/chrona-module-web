@@ -43,7 +43,7 @@ async function buildWeb() {
   const css = await Promise.all(["src/tokens.css", "src/base.css", "src/pages.css", "shell.css"].map(path => readFile(join(root, path), "utf8")));
   await Bun.write(join(root, "style.css"), ["@layer reset, tokens, base, components, module-custom, utilities;", ...css, utilities].join("\n"));
   const artifactPaths = ["sdk/build-page.js", "style.css", "web-runtime.js", ...[...outputNames].sort().map(name => `runtime/${name}`)];
-  const ignored = new Set([".git", ".serena", "node_modules", "runtime", "pages.js", ".venv", ".chrona"]);
+  const ignored = new Set([".git", ".serena", "node_modules", "runtime", "pages.js", ".venv", ".chrona", "test-results"]);
   const source: string[] = [];
   let sourceBytes = 0;
   async function collectSource(relative = "") {

@@ -21,7 +21,7 @@ export function LoginPage({ message, messageValues, mode = "login" }: { message?
         {message ? <Alert>{t(message, messageValues)}</Alert> : <p>{descriptions[mode]}</p>}
       </header>
       {mode === "setup-link" ? <ol>
-        <li>{t("在安装终端按 Ctrl+C 停止 Chrona。")}</li>
+        <li>{t("先停止 Chrona。后台服务可用 chrona service stop 停止。")}</li>
         <li>{t("运行以下命令，然后打开新链接。")} <code>chrona setup --login-link</code></li>
       </ol> : <LoginForm props={{ mode }} />}
     </section>

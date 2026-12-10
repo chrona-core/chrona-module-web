@@ -106,6 +106,7 @@ const host: SystemHost = {
       return queryClient.fetchQuery({ queryKey: ["bootstrap"], queryFn: bootstrap, staleTime: 0 });
     }
     const result = await request(`/auth${path}`, { ...options, authorization: path === "/setup" && setupKey ? `Bearer ${setupKey}` : undefined });
+    if (path === "/setup" && window.location.pathname !== "/settings/providers") navigate("/onboarding", true);
     authEpoch++;
     authEvents.dispatchEvent(new Event("change"));
     return result;
@@ -119,6 +120,7 @@ function systemRoute(url: URL): SystemParams {
     return id ? { name: "app", id: decodeURIComponent(id), tab, session: "" } : { name: "system-apps" };
   }
   if (section === "apps") return { name: "apps" };
+  if (path === "/onboarding") return { name: "onboarding" };
   if (path === "/settings/providers") return { name: "providers", provider: url.searchParams.get("provider"), onboarding: url.searchParams.get("onboarding") === "1" };
   if (section === "settings") return { name: "settings" };
   if (section === "activity") return { name: "activity", module: url.searchParams.get("module") ?? "", system: url.searchParams.get("tab") === "system" };
