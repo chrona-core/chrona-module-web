@@ -425,6 +425,14 @@ test('[WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069] Chat preserves viewp
         await page.goto(new URL(`/chat?new=1&lang=${lang}&theme=${theme}`, server.url).href);
         await page.waitForSelector('.chat-composer', { state: "attached" });
         await page.waitForFunction(([language, mode]) => document.documentElement.lang === language && document.documentElement.dataset.theme === mode, [lang, theme]);
+        const welcomeDraft = page.locator('.chat-welcome textarea');
+        await welcomeDraft.fill('W'.repeat(400));
+        assert(await page.locator('.chat-welcome .renderer-composer').evaluate(composer => {
+          const bounds = composer.getBoundingClientRect();
+          const welcome = composer.closest('.chat-welcome')!.getBoundingClientRect();
+          return bounds.left >= welcome.left && bounds.right <= welcome.right + 1;
+        }), `long draft composer fits ${width}×${height} ${lang} ${theme}`);
+        await welcomeDraft.clear();
         if (width < 768) await page.click('.chat-mobile-toggle');
         const sidebar = width < 768 ? '.chat-sidebar-sheet .chat-sidebar' : '.workspace-sidebar .chat-sidebar';
         await page.waitForSelector(`${sidebar} .chat-project summary`, { state: "visible" });
