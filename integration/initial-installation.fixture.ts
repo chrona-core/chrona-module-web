@@ -91,34 +91,6 @@ export async function createInitialInstallationInstance(prefix = "chrona-e01-", 
       env.CHRONA_PROCESS_HELPER = process.env.CHRONA_PROCESS_HELPER ?? resolve(import.meta.dir, `../../Chrona/packages/process/bin/${platform}/${guardian}`);
       env.CHRONA_RESOURCE_DIR = setup;
     },
-    async prepareGitSetup() {
-      const git = Bun.which("git")!;
-      const sources: Record<string, string> = {};
-      const pins: Record<string, string> = {};
-      for (const name of ["web", "store"]) {
-        const cwd = join(resources, name);
-        const run = (...args: string[]) => {
-          const child = Bun.spawnSync([git, "-c", "user.name=Chrona Fixture", "-c", "user.email=fixture@example.invalid", ...args], { cwd });
-          if (child.exitCode !== 0) throw new Error(child.stderr.toString());
-          return child.stdout.toString().trim();
-        };
-        run("init", "--template=", "--initial-branch=main");
-        run("add", "--force", ".");
-        run("commit", "-m", `Pinned ${name} fixture`);
-        pins[name] = run("rev-parse", "HEAD");
-        sources[`https://github.com/chrona-core/chrona-module-${name}.git`] = cwd;
-      }
-      await Bun.write(join(root, "resources", "setup-pins.json"), JSON.stringify(pins));
-      const script = join(root, "fixture-git.ts");
-      await Bun.write(script, `
-const sources = ${JSON.stringify(sources)};
-const args = process.argv.slice(2).map(arg => sources[arg] ?? arg);
-const git = Bun.spawn([${JSON.stringify(git)}, ...args], { stdin: "inherit", stdout: "inherit", stderr: "inherit" });
-process.exit(await git.exited);
-`);
-      await writeFile(join(root, "bin", "git"), `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(script)} "$@"\n`, { mode: 0o700 });
-      return pins;
-    },
     async refreshRelease(name: string, source: string) {
       await copyRelease(resources, name, source);
       return (await seedTestModuleRelease(resources, name)).hash;
