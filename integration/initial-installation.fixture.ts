@@ -37,7 +37,7 @@ export async function prepareReleases(root: string, resources: string, additiona
 
   for (const name of Object.keys(additional)) await seedTestModuleRelease(resources, name);
 
-  // This adapter is reached only by the native package installer. All other Bun commands run normally.
+  // The native installer reuses the exact locked fixture packages. Git release builds use Bun's shell to retain access to this launcher.
   const bin = join(root, "bin");
   await mkdir(bin);
   const script = `#!/bin/sh
@@ -45,6 +45,10 @@ if [ "$1" = install ]; then
   exec ${quote(process.execPath)} --no-env-file ${quote(join(import.meta.dir, "offline-web-dependencies.fixture.ts"))} ${quote(resources)} ${quote(JSON.stringify(releases))} ${quote(JSON.stringify(gitReleases))}
 fi
 ${moduleCa ? `export NODE_EXTRA_CA_CERTS=${quote(moduleCa)}` : ""}
+${Object.keys(gitReleases).length ? `if [ "$1" = run ] && [ "$2" = build ]; then
+  shift
+  exec ${quote(process.execPath)} run --shell=bun "$@"
+fi` : ""}
 exec ${quote(process.execPath)} "$@"
 `;
   await writeFile(join(bin, "bun"), script, { mode: 0o700 });
