@@ -8,13 +8,21 @@ export type ModuleEvent = { type: "module.event"; moduleId: string; module: stri
 type ModuleModalOptions = { title?: string; description?: string; size?: "md" | "lg" | "xl"; fallbackCopyText?: string };
 export type ModuleModalRequest = ModuleModalOptions & { module: string; id: string; props?: Args };
 export type ModuleModalSlotRequest = ModuleModalOptions & ModalMatch & { props: ChatFilePreviewInput };
+export type ModuleRoute = {
+  segments: readonly string[];
+  query: URLSearchParams;
+  navigate(segments: readonly string[], options?: { query?: URLSearchParams; replace?: boolean }): void;
+};
 export type ModuleHost = {
   module: string; moduleId: string; hash: string; id: string; revision: string;
   /** Registered props. Web sets embedded to true when the page renders in apps.tab. */
   props: Args;
   call<T = unknown>(tool: string, args?: Args): Promise<T>;
   navigate(path: string, replace?: boolean): void;
+  route?: ModuleRoute;
   contentUrl(ref: string): string;
+  fileUrl(ref: string, download?: boolean): string;
+  uploadFile<T = unknown>(ref: string, file: File, signal?: AbortSignal): Promise<T>;
   openSettings?: () => void;
   openModal?: (request: ModuleModalRequest) => void;
   openModalSlot?: (request: ModuleModalSlotRequest) => void;
@@ -27,6 +35,11 @@ export function useModuleHost() {
   const host = useContext(ModuleHostContext);
   if (!host) throw new Error("A module host is required");
   return host;
+}
+export function useModuleRoute() {
+  const { route } = useModuleHost();
+  if (!route) throw new Error("Module subroutes require a standalone page");
+  return route;
 }
 export function InlineRenderer({ input, fallback = null }: { input: InlineInput; fallback?: ReactNode }) {
   const host = useContext(ModuleHostContext);
@@ -47,7 +60,14 @@ export function useModuleEvent(topic: string, listener: (event: ModuleEvent) => 
     return () => { watchers.delete(watcher); };
   }, [moduleId, topic, listener]);
 }
-export const useLocale = () => useSyncExternalStore(subscribeLocale, getLocale);
+export const useLocale = () => useSyncExternalStore(subscribeLocale, getLocale, getLocale);
+export function useModuleTranslation<Key extends string>(dictionary: { en: Record<Key, string>; "zh-CN"?: Partial<Record<Key, string>> }) {
+  const locale = useLocale();
+  return (key: Key, values?: Record<string, string | number>) => {
+    const message = dictionary[locale]?.[key] ?? dictionary.en[key];
+    return message.replace(/\{\{([\w-]+)\}\}/g, (placeholder, name: string) => String(values?.[name] ?? placeholder));
+  };
+}
 export function useModuleQuery<TQueryFnData = unknown, TData = TQueryFnData>(
   tool: string,
   args: Args = {},

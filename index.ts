@@ -2,6 +2,8 @@ import { applicationCall, chrona, on, onDisconnect, readItems } from "chrona";
 import { z } from "zod";
 import { settingsAction, settingsActionResult, settingsView as declarativeSettingsView } from "./declarative-settings";
 import { createPages, pageToolNames, vendorJavascriptFile, type Caller, type ModuleState, type PageTool } from "./pages";
+import { shareVendorImports } from "./page-resources";
+import { transferPageFile } from "./page-transfer";
 import { todayView } from "./today";
 import { settingsView, updateSettings } from "./settings";
 import { appOverview, systemApps } from "./app-overview";
@@ -13,13 +15,18 @@ import { providerDashboard } from "./provider-dashboard";
 import { createFilePreview } from "./file-preview";
 import { resolveModalSlot } from "./extension-slots";
 
-const filePreview = createFilePreview(args => chrona.call("agent.inspect", args));
+const filePreview = createFilePreview(args => chrona.call("agent.inspect", args), args => chrona.call("agent.providers", args), async args => {
+  const chat = await pages.getActive("chat", "main");
+  if (!chat) throw Object.assign(new Error("Chat is unavailable"), { code: "unavailable" });
+  return chrona.call({ moduleId: chat.moduleId, tool: "run-file-preview" }, args,
+    { expectedTarget: { moduleId: chat.moduleId, hash: chat.hash } });
+});
 
 // Web owns browser authentication before dispatching its private data API.
 type Args = Record<string, unknown>;
 type UserTool = { target: string | { moduleId: string; tool: string }; 
   label?: string; moduleId?: string; inputSchema: Record<string, unknown>; outputSchema: Record<string, unknown> | null };
-type TargetPin = { moduleId: string };
+type TargetPin = { moduleId: string; hash: string };
 const call = (target: string, args: Args = {}, options: { key?: string } = {}) => applicationCall(target, Object.fromEntries(Object.entries(args).filter(([, value]) => value !== undefined)), options);
 const STATUS: Record<string, number> = { forbidden: 403, not_found: 404, invalid: 400, undeclared: 403, cycle: 409, conflict: 409, page_revision_changed: 409, unknown: 409, unavailable: 503 };
 const NO_ROUTE = Symbol("no-route");
@@ -88,7 +95,7 @@ const pages = createPages({ dataDir: chrona.paths.data, moduleDir: chrona.paths.
 on("tool", async (event: { id: string; args: Args; caller?: Caller }) => {
   // Chrona records the caller of every routed call; only the build's smoke start sends a tool event without one.
   if (event.id === "today") return { result: event.caller ? await todayView(call, recentChat) : { ignored: "no caller" } };
-  if (event.id === "remote-entry") {
+  if (event.id === "remote-entry" || event.id === "cloudflare-entry") {
     if (event.caller?.kind !== "module" || event.caller.module !== "device-access") {
       throw Object.assign(new Error("Device Access module required"), { code: "forbidden" });
     }
@@ -97,7 +104,7 @@ on("tool", async (event: { id: string; args: Args; caller?: Caller }) => {
       webHttp.closeRemote();
       return { result: { port: null } };
     }
-    return { result: { port: webHttp.openRemote(origin, cloudflare) } };
+    return { result: { port: webHttp.openRemote(origin, event.id === "cloudflare-entry" || cloudflare) } };
   }
   if (event.id === "publish") {
     const caller = event.caller;
@@ -241,14 +248,14 @@ async function api(request: Request, path: string[]) {
   throw Object.assign(new Error(`No route ${context.route}`), { code: "not_found" });
 }
 async function onboardingStore(tool: "catalog" | "install", args: Args) {
-  const store = (await listPages()).find(page => page.module === "store" && page.id === "main" && pageToolNames(page).includes(tool));
+  const store = (await listPages()).find(page => page.module === "store" && page.id === "main" && "tools" in page && pageToolNames(page).includes(tool));
   if (!store) throw Object.assign(new Error("App Store is not available"), { code: "not_found" });
   return applicationCall(`store.${tool}`, args, { expectedTarget: { moduleId: store.moduleId } });
 }
 async function moduleCall(body: Args) {
   const args = (body.args ?? {}) as Args;
   // Conversations, approvals and app records have their own routes above.
-  if (typeof body.target === "object" && body.target !== null) {
+  if (typeof body.target === "object" && body.target !== null && !body.page) {
     const target = z.object({ moduleId: z.string().min(1), tool: z.string().regex(/^[a-z][a-z0-9-]{1,40}$/) }).strict().parse(body.target);
     const tool = await userTool(target);
     return applicationCall(tool.target, args, { expectedTarget: { moduleId: target.moduleId } });
@@ -259,21 +266,26 @@ async function moduleCall(body: Args) {
   if (body.page && typeof body.page === "object") {
     const ref = body.page as { module: string; id: string; revision: string };
     const pageChanged = () => Object.assign(new Error("页面或工具已变化，请重新打开页面"), { code: "page_revision_changed" });
-    const page = await pages.get(ref.module, ref.id).catch(error => {
+    const page = await pages.binding(ref.module, ref.id, ref.revision).catch((error: unknown) => {
       if ((error as { code?: string }).code === "conflict") throw pageChanged();
       throw error;
     });
     const pageReadyMs = performance.now() - started;
-    if (!page || !matchesPageTool(page, ref.revision, target)) throw pageChanged();
-    return pageCall(target, args, { moduleId: page.moduleId }, { started, startedAt, pageReadyMs });
+    if (!page || !matchesPageTool(page, target)) throw pageChanged();
+    try { return await pageCall(target, args, { moduleId: page.moduleId, hash: page.hash }, { started, startedAt, pageReadyMs }); }
+    catch (error) {
+      const failure = error as { code?: string; message?: string };
+      if (failure.code === "not_found" || failure.code === "conflict" && failure.message === "Registered target identity or version changed; register again") throw pageChanged();
+      throw error;
+    }
   }
   if (["notify.feedback", "notify.retry", "notify.routing", "notify.settings"].includes(target)) return call(target, args);
   const tool = await userTool(target);
   return applicationCall(tool.target, args, tool.moduleId ? { expectedTarget: { moduleId: tool.moduleId } } : undefined);
 }
-function matchesPageTool(page: NonNullable<Awaited<ReturnType<typeof pages.get>>>, revision: string, target: string) {
-  return page.revision === revision && target.startsWith(`${page.module}.`)
-    && pageToolNames(page).includes(target.slice(page.module.length + 1));
+function matchesPageTool(page: NonNullable<Awaited<ReturnType<typeof pages.binding>>>, target: string) {
+  const name = target.slice(page.module.length + 1);
+  return target.startsWith(`${page.module}.`) && name !== page.transfer?.tool && pageToolNames(page).includes(name);
 }
 async function pageCall(target: string, args: Args, expectedTarget: TargetPin,
   timing: { started: number; startedAt: string; pageReadyMs: number }) {
@@ -310,14 +322,14 @@ function rasterResponse(file: { base64: string; mime: string } | null, imageHead
 async function pageContentResponse(request: Request, module: string, id: string) {
   const imageHeaders = { "x-content-type-options": "nosniff", "content-security-policy": "sandbox; default-src 'none'", "cache-control": "private, no-cache" };
   try {
-    const page = await pages.get(module, id);
+    const page = await pages.getActive(module, id);
     if (!page) return new Response("没有这张图片", { status: 404, headers: imageHeaders });
     const url = new URL(request.url);
     if (url.searchParams.get("revision") !== page.revision) throw Object.assign(new Error("页面版本已变化"), { code: "conflict" });
     const ref = url.searchParams.get("ref") ?? "";
     if (!page.content || !validPageContentRef(ref, page.module)) return new Response("只能读取本应用声明的图片", { status: 403, headers: imageHeaders });
     const file = await chrona.call({ moduleId: page.moduleId, tool: page.content.tool }, { ref },
-      { expectedTarget: { moduleId: page.moduleId } }) as { base64: string; mime: string } | null;
+      { expectedTarget: { moduleId: page.moduleId, hash: page.hash } }) as { base64: string; mime: string } | null;
     return rasterResponse(file, imageHeaders);
   } catch (error) {
     console.error(JSON.stringify({ component: "web", event: "page_content_failed", module, id, error: String(error) }));
@@ -333,24 +345,50 @@ function apiError(error: unknown) {
 }
 async function pageSourceResponse(request: Request, module: string, id: string, asset: string, revision?: string) {
   try {
-    const page = await pages.get(module, id);
+    const page = await pages.getActive(module, id);
     if (!page) throw Object.assign(new Error("页面不存在"), { code: "not_found" });
     if ((revision ?? new URL(request.url).searchParams.get("revision")) !== page.revision) throw Object.assign(new Error("页面版本已变化"), { code: "conflict" });
-    const style = asset === "style";
-    let body = asset === "source" ? page.javascript : page.vendorJavascript && Object.hasOwn(page.vendorJavascript, asset) ? page.vendorJavascript[asset] : undefined;
-    if (style) {
-      const stylesheet = [page.vendorCss, page.css].filter(Boolean).join("\n");
-      body = stylesheet ? `@layer module-custom { @scope ([data-chrona-app=${JSON.stringify(page.module)}][data-chrona-revision=${JSON.stringify(page.revision)}]) {\n${stylesheet}\n} }` : "";
+    const { javascript, css, vendorCss, vendorJavascript } = page.resources;
+    if (asset === "style") {
+      const stylesheet = (await Promise.all([vendorCss, css].flatMap(hash => hash ? [pages.readResource(hash)] : []))).join("\n");
+      const body = stylesheet ? `@layer module-custom { @scope ([data-chrona-app=${JSON.stringify(page.module)}][data-chrona-revision=${JSON.stringify(page.revision)}]) {\n${stylesheet}\n} }` : "";
+      return pageAsset(body, "text/css");
     }
-    if (body === undefined) throw Object.assign(new Error("页面资源不存在"), { code: "not_found" });
-    return new Response(body, { headers: {
-      "content-type": style ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8", "cache-control": "private, max-age=31536000, immutable", "x-content-type-options": "nosniff",
-    } });
+    const hash = asset === "source" ? javascript : vendorJavascript?.[asset];
+    if (!hash) throw Object.assign(new Error("页面资源不存在"), { code: "not_found" });
+    const body = await pages.readResource(hash);
+    return pageAsset(vendorJavascript ? shareVendorImports(body, vendorJavascript) : body, "text/javascript");
+  } catch (error) { return apiError(error); }
+}
+function pageAsset(body: string, media: string) {
+  return new Response(body, { headers: {
+    "content-type": `${media}; charset=utf-8`, "cache-control": "private, max-age=31536000, immutable", "x-content-type-options": "nosniff",
+  } });
+}
+async function sharedVendor(bundle: string, name: string) {
+  try {
+    const resource = await pages.vendor(bundle, name);
+    if (!resource) throw Object.assign(new Error("页面资源不存在"), { code: "not_found" });
+    return pageAsset(shareVendorImports(resource.javascript, resource.vendors), "text/javascript");
+  } catch (error) { return apiError(error); }
+}
+async function fileTransferResponse(request: Request, module: string, id: string) {
+  try {
+    const revision = new URL(request.url).searchParams.get("revision");
+    const page = revision && await pages.binding(module, id, revision);
+    if (!page) throw Object.assign(new Error("页面版本已变化"), { code: "page_revision_changed" });
+    const tool = page.transfer?.tool;
+    if (!tool) throw Object.assign(new Error("页面没有文件通道"), { code: "not_found" });
+    return await transferPageFile(request, page.module, args => chrona.call({ moduleId: page.moduleId, tool }, args,
+      { expectedTarget: { moduleId: page.moduleId, hash: page.hash } }));
   } catch (error) { return apiError(error); }
 }
 function resourceResponse(request: Request, path: string[]) {
   const parts = path.join("/");
   if (parts === "events") return events();
+  if (path.length === 3 && path[0] === "page-vendors" && /^[a-f0-9]{64}$/.test(path[1]!) && vendorJavascriptFile.test(path[2]!)) {
+    return sharedVendor(path[1]!, path[2]!);
+  }
 
   if (path.length === 4 && path[0] === "pages") {
     if (path[3] === "source" || path[3] === "style") return pageSourceResponse(request, path[1]!, path[2]!, path[3]);
@@ -361,6 +399,9 @@ function resourceResponse(request: Request, path: string[]) {
   }
 }
 async function apiResponse(request: Request, path: string[]) {
+  if (path.length === 4 && path[0] === "pages" && path[3] === "file" && (request.method === "GET" || request.method === "POST")) {
+    return fileTransferResponse(request, path[1]!, path[2]!);
+  }
   if (request.method === "GET") {
     const resource = resourceResponse(request, path);
     if (resource) return resource;

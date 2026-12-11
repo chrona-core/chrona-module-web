@@ -35,8 +35,8 @@ export async function createRegistrationTest(entry: string, options: { manifest?
   const root = await mkdtemp(join(tmpdir(), "chrona-web-registration-"));
   const key = `chrona-registration-test-${randomUUID()}`;
   const caller = { kind: "module", module: manifest.name, moduleId: options.moduleId ?? `${manifest.name}-id`, hash: options.hash ?? "approved-test-version" };
-  // Web requests modules.tools with audience:user, excluding module-only callbacks.
-  const tools = new Map<string, PageTool>(manifest.tools.filter(tool => tool.visibility.includes("owner")).map(tool => [tool.name, { inputSchema: normalizedToolInputSchema(tool), moduleId: caller.moduleId }]));
+  // Web registers both owner tools and private module callbacks such as file transfers.
+  const tools = new Map<string, PageTool>(manifest.tools.filter(tool => tool.visibility.includes("owner") || tool.visibility.includes("modules")).map(tool => [tool.name, { inputSchema: normalizedToolInputSchema(tool), moduleId: caller.moduleId, visibility: tool.visibility, agentCallable: tool.agentCallable !== false }]));
   const pages = createPages({ dataDir: join(root, "web"), modules: async () => [{ id: caller.moduleId, name: caller.module, activeHash: caller.hash, status: "active" }], tools: async module => module === caller.module ? tools : new Map() });
   const calls: Call[] = [];
   let activated: Activated | undefined;
@@ -107,7 +107,7 @@ export async function createRegistrationTest(entry: string, options: { manifest?
       async callTool(name: string, args: Record<string, unknown> = {}) {
         const tool = manifest.tools.find(tool => tool.name === name);
         if (!tool) throw new Error(`Undeclared application tool: ${name}`);
-        if (!tools.has(name)) throw new Error(`Application tool is unavailable to Web: ${name}`);
+        if (!tool.visibility.includes("owner")) throw new Error(`Application tool is unavailable to the owner: ${name}`);
         if (!handleTool) throw new Error(`No handler registered for application tool: ${name}`);
         const now = new Date().toISOString();
         const reply = await handleTool({ kind: "tool", id: name, args: validateToolArgs(tool, args), caller: { kind: "owner" }, firedAt: now, now, params: moduleRuntimeParams(manifest) });

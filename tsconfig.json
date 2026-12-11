@@ -2,7 +2,7 @@
   "compilerOptions": {
     "target": "es2022",
     "lib": [
-      "es2022",
+      "es2023",
       "dom",
       "dom.iterable"
     ],
@@ -12,9 +12,9 @@
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "types": ["bun"]
+    "types": ["bun"],
+    "paths": { "chrona": ["./.chrona/chrona/sdk.d.ts"], "chrona/*": ["./.chrona/chrona/*.d.ts"] }
   },
-  "include": [
-    "src"
-  ]
+  "include": ["*.ts", "src", "sdk"],
+  "exclude": ["*.test.ts", "*.browser-test.ts", "*.fixture.ts", "test*.ts", "dev-workbench.ts", "playwright.config.ts", "registration-test*.ts"]
 }

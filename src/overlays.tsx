@@ -1,7 +1,8 @@
 import { X } from "lucide-react";
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { AlertDialog as BaseAlertDialog } from "@base-ui/react/alert-dialog";
-import { createContext, useContext, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
+import { useOverlayContainer } from "./overlay-container";
 import { useTranslation } from "./locale";
 import { Button } from "./controls";
 import type { ModuleModalRequest, ModuleModalSlotRequest } from "./module-host";
@@ -10,7 +11,7 @@ export type OverlayProps = { open: boolean; title: string; children: ReactNode; 
 export function Dialog({ sheet, open, title, onClose, children, className = "", closeLabel, container, headerAction }: OverlayProps & { sheet?: boolean; headerAction?: ReactNode }) {
   const heading = useRef<HTMLHeadingElement>(null);
   return <BaseDialog.Root open={open} onOpenChange={next => { if (!next) onClose(); }}>
-    <BaseDialog.Portal container={container}><BaseDialog.Backdrop className={`ui-backdrop ${sheet ? "ui-sheet-backdrop" : ""}`} />
+    <BaseDialog.Portal container={useOverlayContainer(container)}><BaseDialog.Backdrop className={`ui-backdrop ${sheet ? "ui-sheet-backdrop" : ""}`} />
       <BaseDialog.Popup className={`ui-dialog ${className}`} initialFocus={sheet ? heading : undefined}>
         {sheet || closeLabel ? <header className="ui-overlay-header">
           <BaseDialog.Title ref={heading} tabIndex={sheet ? -1 : undefined}>{title}</BaseDialog.Title>
@@ -24,9 +25,9 @@ export function Dialog({ sheet, open, title, onClose, children, className = "", 
 export function Sheet({ className = "", ...props }: OverlayProps) {
   return <Dialog {...props} sheet className={`ui-sheet ${className}`} />;
 }
-export function AlertDialog({ open, title, onClose, children, className = "", message, initialFocus, container }: OverlayProps & { message?: string; initialFocus?: React.RefObject<HTMLButtonElement | null> }) {
+export function AlertDialog({ open, title, onClose, children, className = "", message, initialFocus, container }: Omit<OverlayProps, "container"> & { message?: string; initialFocus?: React.RefObject<HTMLButtonElement | null>; container?: ReturnType<typeof useOverlayContainer> }) {
   return <BaseAlertDialog.Root open={open} onOpenChange={next => { if (!next) onClose(); }}>
-    <BaseAlertDialog.Portal container={container}><BaseAlertDialog.Backdrop className="ui-backdrop ui-alert-backdrop" />
+    <BaseAlertDialog.Portal container={useOverlayContainer(container)}><BaseAlertDialog.Backdrop className="ui-backdrop ui-alert-backdrop" />
       <BaseAlertDialog.Popup initialFocus={initialFocus} className={`ui-dialog ui-alert-dialog ${className}`}>
         <BaseAlertDialog.Title>{title}</BaseAlertDialog.Title>
         {message && <BaseAlertDialog.Description>{message}</BaseAlertDialog.Description>}
@@ -64,25 +65,29 @@ export function ModuleModalOverlay({ request, title, loading, onClose, children 
 }
 
 type Confirmation = { title: string; message?: string; danger?: boolean; action?: string; cancel?: string };
-const Confirm = createContext<(options: Confirmation) => Promise<boolean>>(async () => false);
-export const useConfirmation = () => useContext(Confirm);
+type ConfirmationRequest = Confirmation & { container?: ReturnType<typeof useOverlayContainer> };
+const Confirm = createContext<(options: ConfirmationRequest) => Promise<boolean>>(async () => false);
+export function useConfirmation() {
+  const confirm = useContext(Confirm), container = useOverlayContainer();
+  return useCallback((options: Confirmation) => confirm({ ...options, container }), [confirm, container]);
+}
 export function ConfirmationProvider({ children }: { children: ReactNode }) {
   const t = useTranslation();
-  const [options, setOptions] = useState<Confirmation | null>(null);
+  const [options, setOptions] = useState<ConfirmationRequest & { open: boolean }>();
   const cancel = useRef<HTMLButtonElement>(null);
   const answer = useRef<((value: boolean) => void) | null>(null);
-  const confirm = useRef((next: Confirmation) => new Promise<boolean>(resolve => {
+  const confirm = useRef((next: ConfirmationRequest) => new Promise<boolean>(resolve => {
     answer.current?.(false);
     answer.current = resolve;
-    setOptions(next);
+    setOptions({ ...next, open: true });
   })).current;
   const decide = (value: boolean) => {
     answer.current?.(value);
     answer.current = null;
-    setOptions(null);
+    setOptions(current => current && { ...current, open: false });
   };
   return <Confirm.Provider value={confirm}>{children}
-    <AlertDialog open={!!options} title={options?.title ?? ""} onClose={() => decide(false)} message={options?.message} initialFocus={cancel}>
+    <AlertDialog open={options?.open ?? false} title={options?.title ?? ""} onClose={() => decide(false)} message={options?.message} initialFocus={cancel} container={options?.container}>
       <div className="row ui-dialog-actions">
         <Button ref={cancel} onClick={() => decide(false)}>{options?.cancel ?? t("取消")}</Button>
         <Button variant={options?.danger ? "danger" : "primary"} onClick={() => decide(true)}>{options?.action ?? t("确认")}</Button>

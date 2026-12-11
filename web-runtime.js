@@ -4398,9 +4398,9 @@ var settingsAction = discriminatedUnion("action", [
 var settingsActionResult = object({ ok: boolean2(), message: string2(), credentialField: key.optional(), view: settingsView.optional() });
 
 // pages.ts
-import { createHash } from "crypto";
-import { mkdir, readFile, rename, writeFile } from "fs/promises";
-import { join } from "path";
+import { createHash as createHash2 } from "crypto";
+import { mkdir as mkdir2, readFile as readFile2, rename as rename2, writeFile as writeFile2 } from "fs/promises";
+import { join as join2 } from "path";
 
 // node_modules/es-module-lexer/dist/lexer.asm.js
 var e;
@@ -6465,6 +6465,73 @@ function resolveModalSlot(pages, slot) {
   return matches?.length === 1 ? matches[0] : undefined;
 }
 
+// page-resources.ts
+import { createHash } from "crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "fs/promises";
+import { join } from "path";
+var resourceDigest = string2().regex(/^[a-f0-9]{64}$/);
+var vendorJavascriptFile = /^vendor-(?:0|[1-9]\d*)\.js$/;
+var pageResources = strictObject({
+  javascript: resourceDigest,
+  css: resourceDigest.optional(),
+  vendorCss: resourceDigest.optional(),
+  vendorJavascript: record(string2().regex(vendorJavascriptFile), resourceDigest).optional()
+});
+var digest = (text) => createHash("sha256").update(text).digest("hex");
+var vendorBundle = (vendors) => digest(JSON.stringify(Object.entries(vendors).sort(([a], [b]) => a.localeCompare(b))));
+function createPageResources(dataDir) {
+  const directory = join(dataDir, "page-resources");
+  const path = (hash) => join(directory, hash);
+  async function store(text) {
+    const hash = digest(text), target = path(hash);
+    if (await Bun.file(target).exists())
+      return hash;
+    const temporary = `${target}.${crypto.randomUUID()}`;
+    try {
+      await writeFile(temporary, text, { flag: "wx", mode: 384 });
+      await rename(temporary, target);
+    } finally {
+      await rm(temporary, { force: true });
+    }
+    return hash;
+  }
+  const read = (hash) => readFile(path(hash), "utf8");
+  async function map(input, resource) {
+    const [javascript, css, vendorCss, vendorJavascript] = await Promise.all([
+      resource(input.javascript),
+      input.css === undefined ? undefined : resource(input.css),
+      input.vendorCss === undefined ? undefined : resource(input.vendorCss),
+      input.vendorJavascript && Promise.all(Object.entries(input.vendorJavascript).map(async ([name, value]) => [name, await resource(value)]))
+    ]);
+    return {
+      javascript,
+      ...css === undefined ? {} : { css },
+      ...vendorCss === undefined ? {} : { vendorCss },
+      ...vendorJavascript && { vendorJavascript: Object.fromEntries(vendorJavascript) }
+    };
+  }
+  return {
+    async store(input) {
+      await mkdir(directory, { recursive: true });
+      return map(input, store);
+    },
+    read,
+    readAll: (resources) => map(resources, read)
+  };
+}
+function shareVendorImports(javascript, vendors) {
+  const bundle = vendorBundle(vendors);
+  const [imports] = parse4(javascript);
+  for (const { n, d, s, e } of imports.toReversed()) {
+    const name = n?.startsWith("./") && n.slice(2);
+    if (!name || !Object.hasOwn(vendors, name))
+      continue;
+    const url = `/api/web/page-vendors/${bundle}/${name}`;
+    javascript = javascript.slice(0, s) + (d < 0 ? url : JSON.stringify(url)) + javascript.slice(e);
+  }
+  return javascript;
+}
+
 // pages.ts
 var slug = string2().regex(/^[a-z][a-z0-9-]{0,40}$/);
 var pageMatch = discriminatedUnion("slot", [
@@ -6472,7 +6539,6 @@ var pageMatch = discriminatedUnion("slot", [
   object({ slot: literal("chat.tool-result"), tool: string2().regex(/^[a-zA-Z0-9_.:-]{1,200}$/) }).strict(),
   object({ slot: _enum(["chat.markdown-table", ...additiveInlineSlots, "chat.file-preview", "apps.tab", "apps.home"]) }).strict()
 ]);
-var vendorJavascriptFile = /^vendor-(?:0|[1-9]\d*)\.js$/;
 var pageTitle = string2().trim().min(1).max(80);
 var pageDescription = string2().trim().min(1).max(160);
 var pageTranslation = object({ title: pageTitle, description: pageDescription }).partial().strict();
@@ -6491,9 +6557,11 @@ var pageDefinition = object({
   vendorJavascript: record(string2().regex(vendorJavascriptFile), string2().min(1)).optional(),
   props: record(string2(), unknown()).default({}),
   tools: array(slug).refine((items) => new Set(items).size === items.length, "Duplicate tools").default([]),
-  content: object({ tool: slug }).strict().optional()
+  content: object({ tool: slug }).strict().optional(),
+  transfer: object({ tool: slug }).strict().optional()
 }).strict();
 var storedPage = pageDefinition.extend({ module: slug, moduleId: string2().min(1), hash: string2().min(1), revision: string2().min(1), contracts: record(string2(), string2()), keyed: array(string2()), updatedAt: string2() }).strict();
+var pageRecord = storedPage.omit({ javascript: true, css: true, vendorCss: true, vendorJavascript: true }).extend({ resources: pageResources });
 var fail = (message, code = "invalid") => Object.assign(new Error(message), { code });
 var stale = () => fail("\u9875\u9762\u6216\u5DE5\u5177\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u9875\u9762", "conflict");
 function contractShape(value, schema = true, properties = false) {
@@ -6503,8 +6571,24 @@ function contractShape(value, schema = true, properties = false) {
     return value;
   return Object.fromEntries(Object.entries(value).filter(([key]) => !schema || !["description", "title", "examples", "$schema"].includes(key)).sort(([a], [b]) => a.localeCompare(b)).map(([key, child]) => [key, contractShape(child, properties || schema && ["items", "prefixItems", "allOf", "anyOf", "oneOf", "not", "if", "then", "else", "contains", "additionalProperties", "unevaluatedProperties", "propertyNames"].includes(key), schema && ["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"].includes(key))]));
 }
-var fingerprint = (schema) => createHash("sha256").update(JSON.stringify(contractShape(schema))).digest("hex");
-function pageErrors(input) {
+var fingerprint = (schema) => createHash2("sha256").update(JSON.stringify(contractShape(schema))).digest("hex");
+async function readRuntimeExports(root) {
+  return new Map(await Promise.all(Object.entries(runtimeImports).map(async ([specifier, path]) => {
+    const [, exports] = parse4(await readFile2(join2(root, path), "utf8"));
+    return [specifier, new Set(exports.map((item) => item.n))];
+  })));
+}
+function importedNames(clause) {
+  const tokens = clause.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n\r]*/g, " ").trim();
+  const named = tokens.match(/\{([^}]*)\}/)?.[1]?.split(",").flatMap((binding) => {
+    const name = binding.trim().split(/\s+/)[0];
+    return name ? [name] : [];
+  }) ?? [];
+  if (/^import\s*[^\s{*]/.test(tokens))
+    named.unshift("default");
+  return named;
+}
+function pageErrors(input, runtime) {
   const parsed = pageDefinition.safeParse(input);
   if (!parsed.success)
     return parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
@@ -6529,6 +6613,15 @@ function pageErrors(input) {
       const [imports] = parse4(text);
       if (text === javascript && !source.exports.includes("default") || source.imports.some((item) => !allowed.has(item.path)) || imports.some((item) => item.d !== -2 && (!item.n || !allowed.has(item.n))))
         return ["\u9875\u9762\u987B\u9ED8\u8BA4\u5BFC\u51FA React \u7EC4\u4EF6\uFF0C\u4E14\u53EA\u53EF\u5BFC\u5165\u5DF2\u767B\u8BB0\u4F9D\u8D56\u4E0E Chrona \u5171\u4EAB\u8FD0\u884C\u65F6"];
+      for (const item of imports) {
+        const exports = item.d === -1 && item.n && runtime?.get(item.n);
+        if (!exports)
+          continue;
+        const names = importedNames(text.slice(item.ss, item.s - 1));
+        const missing = names.filter((name) => !exports.has(name));
+        if (missing.length)
+          return [`${item.n} does not export ${missing.join(", ")}`];
+      }
     }
   } catch (error) {
     console.error(JSON.stringify({ component: "web", event: "invalid_page_source", error: String(error) }));
@@ -6537,7 +6630,7 @@ function pageErrors(input) {
   return [];
 }
 function pageToolNames(page) {
-  return [...new Set([...page.tools, ...page.content ? [page.content.tool] : []])];
+  return [...new Set([...page.tools, ...page.content ? [page.content.tool] : [], ...page.transfer ? [page.transfer.tool] : []])];
 }
 function owner(caller, modules) {
   if (caller?.kind !== "module" || !caller.module || !caller.moduleId || !caller.hash)
@@ -6551,9 +6644,15 @@ function toolContracts(page, tools) {
     const tool = tools.get(name);
     if (!tool || tool.moduleId !== page.moduleId)
       throw fail(`\u5E94\u7528\u6CA1\u6709\u53EF\u4F9B Web \u8C03\u7528\u7684\u5DE5\u5177 ${name}`, "conflict");
+    const transfer = page.transfer?.tool === name;
+    if (transfer ? tool.visibility?.length !== 1 || tool.visibility[0] !== "modules" || tool.agentCallable !== false : !tool.visibility?.includes("owner"))
+      throw fail(`\u5E94\u7528\u6CA1\u6709\u53EF\u4F9B Web \u8C03\u7528\u7684\u5DE5\u5177 ${name}`, "conflict");
     const ref = tool.inputSchema.properties?.ref;
     if (page.content?.tool === name && (!ref || typeof ref !== "object" || !("type" in ref) || ref.type !== "string" || tool.inputSchema.required?.some((key) => key !== "ref")))
       throw fail(`\u5185\u5BB9\u5DE5\u5177 ${name} \u5FC5\u987B\u63A5\u53D7 {ref}\uFF0C\u4E0D\u80FD\u8981\u6C42\u5176\u4ED6\u53C2\u6570`, "conflict");
+    if (transfer && (!ref || typeof ref !== "object" || !("type" in ref) || ref.type !== "string" || !tool.inputSchema.properties?.action || tool.inputSchema.required?.some((key) => key !== "ref" && key !== "action") || page.tools.includes(name) || page.content?.tool === name)) {
+      throw fail(`File transfer tool ${name} must accept {action, ref} and be separate from browser-callable tools`, "conflict");
+    }
     return [name, fingerprint(tool.inputSchema)];
   }));
 }
@@ -6570,32 +6669,43 @@ function listTools(deps) {
   };
 }
 function createPages(deps) {
-  const file = join(deps.dataDir, "pages-v4.json");
-  const previousFile = join(deps.dataDir, "pages-v3.json");
-  let cached, pending = Promise.resolve(), readers = Promise.resolve();
-  async function load() {
-    if (cached)
-      return cached;
-    try {
-      const contents = await readFile(file, "utf8").catch((error) => {
-        if (error.code !== "ENOENT")
-          throw error;
-        return readFile(previousFile, "utf8");
-      });
-      const saved = object({ pages: unknown().array() }).strict().parse(JSON.parse(contents));
-      cached = saved.pages.filter((page) => !page || typeof page !== "object" || !("purpose" in page) || page.purpose !== "settings").map((page) => storedPage.parse(page));
-    } catch (error) {
-      if (error.code !== "ENOENT")
+  const file = join2(deps.dataDir, "pages-v5.json");
+  const resources = createPageResources(deps.dataDir);
+  let loaded, pending = Promise.resolve(), readers = Promise.resolve();
+  let runtime;
+  async function loadFromDisk() {
+    for (const version of [5, 4, 3]) {
+      let contents;
+      try {
+        contents = await readFile2(join2(deps.dataDir, `pages-v${version}.json`), "utf8");
+      } catch (error) {
+        if (error.code === "ENOENT")
+          continue;
         throw error;
-      cached = [];
+      }
+      const saved = strictObject({ pages: unknown().array() }).parse(JSON.parse(contents));
+      if (version === 5)
+        return saved.pages.map((page) => pageRecord.parse(page));
+      const pages = await Promise.all(saved.pages.filter((page) => !page || typeof page !== "object" || !("purpose" in page) || page.purpose !== "settings").map(async (page) => {
+        const { javascript, css, vendorCss, vendorJavascript, ...metadata } = storedPage.parse(page);
+        return { ...metadata, resources: await resources.store({ javascript, css, vendorCss, vendorJavascript }) };
+      }));
+      await save(pages);
+      return pages;
     }
-    return cached;
+    return [];
+  }
+  function load() {
+    return loaded ??= loadFromDisk().catch((error) => {
+      loaded = undefined;
+      throw error;
+    });
   }
   async function save(pages) {
-    await mkdir(deps.dataDir, { recursive: true });
-    await writeFile(`${file}.tmp`, JSON.stringify({ pages }), { mode: 384 });
-    await rename(`${file}.tmp`, file);
-    cached = pages;
+    await mkdir2(deps.dataDir, { recursive: true });
+    await writeFile2(`${file}.tmp`, JSON.stringify({ pages }), { mode: 384 });
+    await rename2(`${file}.tmp`, file);
+    loaded = Promise.resolve(pages);
   }
   function read(work) {
     const result = pending.then(work);
@@ -6626,7 +6736,12 @@ function createPages(deps) {
     return current;
   }
   async function register(args, caller) {
-    const identity = owner(caller, await modules()), errors = pageErrors(args);
+    const identity = owner(caller, await modules());
+    const exports = deps.moduleDir ? await (runtime ??= readRuntimeExports(deps.moduleDir).catch((error) => {
+      runtime = undefined;
+      throw error;
+    })) : undefined;
+    const errors = pageErrors(args, exports);
     if (errors.length)
       throw fail(errors.join("\uFF1B"));
     const definition = pageDefinition.parse(args), current = await deps.tools(identity.module);
@@ -6635,9 +6750,30 @@ function createPages(deps) {
     const sameVersion = others.filter((page) => page.moduleId === identity.moduleId && page.hash === identity.hash);
     if (sameVersion.length >= 20)
       throw fail("\u6BCF\u4E2A\u5E94\u7528\u7248\u672C\u6700\u591A 20 \u4E2A\u9875\u9762");
-    const page = { ...definition, ...identity, contracts, keyed: pageToolNames(definition).filter((name) => Object.hasOwn(current.get(name).inputSchema.properties ?? {}, "request-key")), revision: crypto.randomUUID(), updatedAt: (deps.now?.() ?? new Date).toISOString() };
+    const { javascript, css, vendorCss, vendorJavascript, ...metadata } = definition;
+    const page = {
+      ...metadata,
+      ...identity,
+      contracts,
+      resources: await resources.store({ javascript, css, vendorCss, vendorJavascript }),
+      keyed: pageToolNames(definition).filter((name) => Object.hasOwn(current.get(name).inputSchema.properties ?? {}, "request-key")),
+      revision: crypto.randomUUID(),
+      updatedAt: (deps.now?.() ?? new Date).toISOString()
+    };
     await save([...others, page]);
     return { id: page.id, revision: page.revision };
+  }
+  async function activePage(module, id) {
+    const states = await modules(), registered = await load();
+    const active = states.find((item) => item.name === module && item.status === "active");
+    const page = registered.find((page) => page.module === module && page.moduleId === active?.id && page.hash === active.activeHash && page.id === id);
+    if (!page) {
+      if (registered.some((page) => page.module === module && page.moduleId === states.find((item) => item.name === module)?.id && page.id === id))
+        throw stale();
+      return null;
+    }
+    await validate(page, states);
+    return page;
   }
   return {
     tool(name, args, caller) {
@@ -6671,7 +6807,7 @@ function createPages(deps) {
               return null;
             throw error;
           }
-          const { javascript, css, vendorCss, vendorJavascript, contracts, ...metadata } = page;
+          const { resources: { css, vendorCss, vendorJavascript }, contracts, ...metadata } = page;
           if (withRevision)
             return { ...metadata, hasStyle: Boolean(css || vendorCss), ...vendorJavascript && Object.keys(vendorJavascript).length ? { hasVendorJavascript: true } : {} };
           const { module, moduleId, id, title, description, localizations, icon, match, revision } = page;
@@ -6695,39 +6831,126 @@ function createPages(deps) {
     },
     get(module, id) {
       return read(async () => {
-        const states = await modules();
-        const active = states.find((item) => item.name === module && item.status === "active");
-        const page = (await load()).find((page) => page.module === module && page.moduleId === active?.id && page.hash === active.activeHash && page.id === id);
-        if (!page) {
-          if ((await load()).some((page) => page.module === module && page.moduleId === states.find((item) => item.name === module)?.id && page.id === id))
-            throw stale();
+        const page = await activePage(module, id);
+        if (!page)
           return null;
-        }
-        await validate(page, states);
-        return page;
+        const { resources: assets, ...metadata } = page;
+        return { ...metadata, ...await resources.readAll(assets) };
       });
-    }
+    },
+    getActive(module, id) {
+      return read(() => activePage(module, id));
+    },
+    binding(module, id, revision) {
+      return read(async () => {
+        const page = await activePage(module, id);
+        return page?.revision === revision ? page : null;
+      });
+    },
+    vendor(bundle, name) {
+      return read(async () => {
+        const states = await modules(), tools = listTools(deps);
+        for (const page of await load()) {
+          const vendors = page.resources.vendorJavascript;
+          if (!vendors || !Object.hasOwn(vendors, name) || vendorBundle(vendors) !== bundle)
+            continue;
+          try {
+            await validate(page, states, tools);
+          } catch (error) {
+            if (error.code === "conflict")
+              continue;
+            throw error;
+          }
+          return { javascript: await resources.read(vendors[name]), vendors };
+        }
+        return null;
+      });
+    },
+    readResource: resources.read
   };
 }
 async function describeCatalog(options = {}) {
   const base = { runtime: "react", components: ["PageShell", "PageHeader", "FilterBar", "PageGrid", "SectionPanel", "SectionCard", "StatusBanner", "ItemRow", "RowActionMenu", "BoundedList", "SettingsForm", "SettingRow", "StickyFormBar", "SplitWorkspace", "DecisionCard", "DataTable", "StatCard", "SettingsSection", "FieldGroup", "Button", "Input", "Textarea", "Select", "FilterablePicker", "Dialog", "AlertDialog", "Sheet", "Tabs", "Badge", "Markdown", "ConversationKit"], rules: [
-    "Compose slot components first (PageHeader + FilterBar + SectionPanel + ItemRow / BoundedList / SettingsForm / SplitWorkspace) with zero custom CSS by default. Custom CSS in buildChronaPage is capped at 64 KiB. Prefer semantic color tokens for themed elements.",
+    "Compose slot components first (PageHeader + FilterBar + SectionPanel + ItemRow / BoundedList / SettingsForm / SplitWorkspace) and add module-scoped layout CSS as needed. Custom CSS in buildChronaPage is capped at 64 KiB. Prefer semantic color tokens for themed elements. Shared overlays inherit the module container.",
     'Import { buildChronaPage } from "@chrona/web-ui/build-page" in build.ts to bundle a default React component wrapped with defineChronaPage. Import UI and data hooks from "@chrona/web-ui". The browser import map supplies React, React DOM, Query and icons.',
-    "author.template variant:page supplies complete locked sources and workspace shims (.chrona/, bunfig.toml, tsconfig.json) and writes dist/page.js with bun run build.",
+    "author.template variant:page supplies complete locked sources and workspace shims (.chrona/, bunfig.toml, tsconfig.json) and writes dist/page.js and optional dist/page.css with bun run build.",
     "Keep list rows compact (ItemRow: max 1 inline primary button + RowActionMenu \u22EF for secondary/destructive actions), cap feeds with BoundedList, and collapse healthy/empty states to a single-line StatusBanner.",
-    "Register page-set {id,title,description?,localizations?,icon?,layout,surface?,match?,javascript,css?,vendorCss?,vendorJavascript?,props?,tools?,content?} from the active version. Set localizations.en and localizations.zh-CN with optional title and description overrides for launchers. Use the module settings tool for management settings, and verify both themes, both languages, and 1440\xD7900, 1024\xD7768 and 390\xD7844 viewports.",
+    "Register page-set {id,title,description?,localizations?,icon?,layout,surface?,match?,javascript,css?,vendorCss?,vendorJavascript?,props?,tools?,content?,transfer?} from the active version. Set localizations.en and localizations.zh-CN with optional title and description overrides for launchers. Use the module settings tool for management settings, and verify both themes, both languages, and 1440\xD7900, 1024\xD7768 and 390\xD7844 viewports.",
     "Use match: { slot: 'apps.tab' } with the default or explicit page surface to contribute a tab at /apps?tab=<module>/<id>. The embedded page receives its registered props and host.props.embedded = true and remains available at /p/<module>/<id>.",
+    "Use useModuleRoute for standalone subroutes and useModuleTranslation for a module dictionary. Declare transfer: { tool } to upload and read module files via the authenticated page endpoint.",
     "Use surface:modal with match.slot chat.file-preview for the Chat file preview. Use surface:inline for Chat Markdown code, tool results, Markdown tables, composer footer, turn footer, model output footer and floating actions. See docs/web-executable-components.md for exact slot IDs, payloads and fallback behavior."
   ] };
   if (!options.sdk)
     return base;
   const root = options.moduleDir ?? import.meta.dirname;
   const [buildPageJs, buildPageDts, webUiDts] = await Promise.all([
-    readFile(join(root, "sdk/build-page.js"), "utf8"),
-    readFile(join(root, "sdk/build-page.d.ts"), "utf8"),
-    readFile(join(root, "sdk/web-ui.d.ts"), "utf8")
+    readFile2(join2(root, "sdk/build-page.js"), "utf8"),
+    readFile2(join2(root, "sdk/build-page.d.ts"), "utf8"),
+    readFile2(join2(root, "sdk/web-ui.d.ts"), "utf8")
   ]);
   return { ...base, sdk: { buildPageJs, buildPageDts, webUiDts, runtimeImports: { ...runtimeImports } } };
+}
+
+// page-transfer.ts
+var offer = strictObject({ port: number2().int().min(1).max(65535), token: string2().regex(/^[0-9a-f]{64}$/) });
+var filename = string2().min(1).max(200).refine((value) => !/[\/\\\p{Cc}]/u.test(value));
+var media = /^[\w.+-]+\/[\w.+-]+$/;
+var inlineMedia = /^(?:image\/(?:png|jpeg|gif|webp)|text\/plain(?:; charset=utf-8)?)$/i;
+var code = (status, value) => Response.json({ code: value }, { status });
+async function transferPageFile(request, module, grant) {
+  const url = new URL(request.url), ref = url.searchParams.get("ref") ?? "";
+  if (!ref.startsWith(`${module}/`) || ref.length > 4096 || /[\\\p{Cc}]/u.test(ref) || ref.split("/").some((part) => !part || part === "." || part === "..")) {
+    return code(400, "invalid");
+  }
+  const upload = request.method === "POST";
+  const name = upload ? filename.safeParse(url.searchParams.get("name")) : undefined;
+  const mime = request.headers.get("content-type") ?? "application/octet-stream";
+  if (upload && (!name?.success || mime.length > 100 || !media.test(mime) || !request.body))
+    return code(400, "invalid");
+  const args = upload ? { action: "write", ref, name: name.data, mime } : { action: "read", ref };
+  const parsed = offer.safeParse(await grant(args));
+  if (!parsed.success)
+    throw new Error("File transfer tool returned an invalid grant");
+  const { port, token } = parsed.data;
+  const headers = new Headers({ authorization: `Bearer ${token}` });
+  const range = request.headers.get("range");
+  if (!upload && range && /^bytes=(?:\d+-\d*|-\d+)$/.test(range) && range.length <= 80)
+    headers.set("range", range);
+  const length = request.headers.get("content-length");
+  if (upload && length !== null)
+    headers.set("content-length", length);
+  const result = await fetch(`http://127.0.0.1:${port}/file`, {
+    method: request.method,
+    headers,
+    body: request.body,
+    redirect: "error",
+    proxy: "",
+    signal: request.signal
+  });
+  const output = new Headers({ "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "sandbox; default-src 'none'" });
+  const type = result.headers.get("content-type") ?? "application/octet-stream";
+  if (upload || !result.ok) {
+    if (!/^application\/json\b/.test(type)) {
+      await result.body?.cancel();
+      if (result.status === 413)
+        return code(413, "too_large");
+      return code(result.ok ? 502 : result.status, "file_transfer_failed");
+    }
+    output.set("content-type", "application/json");
+  } else {
+    const inline = !url.searchParams.has("download") && inlineMedia.test(type);
+    output.set("content-type", inline ? type : "application/octet-stream");
+    if (!inline) {
+      const disposition = result.headers.get("content-disposition");
+      output.set("content-disposition", disposition?.startsWith("attachment;") ? disposition : "attachment");
+    }
+    for (const header of ["content-length", "content-range", "accept-ranges"]) {
+      const value = result.headers.get(header);
+      if (value !== null)
+        output.set(header, value);
+    }
+  }
+  return new Response(result.body, { status: result.status, headers: output });
 }
 
 // today.ts
@@ -8330,13 +8553,13 @@ var Hono2 = class extends Hono {
 };
 
 // http.ts
-import { readFile as readFile2 } from "fs/promises";
-import { join as join4 } from "path";
+import { readFile as readFile3 } from "fs/promises";
+import { join as join5 } from "path";
 
 // browser-auth.ts
-import { createHash as createHash3, randomBytes as randomBytes2, timingSafeEqual as timingSafeEqual2 } from "crypto";
+import { createHash as createHash4, randomBytes as randomBytes2, timingSafeEqual as timingSafeEqual2 } from "crypto";
 import { readFileSync, unlinkSync } from "fs";
-import { join as join3 } from "path";
+import { join as join4 } from "path";
 
 // node_modules/hono/dist/middleware/body-limit/index.js
 var ERROR_MESSAGE = "Payload Too Large";
@@ -8520,10 +8743,10 @@ var setCookie = (c, name, value, opt) => {
 };
 
 // browser-auth-store.ts
-import { createHash as createHash2, randomBytes, randomUUID, scrypt, timingSafeEqual } from "crypto";
+import { createHash as createHash3, randomBytes, randomUUID, scrypt, timingSafeEqual } from "crypto";
 import { constants } from "fs";
-import { chmod, lstat, open, realpath, rename as rename2, rm } from "fs/promises";
-import { dirname, join as join2, resolve } from "path";
+import { chmod, lstat, open, realpath, rename as rename3, rm as rm2 } from "fs/promises";
+import { dirname, join as join3, resolve } from "path";
 
 // private-storage.ts
 import { chmodSync, mkdirSync as mkdirSync2 } from "fs";
@@ -8707,7 +8930,7 @@ async function verifyPassword(password, hash) {
   return timingSafeEqual(await derive(password, salt), Buffer.from(expected, "hex"));
 }
 function tokenHash(token) {
-  return createHash2("sha256").update(token).digest("hex");
+  return createHash3("sha256").update(token).digest("hex");
 }
 async function existingInfo(path) {
   try {
@@ -8785,7 +9008,7 @@ async function readState(file) {
   }
 }
 async function createBrowserAuthStore(dataDir, now) {
-  const root = resolve(dataDir), secrets = join2(root, "secrets"), directory = join2(secrets, "browser-auth"), file = join2(directory, "state.json");
+  const root = resolve(dataDir), secrets = join3(root, "secrets"), directory = join3(secrets, "browser-auth"), file = join3(directory, "state.json");
   async function prepareDirectory() {
     await ensureDurableDirectory(root);
     if (await realpath(root) !== root)
@@ -8813,7 +9036,7 @@ async function createBrowserAuthStore(dataDir, now) {
     const existing = await existingInfo(file);
     if (existing)
       assertSafeState(existing);
-    const temporary = join2(directory, `.${randomUUID()}.tmp`);
+    const temporary = join3(directory, `.${randomUUID()}.tmp`);
     try {
       const handle = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 384);
       try {
@@ -8823,11 +9046,11 @@ async function createBrowserAuthStore(dataDir, now) {
       } finally {
         await handle.close();
       }
-      await rename2(temporary, file);
+      await rename3(temporary, file);
       state = next;
       await syncDirectory(directory);
     } finally {
-      await rm(temporary, { force: true });
+      await rm2(temporary, { force: true });
     }
   }
   function authenticated(token) {
@@ -8897,7 +9120,7 @@ var COOKIE_NAME = "chrona_session";
 var SETUP_COOKIE = "chrona_setup";
 var setupToken = string2().regex(/^[A-Za-z0-9_-]{43}$/);
 var setupReceipt = object({ digest: string2().regex(/^[a-f0-9]{64}$/), expiresAt: number2().int() }).strict();
-var digest = (token) => createHash3("sha256").update(token).digest();
+var digest2 = (token) => createHash4("sha256").update(token).digest();
 var MAX_BODY_BYTES = 4096;
 var passwordSchema = string2().min(10).max(256);
 var passwordInput = object({ password: passwordSchema }).strict();
@@ -8997,11 +9220,11 @@ async function createBrowserAuth(options) {
   const isSameOrigin = (request) => isBrowserAuthSameOrigin(request, originFor(request));
   const now = options.now ?? Date.now, store = await createBrowserAuthStore(options.dataDir, now);
   const router = new Hono2, allowAttempt = createAttemptLimiter(now);
-  const receiptPath = join3(options.dataDir, "web-setup.json");
+  const receiptPath = join4(options.dataDir, "web-setup.json");
   let setupGrant;
   const grantedSetup = (c) => {
     const token = setupToken.safeParse(getCookie(c, SETUP_COOKIE));
-    return !!(setupGrant && setupGrant.expiresAt > now() && token.success && timingSafeEqual2(setupGrant.digest, digest(token.data)));
+    return !!(setupGrant && setupGrant.expiresAt > now() && token.success && timingSafeEqual2(setupGrant.digest, digest2(token.data)));
   };
   const canSetup = (c) => grantedSetup(c) || !options.requireSetupLink && setupAuthorized(c, options.apiKey);
   const setupCookie = (c, token, maxAge) => setCookie(c, SETUP_COOKIE, token, {
@@ -9041,11 +9264,11 @@ async function createBrowserAuth(options) {
       if (store.passwordSet())
         return c.json({ error: "A browser password is already configured" }, 409);
       const receipt = setupReceipt.parse(JSON.parse(readFileSync(receiptPath, "utf8")));
-      if (receipt.expiresAt <= now() || !timingSafeEqual2(Buffer.from(receipt.digest, "hex"), digest(token.data.token)))
+      if (receipt.expiresAt <= now() || !timingSafeEqual2(Buffer.from(receipt.digest, "hex"), digest2(token.data.token)))
         return invalid();
       unlinkSync(receiptPath);
       const grant = randomBytes2(32).toString("base64url");
-      setupGrant = { digest: digest(grant), expiresAt: now() + 15 * 60000 };
+      setupGrant = { digest: digest2(grant), expiresAt: now() + 15 * 60000 };
       setupCookie(c, grant, 15 * 60);
       return c.json({ ok: true });
     } catch (error) {
@@ -9141,7 +9364,7 @@ var configurationSchema = object({
 async function readWebHostConfiguration(dataDir) {
   let text;
   try {
-    text = await readFile2(join4(dataDir, "web-host.json"), "utf8");
+    text = await readFile3(join5(dataDir, "web-host.json"), "utf8");
   } catch (error) {
     if (error.code !== "ENOENT")
       throw error;
@@ -9214,8 +9437,8 @@ async function createWebHttp(options) {
 }
 
 // onboarding.ts
-import { rename as rename3, rm as rm2, writeFile as writeFile2 } from "fs/promises";
-import { join as join5 } from "path";
+import { rename as rename4, rm as rm3, writeFile as writeFile3 } from "fs/promises";
+import { join as join6 } from "path";
 var slug2 = string2().regex(/^[a-z][a-z0-9-]{1,40}$/);
 var progress = object({
   status: _enum(["incomplete", "skipped", "complete"]),
@@ -9225,7 +9448,7 @@ var progress = object({
 }).strict().refine((value) => new Set(value.selected).size === value.selected.length && (value.preferred === null || value.selected.includes(value.preferred)));
 var initial = { status: "incomplete", step: "select", selected: [], preferred: null };
 async function readOnboarding(directory) {
-  const file = Bun.file(join5(directory, "onboarding.json"));
+  const file = Bun.file(join6(directory, "onboarding.json"));
   try {
     return progress.parse(await file.json());
   } catch (error) {
@@ -9238,24 +9461,24 @@ async function saveOnboarding(directory, value) {
   const parsed = progress.safeParse(value);
   if (!parsed.success)
     throw Object.assign(new Error("Invalid onboarding progress"), { code: "invalid" });
-  const path = join5(directory, "onboarding.json"), staging = `${path}.${crypto.randomUUID()}`;
+  const path = join6(directory, "onboarding.json"), staging = `${path}.${crypto.randomUUID()}`;
   try {
-    await writeFile2(staging, JSON.stringify(parsed.data) + `
+    await writeFile3(staging, JSON.stringify(parsed.data) + `
 `, { mode: 384, flag: "wx" });
-    await rename3(staging, path);
+    await rename4(staging, path);
   } finally {
-    await rm2(staging, { force: true });
+    await rm3(staging, { force: true });
   }
   return parsed.data;
 }
 
 // web-assets.ts
-import { createHash as createHash4 } from "crypto";
-import { join as join6 } from "path";
+import { createHash as createHash5 } from "crypto";
+import { join as join7 } from "path";
 var bootScript = `try{const m=document.querySelector('meta[name="color-scheme"]'),t=localStorage.getItem("chrona.theme");if(t==="light"||t==="dark"){document.documentElement.dataset.theme=t;if(m)m.content=t}const l=localStorage.getItem("chrona.web.language");document.documentElement.lang=l==="zh-CN"||l==="en"?l:(navigator.languages||[]).some(x=>/^zh\\b/i.test(x))?"zh-CN":"en"}catch{}`;
 var scripts = new Set(["/runtime/main.js", ...Object.values(runtimeImports)]);
-var importMapHash = createHash4("sha256").update(importMap).digest("base64");
-var bootScriptHash = createHash4("sha256").update(bootScript).digest("base64");
+var importMapHash = createHash5("sha256").update(importMap).digest("base64");
+var bootScriptHash = createHash5("sha256").update(bootScript).digest("base64");
 var headers = {
   "cache-control": "no-cache",
   "x-content-type-options": "nosniff",
@@ -9263,17 +9486,32 @@ var headers = {
   "content-security-policy": `default-src 'self'; script-src 'self' blob: 'sha256-${importMapHash}' 'sha256-${bootScriptHash}'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; frame-src blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`
 };
 function webAssets(root) {
+  const tags = new Map;
   return async (request) => {
     const path = new URL(request.url).pathname;
-    const script = scripts.has(path) || /^\/runtime\/chunk-[A-Za-z0-9]+\.js$/.test(path);
+    const chunk = /^\/runtime\/chunk-([A-Za-z0-9]+)\.js$/.exec(path);
+    const script = scripts.has(path) || !!chunk;
     const style = path === "/style.css";
     const name = script || style ? path.slice(1) : "index.html";
-    const file = Bun.file(join6(root, name));
+    const file = Bun.file(join7(root, name));
     if (!await file.exists())
       return new Response("Not found", { status: 404 });
     const body = name === "index.html" ? (await file.text()).replace("<!--CHRONA_IMPORT_MAP-->", `<script type="importmap">${importMap}</script>`) : file;
     const mime = script ? "text/javascript" : style ? "text/css" : "text/html";
-    return new Response(request.method === "HEAD" ? null : body, { headers: { ...headers, "content-type": `${mime}; charset=utf-8` } });
+    const output = new Headers({ ...headers, "content-type": `${mime}; charset=utf-8` });
+    if (script || style) {
+      let tag = tags.get(path);
+      if (!tag) {
+        tag = `"${chunk?.[1] ?? createHash5("sha256").update(await file.bytes()).digest("hex")}"`;
+        tags.set(path, tag);
+      }
+      if (chunk)
+        output.set("cache-control", "public, max-age=31536000, immutable");
+      output.set("etag", tag);
+      if (request.headers.get("if-none-match")?.split(/,\s*/).includes(tag))
+        return new Response(null, { status: 304, headers: output });
+    }
+    return new Response(request.method === "HEAD" ? null : body, { headers: output });
   };
 }
 
@@ -9455,36 +9693,50 @@ async function providerDashboard(call) {
 }
 
 // file-preview.ts
-import { createHash as createHash5 } from "crypto";
-var selection = strictObject({ providerId: string2().min(1).max(150), path: string2().min(1).max(4096), baseDir: string2().min(1).max(4096).optional(), action: _enum(["stat", "list"]) });
-var offer = object({ data: object({ port: number2().int().min(1).max(65535), ref: uuid2() }) });
+import { createHash as createHash6, randomBytes as randomBytes3 } from "crypto";
+var id = string2().min(1).max(150);
+var runSelection = strictObject({ id, runId: id });
+var selection = strictObject({
+  providerId: id,
+  path: string2().min(1).max(4096),
+  baseDir: string2().min(1).max(4096).optional(),
+  action: _enum(["stat", "list"]),
+  run: runSelection.optional()
+});
+var providerEntries = object({ items: array(object({ id, inspections: array(object({ query: string2(), version: number2(), scope: string2() })).optional() })) });
+var legacyOffer = object({ data: object({ port: number2().int().min(1).max(65535), ref: uuid2() }) });
+var transferOffer = object({ data: object({ port: number2().int().min(1).max(65535) }) });
 var file = object({ kind: _enum(["image", "text", "binary"]), path: string2(), name: string2(), size: number2().int().nonnegative(), revision: string2().max(160), mime: string2() });
 var directory = object({ kind: literal("directory"), path: string2(), name: string2() });
 var allowedMime = /^(?:image\/(?:png|jpeg|gif|webp|avif|bmp|x-icon|svg\+xml)|text\/plain(?:; charset=utf-8)?|application\/octet-stream)$/i;
 var safeHeaders = { "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "sandbox; default-src 'none'", "referrer-policy": "no-referrer" };
-var owner2 = (request) => createHash5("sha256").update(JSON.stringify([request.headers.get("cookie"), request.headers.get("authorization")])).digest("hex");
-function createFilePreview(inspect) {
+var owner2 = (request) => createHash6("sha256").update(JSON.stringify([request.headers.get("cookie"), request.headers.get("authorization")])).digest("hex");
+function createFilePreview(inspect, providers, inspectRun) {
   const links = new Map;
-  async function provider(input, request, revision) {
-    const { providerId, ...args } = input;
+  async function provider(input, request, scope, version, revision) {
+    const { providerId, run, baseDir, ...args } = input;
     const range = request.headers.get("range");
     if (range !== null && range.length > 80)
       return Response.json({ code: "invalid" }, { status: 400 });
+    const token = version === 2 ? randomBytes3(32).toString("hex") : undefined;
+    const preview = {
+      ...args,
+      ...scope === "provider" && baseDir && { baseDir },
+      ...revision !== undefined && { action: "content", revision, ...range !== null && { range } },
+      ...token && { token }
+    };
     let result;
-    try {
-      result = await inspect({
-        providerId,
-        query: "preview",
-        version: 1,
-        args: revision === undefined ? args : { ...args, action: "content", revision, ...range !== null && { range } }
-      });
-    } catch (error) {
-      if (error instanceof Error && error.message.includes("does not support this inspection query")) {
-        return Response.json({ code: "provider_upgrade_required" }, { status: 503 });
-      }
-      throw error;
+    if (scope === "run") {
+      if (!run || !inspectRun)
+        return Response.json({ code: "forbidden" }, { status: 403 });
+      result = await inspectRun({ ...run, providerId, preview });
+    } else
+      result = await inspect({ providerId, query: "preview", version, args: preview });
+    if (version === 2) {
+      const { data } = transferOffer.parse(result);
+      return fetch(`http://127.0.0.1:${data.port}/file`, { headers: { authorization: `Bearer ${token}` }, redirect: "error", signal: request.signal, proxy: "" });
     }
-    const { data } = offer.parse(result);
+    const { data } = legacyOffer.parse(result);
     return fetch(`http://127.0.0.1:${data.port}/${data.ref}`, { redirect: "error", signal: request.signal, proxy: "" });
   }
   async function failure(response) {
@@ -9496,7 +9748,14 @@ function createFilePreview(inspect) {
   return {
     async open(request) {
       const input = selection.parse(await request.json());
-      const response = await provider(input, request);
+      const declaration = providerEntries.parse(await providers({ id: input.providerId }));
+      const inspections = declaration.items.find((item) => item.id === input.providerId)?.inspections ?? [];
+      const supports = (version, scope) => inspections.some((item) => item.query === "preview" && item.scope === scope && item.version === version);
+      const scope = supports(2, "run") ? "run" : "provider";
+      const version = scope === "run" || supports(2, "provider") ? 2 : supports(1, "provider") ? 1 : 0;
+      if (!version)
+        return Response.json({ code: "provider_upgrade_required" }, { status: 503, headers: safeHeaders });
+      const response = await provider(input, request, scope, version);
       if (!response.ok)
         return failure(response);
       const data = await response.json();
@@ -9512,14 +9771,14 @@ function createFilePreview(inspect) {
       if (links.size >= 256)
         return Response.json({ code: "capacity" }, { status: 429, headers: safeHeaders });
       const ref = crypto.randomUUID();
-      links.set(ref, { identity: owner2(request), expires: now + 120000, input: { ...input, path: entry.path, baseDir: undefined }, file: entry });
+      links.set(ref, { identity: owner2(request), expires: now + 120000, input: { ...input, path: entry.path, baseDir: undefined }, file: entry, version, scope });
       return Response.json({ ...entry, url: `/api/web/file-preview/${ref}` }, { headers: safeHeaders });
     },
     async content(request, ref) {
       const link = links.get(ref);
       if (!link || link.identity !== owner2(request) || link.expires <= Date.now())
         return Response.json({ code: "preview_expired" }, { status: 404, headers: safeHeaders });
-      const response = await provider(link.input, request, link.file.revision);
+      const response = await provider(link.input, request, link.scope, link.version, link.file.revision);
       if (response.status === 416)
         return new Response(null, { status: 416, headers: { ...safeHeaders, "content-range": response.headers.get("content-range") ?? "" } });
       if (!response.ok)
@@ -9542,7 +9801,12 @@ function createFilePreview(inspect) {
 }
 
 // index.ts
-var filePreview = createFilePreview((args) => chrona.call("agent.inspect", args));
+var filePreview = createFilePreview((args) => chrona.call("agent.inspect", args), (args) => chrona.call("agent.providers", args), async (args) => {
+  const chat = await pages.getActive("chat", "main");
+  if (!chat)
+    throw Object.assign(new Error("Chat is unavailable"), { code: "unavailable" });
+  return chrona.call({ moduleId: chat.moduleId, tool: "run-file-preview" }, args, { expectedTarget: { moduleId: chat.moduleId, hash: chat.hash } });
+});
 var call = (target, args = {}, options = {}) => applicationCall(target, Object.fromEntries(Object.entries(args).filter(([, value]) => value !== undefined)), options);
 var STATUS = { forbidden: 403, not_found: 404, invalid: 400, undeclared: 403, cycle: 409, conflict: 409, page_revision_changed: 409, unknown: 409, unavailable: 503 };
 var NO_ROUTE = Symbol("no-route");
@@ -9634,7 +9898,7 @@ var pages = createPages({
 on("tool", async (event) => {
   if (event.id === "today")
     return { result: event.caller ? await todayView(call, recentChat) : { ignored: "no caller" } };
-  if (event.id === "remote-entry") {
+  if (event.id === "remote-entry" || event.id === "cloudflare-entry") {
     if (event.caller?.kind !== "module" || event.caller.module !== "device-access") {
       throw Object.assign(new Error("Device Access module required"), { code: "forbidden" });
     }
@@ -9643,7 +9907,7 @@ on("tool", async (event) => {
       webHttp.closeRemote();
       return { result: { port: null } };
     }
-    return { result: { port: webHttp.openRemote(origin, cloudflare) } };
+    return { result: { port: webHttp.openRemote(origin, event.id === "cloudflare-entry" || cloudflare) } };
   }
   if (event.id === "publish") {
     const caller = event.caller;
@@ -9797,14 +10061,14 @@ async function api2(request, path) {
   throw Object.assign(new Error(`No route ${context.route}`), { code: "not_found" });
 }
 async function onboardingStore(tool, args) {
-  const store = (await listPages()).find((page) => page.module === "store" && page.id === "main" && pageToolNames(page).includes(tool));
+  const store = (await listPages()).find((page) => page.module === "store" && page.id === "main" && ("tools" in page) && pageToolNames(page).includes(tool));
   if (!store)
     throw Object.assign(new Error("App Store is not available"), { code: "not_found" });
   return applicationCall(`store.${tool}`, args, { expectedTarget: { moduleId: store.moduleId } });
 }
 async function moduleCall(body) {
   const args = body.args ?? {};
-  if (typeof body.target === "object" && body.target !== null) {
+  if (typeof body.target === "object" && body.target !== null && !body.page) {
     const target = object({ moduleId: string2().min(1), tool: string2().regex(/^[a-z][a-z0-9-]{1,40}$/) }).strict().parse(body.target);
     const tool = await userTool(target);
     return applicationCall(tool.target, args, { expectedTarget: { moduleId: target.moduleId } });
@@ -9816,23 +10080,31 @@ async function moduleCall(body) {
   if (body.page && typeof body.page === "object") {
     const ref = body.page;
     const pageChanged = () => Object.assign(new Error("\u9875\u9762\u6216\u5DE5\u5177\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u9875\u9762"), { code: "page_revision_changed" });
-    const page = await pages.get(ref.module, ref.id).catch((error) => {
+    const page = await pages.binding(ref.module, ref.id, ref.revision).catch((error) => {
       if (error.code === "conflict")
         throw pageChanged();
       throw error;
     });
     const pageReadyMs = performance.now() - started;
-    if (!page || !matchesPageTool(page, ref.revision, target))
+    if (!page || !matchesPageTool(page, target))
       throw pageChanged();
-    return pageCall(target, args, { moduleId: page.moduleId }, { started, startedAt, pageReadyMs });
+    try {
+      return await pageCall(target, args, { moduleId: page.moduleId, hash: page.hash }, { started, startedAt, pageReadyMs });
+    } catch (error) {
+      const failure = error;
+      if (failure.code === "not_found" || failure.code === "conflict" && failure.message === "Registered target identity or version changed; register again")
+        throw pageChanged();
+      throw error;
+    }
   }
   if (["notify.feedback", "notify.retry", "notify.routing", "notify.settings"].includes(target))
     return call(target, args);
   const tool = await userTool(target);
   return applicationCall(tool.target, args, tool.moduleId ? { expectedTarget: { moduleId: tool.moduleId } } : undefined);
 }
-function matchesPageTool(page, revision, target) {
-  return page.revision === revision && target.startsWith(`${page.module}.`) && pageToolNames(page).includes(target.slice(page.module.length + 1));
+function matchesPageTool(page, target) {
+  const name = target.slice(page.module.length + 1);
+  return target.startsWith(`${page.module}.`) && name !== page.transfer?.tool && pageToolNames(page).includes(name);
 }
 async function pageCall(target, args, expectedTarget, timing) {
   try {
@@ -9874,7 +10146,7 @@ function rasterResponse(file, imageHeaders) {
 async function pageContentResponse(request, module, id) {
   const imageHeaders = { "x-content-type-options": "nosniff", "content-security-policy": "sandbox; default-src 'none'", "cache-control": "private, no-cache" };
   try {
-    const page = await pages.get(module, id);
+    const page = await pages.getActive(module, id);
     if (!page)
       return new Response("\u6CA1\u6709\u8FD9\u5F20\u56FE\u7247", { status: 404, headers: imageHeaders });
     const url = new URL(request.url);
@@ -9883,7 +10155,7 @@ async function pageContentResponse(request, module, id) {
     const ref = url.searchParams.get("ref") ?? "";
     if (!page.content || !validPageContentRef(ref, page.module))
       return new Response("\u53EA\u80FD\u8BFB\u53D6\u672C\u5E94\u7528\u58F0\u660E\u7684\u56FE\u7247", { status: 403, headers: imageHeaders });
-    const file = await chrona.call({ moduleId: page.moduleId, tool: page.content.tool }, { ref }, { expectedTarget: { moduleId: page.moduleId } });
+    const file = await chrona.call({ moduleId: page.moduleId, tool: page.content.tool }, { ref }, { expectedTarget: { moduleId: page.moduleId, hash: page.hash } });
     return rasterResponse(file, imageHeaders);
   } catch (error) {
     console.error(JSON.stringify({ component: "web", event: "page_content_failed", module, id, error: String(error) }));
@@ -9899,27 +10171,56 @@ function apiError(error) {
 }
 async function pageSourceResponse(request, module, id, asset, revision) {
   try {
-    const page = await pages.get(module, id);
+    const page = await pages.getActive(module, id);
     if (!page)
       throw Object.assign(new Error("\u9875\u9762\u4E0D\u5B58\u5728"), { code: "not_found" });
     if ((revision ?? new URL(request.url).searchParams.get("revision")) !== page.revision)
       throw Object.assign(new Error("\u9875\u9762\u7248\u672C\u5DF2\u53D8\u5316"), { code: "conflict" });
-    const style = asset === "style";
-    let body = asset === "source" ? page.javascript : page.vendorJavascript && Object.hasOwn(page.vendorJavascript, asset) ? page.vendorJavascript[asset] : undefined;
-    if (style) {
-      const stylesheet = [page.vendorCss, page.css].filter(Boolean).join(`
+    const { javascript, css, vendorCss, vendorJavascript } = page.resources;
+    if (asset === "style") {
+      const stylesheet = (await Promise.all([vendorCss, css].flatMap((hash) => hash ? [pages.readResource(hash)] : []))).join(`
 `);
-      body = stylesheet ? `@layer module-custom { @scope ([data-chrona-app=${JSON.stringify(page.module)}][data-chrona-revision=${JSON.stringify(page.revision)}]) {
+      const body = stylesheet ? `@layer module-custom { @scope ([data-chrona-app=${JSON.stringify(page.module)}][data-chrona-revision=${JSON.stringify(page.revision)}]) {
 ${stylesheet}
 } }` : "";
+      return pageAsset(body, "text/css");
     }
-    if (body === undefined)
+    const hash = asset === "source" ? javascript : vendorJavascript?.[asset];
+    if (!hash)
       throw Object.assign(new Error("\u9875\u9762\u8D44\u6E90\u4E0D\u5B58\u5728"), { code: "not_found" });
-    return new Response(body, { headers: {
-      "content-type": style ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8",
-      "cache-control": "private, max-age=31536000, immutable",
-      "x-content-type-options": "nosniff"
-    } });
+    const body = await pages.readResource(hash);
+    return pageAsset(vendorJavascript ? shareVendorImports(body, vendorJavascript) : body, "text/javascript");
+  } catch (error) {
+    return apiError(error);
+  }
+}
+function pageAsset(body, media) {
+  return new Response(body, { headers: {
+    "content-type": `${media}; charset=utf-8`,
+    "cache-control": "private, max-age=31536000, immutable",
+    "x-content-type-options": "nosniff"
+  } });
+}
+async function sharedVendor(bundle, name) {
+  try {
+    const resource = await pages.vendor(bundle, name);
+    if (!resource)
+      throw Object.assign(new Error("\u9875\u9762\u8D44\u6E90\u4E0D\u5B58\u5728"), { code: "not_found" });
+    return pageAsset(shareVendorImports(resource.javascript, resource.vendors), "text/javascript");
+  } catch (error) {
+    return apiError(error);
+  }
+}
+async function fileTransferResponse(request, module, id) {
+  try {
+    const revision = new URL(request.url).searchParams.get("revision");
+    const page = revision && await pages.binding(module, id, revision);
+    if (!page)
+      throw Object.assign(new Error("\u9875\u9762\u7248\u672C\u5DF2\u53D8\u5316"), { code: "page_revision_changed" });
+    const tool = page.transfer?.tool;
+    if (!tool)
+      throw Object.assign(new Error("\u9875\u9762\u6CA1\u6709\u6587\u4EF6\u901A\u9053"), { code: "not_found" });
+    return await transferPageFile(request, page.module, (args) => chrona.call({ moduleId: page.moduleId, tool }, args, { expectedTarget: { moduleId: page.moduleId, hash: page.hash } }));
   } catch (error) {
     return apiError(error);
   }
@@ -9928,6 +10229,9 @@ function resourceResponse(request, path) {
   const parts = path.join("/");
   if (parts === "events")
     return events();
+  if (path.length === 3 && path[0] === "page-vendors" && /^[a-f0-9]{64}$/.test(path[1]) && vendorJavascriptFile.test(path[2])) {
+    return sharedVendor(path[1], path[2]);
+  }
   if (path.length === 4 && path[0] === "pages") {
     if (path[3] === "source" || path[3] === "style")
       return pageSourceResponse(request, path[1], path[2], path[3]);
@@ -9939,6 +10243,9 @@ function resourceResponse(request, path) {
   }
 }
 async function apiResponse(request, path) {
+  if (path.length === 4 && path[0] === "pages" && path[3] === "file" && (request.method === "GET" || request.method === "POST")) {
+    return fileTransferResponse(request, path[1], path[2]);
+  }
   if (request.method === "GET") {
     const resource = resourceResponse(request, path);
     if (resource)

@@ -1,1 +1,1 @@
-import{yo,Rr,Ar}from"./chunk-2gnbwqp6.js";export{yo as createRoot,Rr as hydrateRoot,Ar as version};
+import{ba,Eo,_o}from"./chunk-3qgv6c2w.js";export{ba as createRoot,Eo as hydrateRoot,_o as version};

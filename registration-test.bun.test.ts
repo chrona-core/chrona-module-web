@@ -31,7 +31,7 @@ test("registration harness rejects invisible tools, extra arguments and unmocked
   await expect(invisible.activate()).rejects.toThrow("play");
   const kernelOnly = await fixture(`await chrona.call('web.page-set',${JSON.stringify(input)});`, ["kernel"]);
   await expect(kernelOnly.activate()).rejects.toThrow("play");
-  await expect(kernelOnly.callTool("play")).rejects.toThrow("unavailable to Web");
+  await expect(kernelOnly.callTool("play")).rejects.toThrow("unavailable to the owner");
   const extra = await fixture(`await chrona.call('web.page-set',${JSON.stringify({ ...input, module: "other" })});`);
   await expect(extra.activate()).rejects.toMatchObject({ code: "invalid" });
   const unmocked = await fixture("await chrona.call('music.play',{});");

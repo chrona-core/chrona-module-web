@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "build": "bun build.ts",
+    "typecheck": "tsc --noEmit",
     "dev": "bun dev-workbench.ts",
     "test:browser": "bun --bun playwright test"
   },

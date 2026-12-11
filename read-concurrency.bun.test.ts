@@ -11,7 +11,7 @@ const caller = (module: string) => ({ kind: "module", module, moduleId: `${modul
 async function fixture() {
   const dataDir = await mkdtemp("/tmp/chrona-page-reads-"); dirs.push(dataDir);
   const modules: ModuleState[] = ["alpha", "beta"].map(name => ({ id: `${name}-id`, name, status: "active", activeHash: "approved" }));
-  const tools = (module: string) => new Map<string, PageTool>([["read", { inputSchema: {}, moduleId: `${module}-id` }]]);
+  const tools = (module: string) => new Map<string, PageTool>([["read", { visibility: ["owner"], inputSchema: {}, moduleId: `${module}-id` }]]);
   const deps = { dataDir, modules: async () => modules, tools: async (module: string) => tools(module) };
   const pages = createPages(deps);
   for (const module of ["alpha", "beta"]) await pages.tool("page-set", input, caller(module));
@@ -87,6 +87,6 @@ test("overlapping reads serialize durable pruning without losing retained owners
   const pages = createPages(f.deps);
   const reads = await Promise.all(Array.from({ length: 12 }, (_, index) => index % 2 ? pages.list() : pages.get("beta", "main")));
   expect(reads).toHaveLength(12);
-  expect(JSON.parse(await readFile(`${f.dataDir}/pages-v4.json`, "utf8")).pages).toHaveLength(2);
+  expect(JSON.parse(await readFile(`${f.dataDir}/pages-v5.json`, "utf8")).pages).toHaveLength(2);
   expect((await createPages(f.deps).list()).map(page => page.module)).toEqual(["beta"]);
 });

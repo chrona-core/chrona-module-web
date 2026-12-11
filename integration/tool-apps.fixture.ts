@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { copyFile, cp, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { testProviderManifest } from "../../Chrona/packages/kernel/src/__testing__/test-provider-process";
 import { createDirectoryBrowser } from "../../chrona-provider-kit/src/transport/directories";
@@ -19,13 +19,15 @@ export const password = "synthetic-i11-browser-password";
 export const providerId = "i11-synthetic";
 
 export const applications = {
-  mermaid: { entry: "page.tsx", before: "Source", after: "Diagram source", marker: "'Source'", artifacts: ["page.js", "page.css", "vendor-0.js"] },
-  "file-viewer": { entry: "src/page.tsx", before: "复制路径", after: "复制文件路径", marker: ">复制路径</Button>", artifacts: ["page.js", "page.css", "page.vendor.css", "vendor-0.js"] },
+  mermaid: { entry: "page.tsx", before: "Source", after: "Diagram source", marker: "'Source'" },
+  "file-viewer": { entry: "src/page.tsx", before: "复制路径", after: "复制文件路径", marker: ">复制路径</Button>" },
 } as const;
 export type ToolApp = keyof typeof applications;
 
 const applicationRoot = (name: string) => resolve(import.meta.dir, `../../chrona-module-${name}`);
-const sources = ["build.ts", "bun.lock", "index.ts", "module.json", "package.json", "page.css"];
+async function applicationMaterial(name: ToolApp) {
+  return await Bun.file(join(applicationRoot(name), "chrona-material.json")).json() as { source: string[]; artifacts: { path: string }[] };
+}
 
 async function material(directory: string, source: string[], artifacts: string[] = []) {
   const digests = await Promise.all(artifacts.map(async path => ({ path, sha256: createHash("sha256").update(await readFile(join(directory, path))).digest("hex") })));
@@ -37,13 +39,16 @@ async function buildRelease(directory: string, name: ToolApp) {
   const build = Bun.spawn([process.execPath, "--no-env-file", "run", "build"], { cwd: directory, stdout: "pipe", stderr: "pipe", timeout: 45_000 });
   const [code, stdout, stderr] = await Promise.all([build.exited, new Response(build.stdout).text(), new Response(build.stderr).text()]);
   assert.equal(code, 0, `${name} build failed:\n${stdout}\n${stderr}`);
-  if (name === "file-viewer") await material(directory, [...sources, applications[name].entry], applications[name].artifacts.map(path => `dist/${path}`));
+  if (name === "file-viewer") {
+    const { source, artifacts } = await applicationMaterial(name);
+    await material(directory, source, artifacts.map(({ path }) => path));
+  }
 }
 
 async function copyApplication(root: string, name: ToolApp) {
   const source = applicationRoot(name);
   const target = join(root, name);
-  const paths = [...sources, applications[name].entry, ...(name === "mermaid" ? ["README.md"] : [])];
+  const { source: paths } = await applicationMaterial(name);
   await Promise.all(paths.map(async path => {
     const file = join(target, path);
     await mkdir(dirname(file), { recursive: true });
@@ -54,6 +59,7 @@ async function copyApplication(root: string, name: ToolApp) {
   await cp(join(source, "node_modules"), modules, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
   const sdk = join(modules, "@chrona", "web-ui");
   await mkdir(dirname(sdk), { recursive: true });
+  await rm(sdk, { recursive: true, force: true });
   await symlink(resolve(import.meta.dir, "../sdk"), sdk, "dir");
   await buildRelease(target, name);
   return target;

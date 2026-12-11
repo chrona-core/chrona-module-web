@@ -1,11 +1,12 @@
 import { existsSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { symlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { APIResponse, Page } from "@playwright/test";
 import type { Conversation } from "../../chrona-module-chat/view-types";
 import { expect, test, viewports } from "../browser-test.fixture";
 import {
   changedContents, createChatRecoveryInstance, fileLabel, fileName, finalText, liveText, model, originalContents,
-  password, picture, prompt, providerId, question, setupKey, siblingPrompt, siblingText, unindentedFileLabel,
+  alternateProviderId, password, picture, prompt, providerId, question, setupKey, siblingPrompt, siblingText, streamPrompt, streamText, unindentedFileLabel,
 } from "./chat-recovery.fixture";
 
 const project = "E02 sample project";
@@ -75,10 +76,55 @@ test("[JOURNEY-005] [WEB-040] Today opens real approvals, diagnostics, notificat
   await expect(page.getByRole("alert").filter({ hasText: /Chat service unavailable/i })).toBeVisible();
 });
 
+test("[WEB-025] [WEB-033] Web keeps a registered file transfer private while serving authenticated files and owner tools", async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  const api = `${instance.origin}/api/web`;
+  const privateTool = "file-transfer";
+  const file = `${api}/pages/chat/main/file`;
+  expect((await page.request.get(`${file}?ref=chat/example`)).status()).toBe(401);
+  await readJson(await page.request.post(`${api}/auth/setup`, { headers: { Authorization: `Bearer ${setupKey}` }, data: { password } }));
+  const registered = `${api}/pages/chat/main`;
+  await expect.poll(async () => (await page.request.get(registered)).status()).toBe(200);
+  const entry = await readJson<{ revision: string; transfer: { tool: string } }>(await page.request.get(registered));
+  expect(entry.transfer).toEqual({ tool: privateTool });
+  const registration = { module: "chat", id: "main", revision: entry.revision };
+  const call = (target: unknown, args: unknown = {}) => page.request.post(`${api}/call`, { data: { target, args, page: registration } });
+  const denied = await call("chat.file-transfer", { action: "read", ref: "chat/example" });
+  expect(denied.status()).toBe(409);
+  await expect(denied.json()).resolves.toMatchObject({ code: "page_revision_changed" });
+  const routed = await call({ moduleId: instance.modules.get("chat")!.id, tool: privateTool }, { action: "read", ref: "chat/example" });
+  expect(routed.status()).toBe(404);
+  const created = await readJson<{ json: string }>(await call("chat.create", { requestKey: "private-file-page", providerId, emptyTools: true }));
+  const { id } = JSON.parse(created.json) as { id: string };
+  const query = new URLSearchParams({ revision: entry.revision, ref: `chat/${id}`, name: picture.name });
+  const bytes = Buffer.from(picture.base64, "base64");
+  await readJson(await page.request.post(`${file}?${query}`, { headers: { "content-type": picture.mime }, data: bytes }));
+  const read = await readJson<{ json: string }>(await call("chat.read", { id }));
+  const conversation = JSON.parse(read.json) as Conversation;
+  const asset = conversation.attachments[0];
+  expect(asset?.name).toBe(picture.name);
+  query.set("ref", `chat/${id}/${asset!.id}`);
+  query.delete("name");
+  const download = await page.request.get(`${file}?${query}`);
+  expect(download.ok()).toBe(true);
+  expect(await download.body()).toEqual(bytes);
+  const wrongOwner = new URLSearchParams(query);
+  wrongOwner.set("ref", `file-viewer/${asset!.id}`);
+  expect((await page.request.get(`${file}?${wrongOwner}`)).status()).toBe(400);
+  const stale = new URLSearchParams(query);
+  stale.set("revision", "stale");
+  expect((await page.request.get(`${file}?${stale}`)).status()).toBe(409);
+  await expect(instance.registerAsChat({ id: "private-tool", title: "Private tool", tools: [privateTool],
+    javascript: "export default function Page() { return null; }" })).rejects.toMatchObject({
+    code: "failed", message: expect.stringContaining("应用没有可供 Web 调用的工具 file-transfer"),
+  });
+});
+
 for (const viewport of viewports) {
-  test(`[JOURNEY-004] [WEB-054] E02 restores a registered Chat conversation and its receipts at ${viewport.width}×${viewport.height}`, async ({ page, context, browser }) => {
+  test(`[JOURNEY-004] [WEB-054] [KERNEL-203] E02 restores a registered Chat conversation and its receipts at ${viewport.width}×${viewport.height}`, async ({ page, context, browser }) => {
     test.setTimeout(100_000);
-    const instance = await createChatRecoveryInstance();
+    const runPreview = viewport.width !== viewports[1].width;
+    const instance = await createChatRecoveryInstance({ runPreview });
     const newChat = `${instance.origin}/p/chat/main?new=1`;
     const registration = async (module: string, id: string) => readJson<{ revision: string }>(
       await page.request.get(`${instance.origin}/api/web/pages/${module}/${id}`),
@@ -151,6 +197,7 @@ for (const viewport of viewports) {
       expect(projectId).toBeTruthy();
       expect(waiting.active?.runId).toBe(instance.provider.starts[0]?.runId);
       await composer(page).fill(draft);
+      let secondConversationId: string;
       await test.step("A second conversation completes while the first waits for input", async () => {
         const other = await context.newPage();
         try {
@@ -167,6 +214,7 @@ for (const viewport of viewports) {
           await expect(thread(page).getByText(question, { exact: true })).toBeVisible();
           const second = await readConversation(other);
           expect(second.id).not.toBe(waiting.id);
+          secondConversationId = second.id;
           const attachment = waiting.messages.find(message => message.role === "user")?.attachments?.[0];
           expect(attachment?.name).toBe(picture.name);
           const avatar = thread(page).getByRole("button", { name: picture.name, exact: true }).locator("img");
@@ -252,6 +300,32 @@ for (const viewport of viewports) {
         expect(open.request().postDataJSON()).toMatchObject({ providerId, path: instance.report, action: "stat" });
         expect(open.ok(), await open.text()).toBe(true);
         const preview = await open.json() as { url: string };
+        if (runPreview) {
+          const payload = open.request().postDataJSON();
+          expect(payload.run).toEqual({ id: waiting.id, runId: waiting.active?.runId });
+          const inspect = (patch: object) => page.request.post(`${instance.origin}/api/web/file-preview`, { data: { ...payload, ...patch } });
+          const outside = join(instance.dataDir, "outside-preview.txt");
+          await writeFile(outside, "outside project");
+          await symlink(outside, join(instance.projectPath, "outside-link.txt"));
+          const forgedBase = await inspect({ path: fileName, baseDir: instance.dataDir });
+          expect(forgedBase.status()).toBe(200);
+          expect(await forgedBase.json()).toMatchObject({ path: instance.report });
+          for (const path of [outside, "../outside-preview.txt", "outside-link.txt"]) {
+            expect((await inspect({ path })).status()).toBe(403);
+          }
+          expect((await inspect({ run: { id: waiting.id, runId: instance.provider.starts[1]!.runId } })).status()).toBe(404);
+          expect((await inspect({ run: { ...payload.run, id: secondConversationId } })).status()).toBe(404);
+          expect((await inspect({ providerId: alternateProviderId })).status()).toBe(404);
+          const listing = await inspect({ action: "list", path: "." });
+          expect(listing.status()).toBe(200);
+          const { parentPath, entries } = await listing.json();
+          expect(parentPath).toBeNull();
+          expect(entries.map((entry: { name: string }) => entry.name)).toEqual([fileName]);
+          const part = await page.request.get(`${instance.origin}${preview.url}`, { headers: { Range: "bytes=0-8" } });
+          expect(part.status()).toBe(206);
+          expect(await part.text()).toBe(originalContents.slice(0, 9));
+          expect((await page.request.get(`${instance.origin}${preview.url}`, { headers: { Range: "bytes=999-" } })).status()).toBe(416);
+        }
         const dialog = page.getByRole("dialog", { name: fileName });
         await expect(dialog.getByText(originalContents.trim().split("\n")[1]!, { exact: true })).toBeVisible();
         await noOverflow(page);
@@ -307,5 +381,64 @@ for (const viewport of viewports) {
       expect(existsSync(instance.dataDir)).toBe(false);
       expect(existsSync(instance.databaseDir)).toBe(false);
     }
+  });
+}
+
+for (const viewport of viewports) {
+  test(`[CHAT-073] live output resumes across browser reconnection at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+    await using instance = await createChatRecoveryInstance({ stream: true });
+    await page.setViewportSize(viewport);
+    const api = `${instance.origin}/api/web`;
+    await page.addInitScript(({ locale, theme }) => {
+      localStorage.setItem("chrona.web.language", locale);
+      localStorage.setItem("chrona.theme", theme);
+    }, { locale: viewport.width === 390 ? "zh-CN" : "en", theme: viewport.width === 1024 ? "dark" : "light" });
+    await expect.poll(async () => (await page.request.get(`${api}/auth/status`)).status()).toBe(200);
+    await readJson(await page.request.post(`${api}/auth/setup`, { headers: { Authorization: `Bearer ${setupKey}` }, data: { password } }));
+    const events = () => page.waitForResponse(response => new URL(response.url()).pathname === "/api/web/events" && response.ok());
+    const initialEvents = events();
+    await page.goto(`${instance.origin}/p/chat/main?new=1`);
+    await initialEvents;
+    await expect(composer(page)).toBeVisible();
+    const modelButton = page.locator('.chat-model-button');
+    await modelButton.click();
+    await page.getByRole('dialog').getByRole('button', { name: /Synthetic Chat/ }).click();
+    await expect(modelButton).toHaveText(model.label);
+    await composer(page).fill(streamPrompt);
+    await page.locator('.chat-composer').getByRole('button', { name: /^(Send|发送)$/ }).click();
+    await expect(thread(page).getByText(streamText(75), { exact: true })).toBeVisible();
+    expect(instance.provider.stream.transcriptReads()).toBe(0);
+    await page.context().setOffline(true);
+    const reconnect = instance.disconnectEvents();
+    try {
+      instance.provider.stream.appendOffline.resolve();
+      await instance.provider.stream.appended.promise;
+      await expect(thread(page).getByText(streamText(75), { exact: true })).toBeVisible();
+    } finally {
+      reconnect();
+      await page.context().setOffline(false);
+    }
+    await expect(thread(page).getByText(streamText(325), { exact: true })).toHaveCount(1, { timeout: 12000 });
+    expect(instance.provider.stream.transcriptReads()).toBe(0);
+    instance.provider.stream.finishStream.resolve();
+    await expect(thread(page).getByText(streamText(350), { exact: true })).toHaveCount(1);
+    expect(instance.provider.stream.transcriptReads()).toBe(1);
+    const reads = instance.runEventReads();
+    expect(reads).toBeGreaterThanOrEqual(5);
+    await Bun.sleep(1250);
+    expect(instance.runEventReads()).toBe(reads);
+    console.info(`${viewport.width}×${viewport.height}: ${reads} Run event page queries, 1 terminal transcript RPC, 0 additional Run event queries across 1.25s idle`);
+    if (viewport.width === 1440) {
+      await composer(page).fill(siblingPrompt);
+      await page.locator('.chat-composer').getByRole('button', { name: 'Send' }).click();
+      await expect(thread(page).getByText(siblingText, { exact: true })).toHaveCount(1);
+      expect(instance.provider.stream.transcriptReads()).toBe(2);
+      const ordinaryReads = instance.runEventReads() - reads;
+      expect(ordinaryReads).toBeGreaterThan(0);
+      expect(ordinaryReads).toBeLessThan(reads);
+      console.info(`Ordinary turn: ${ordinaryReads} Run event page queries, 1 terminal transcript RPC`);
+    }
+    expect(instance.provider.errors).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
   });
 }

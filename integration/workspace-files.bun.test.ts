@@ -33,7 +33,7 @@ test("[WEB-054] Web uploads preserve image MIME through the owning Agent receipt
     const image = await storage.upload({ name: "no-extension", mime: "image/png", base64 });
     expect(image.ref).toEndWith(".png");
     await f.db.run.create({ data: { id: "image-run", workspaceId: f.workspaceId, lane: "foreground", trigger: "source", provider: "fake", tokenHash: "image", prompt: "", cwd: f.cwd } });
-    await f.db.agentRunAdmission.create({ data: { runId: "image-run", moduleId: f.moduleId, hash: "approved", targets: [], content: (await storage.accept([image])).map(file => file.ref) } });
+    await f.db.agentRunAdmission.create({ data: { runId: "image-run", moduleId: f.moduleId, hash: "approved", targets: [], attachments: (await storage.accept([image])).map(file => file.ref) } });
     expect(await contextRunImages(f.ports, { id: "image-run", workspaceId: f.workspaceId })).toEqual([{ mime: "image/png", base64 }]);
   } finally { await f.close(); }
 });

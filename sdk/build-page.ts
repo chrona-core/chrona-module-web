@@ -50,7 +50,7 @@ export async function buildChronaPage({ entry, module, css, vendorStyles = [], v
   const vendorPaths = new Map(Object.keys(vendorImports).sort().map((specifier, index) => [specifier, `./${vendorEntry(index)}`]));
   const result = await Bun.build({ ...browserBuild, entrypoints: [entry], plugins: root ? [{ name: "chrona-page-vendor", setup(build) {
     build.onResolve({ filter: /^[\w@-]/ }, ({ path, kind }) => {
-      if (kind === "entry-point" || Object.hasOwn(runtimeImports, path) || path.endsWith(".css")) return;
+      if ((kind as string) === "entry-point" || Object.hasOwn(runtimeImports, path) || path.endsWith(".css")) return;
       const output = vendorPaths.get(path);
       if (!output) throw new Error(`Undeclared page dependency: ${path}`);
       if (kind === "require-call") throw new Error(`Import vendor JavaScript with ESM: ${path}`);

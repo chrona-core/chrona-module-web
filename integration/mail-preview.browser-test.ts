@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { imapHost, imapPassword, imapUser, largeMessageUid, startImapFixture } from "../../chrona-module-mail/mail-imap.fixture";
+import { imapHost, imapPassword, imapUser, largeMessageUid, originalAttachment, startImapFixture } from "../../chrona-module-mail/mail-imap.fixture";
 import { expect, test, viewports } from "../browser-test.fixture";
 import { createChatRecoveryInstance, password, setupKey } from "./chat-recovery.fixture";
 
@@ -22,7 +22,7 @@ test("[MAIL-003] [MAIL-012] [MAIL-023] Mail opens a sandboxed preview from the r
   const save = { action: "upsert-item", collection: "accounts", item: account };
   const writeSettings = (data: object) => page.request.post(settingsUrl, { data });
 
-  await page.addInitScript(() => localStorage.setItem("chrona.web.language", "en"));
+  await page.addInitScript(() => { if (!localStorage.getItem("chrona.web.language")) localStorage.setItem("chrona.web.language", "en"); });
   const login = await page.request.post(`${api}/auth/setup`, { headers: { Authorization: `Bearer ${setupKey}` }, data: { password } });
   expect(login.ok(), await login.text()).toBe(true);
   await expect.poll(async () => (await page.request.get(`${api}/pages`)).json()).toEqual(expect.arrayContaining([expect.objectContaining({
@@ -82,11 +82,30 @@ test("[MAIL-003] [MAIL-012] [MAIL-023] Mail opens a sandboxed preview from the r
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
   }
   expect(imap.commands.filter(({ name, args }) => name === "UID FETCH" && /BODY\.PEEK\[2(?:\.MIME)?\]/i.test(args))).toEqual([]);
+  const originalDownload = page.waitForEvent("download");
+  await page.getByRole("list", { name: "Attachments" }).getByRole("button", { name: "Download", exact: true }).click();
+  const original = await originalDownload;
+  expect(new URL(original.url()).pathname).toBe("/api/web/pages/mail/main/file");
+  expect(original.suggestedFilename()).toBe("large.pdf");
+  expect(Buffer.from(await Bun.file((await original.path())!).arrayBuffer())).toEqual(originalAttachment);
+  expect(imap.commands).toContainEqual(expect.objectContaining({ name: "UID FETCH", args: expect.stringMatching(/BODY\.PEEK\[2\]/i) }));
   await button("Compose").click();
   const draft = page.getByRole("dialog", { name: "Compose", exact: true });
   await draft.getByLabel("To", { exact: true }).fill("recipient@example.test");
   await draft.getByLabel("Subject", { exact: true }).fill("Browser draft");
   await draft.getByLabel("Message body", { exact: true }).fill("Draft from the Mail page");
+  const binary = Buffer.alloc(2 * 1024 * 1024, 0x5a);
+  const upload = page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/file"));
+  await draft.getByLabel("Add attachments").setInputFiles({ name: "attachment.bin", mimeType: "application/octet-stream", buffer: binary });
+  expect((await upload).status()).toBe(200);
+  const attachment = draft.getByRole("listitem").filter({ hasText: "attachment.bin" });
+  await expect(attachment).toBeVisible();
+  const download = page.waitForEvent("download");
+  await attachment.getByRole("button", { name: "Download" }).click();
+  const downloaded = await download;
+  expect(downloaded.suggestedFilename()).toBe("attachment.bin");
+  expect(Buffer.from(await Bun.file((await downloaded.path())!).arrayBuffer())).toEqual(binary);
+  await attachment.getByRole("button", { name: "Remove" }).click();
   await button("Save to mailbox").click();
   await expect(draft).toHaveCount(0);
   const saved = page.getByRole("listitem").filter({ hasText: /Browser draft|Subject 9(?![0-9])/ });
@@ -135,6 +154,21 @@ test("[MAIL-003] [MAIL-012] [MAIL-023] Mail opens a sandboxed preview from the r
   const remove = await writeSettings({ action: "delete-item", collection: "accounts", itemKey: google.id });
   expect(remove.ok(), await remove.text()).toBe(true);
   expect((await remove.json()).view.values.accounts.map((item: { id: string }) => item.id)).toEqual([account.id]);
+  for (const language of ["en", "zh-CN"]) for (const theme of ["light", "dark"]) {
+    await page.evaluate(({ language, theme }) => {
+      localStorage.setItem("chrona.web.language", language);
+      localStorage.setItem("chrona.theme", theme);
+    }, { language, theme });
+    await page.goto(pageUrl);
+    await expect(page.locator("html")).toHaveAttribute("lang", language);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await row(largeMessageUid + 3).getByRole("button", { name: language === "en" ? "Read" : "阅读", exact: true }).click();
+    for (const viewport of viewports) {
+      await page.setViewportSize(viewport);
+      await expect(page.getByTitle(language === "en" ? "Message body" : "邮件正文", { exact: true })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+    }
+  }
   const retired = await writeSettings({ action: "delete-item", collection: "accounts", itemKey: account.id });
   expect(retired.ok(), await retired.text()).toBe(true);
   const next = await writeSettings({ action: "validate", input: save });

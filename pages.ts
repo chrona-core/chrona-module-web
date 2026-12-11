@@ -5,11 +5,13 @@ import { parse } from "es-module-lexer/js";
 import { z } from "zod";
 import { inlineReact, pageCustomCssLimit, pageJavascriptLimit, runtimeImports } from "./runtime-map";
 import { additiveInlineSlots, type PageMatch } from "./extension-slots";
+import { createPageResources, pageResources, vendorBundle, vendorJavascriptFile } from "./page-resources";
+export { vendorJavascriptFile } from "./page-resources";
 
 export type Caller = { kind: string; module?: string; moduleId?: string; hash?: string };
 export type ModuleState = { id: string; name: string; status: string; activeHash: string | null };
 type Schema = { properties?: Record<string, unknown>; required?: string[]; [key: string]: unknown };
-export type PageTool = { inputSchema: Schema; moduleId: string };
+export type PageTool = { inputSchema: Schema; moduleId: string; visibility?: readonly string[]; agentCallable?: boolean };
 export type Deps = { dataDir: string; moduleDir?: string; modules: () => Promise<ModuleState[]>; tools: (module: string) => Promise<Map<string, PageTool>>; toolInventory?: () => Promise<(PageTool & { target: string | { moduleId: string; tool: string }; label?: string })[]>; now?: () => Date };
 const slug = z.string().regex(/^[a-z][a-z0-9-]{0,40}$/);
 const pageMatch = z.discriminatedUnion("slot", [
@@ -17,7 +19,6 @@ const pageMatch = z.discriminatedUnion("slot", [
   z.object({ slot: z.literal("chat.tool-result"), tool: z.string().regex(/^[a-zA-Z0-9_.:-]{1,200}$/) }).strict(),
   z.object({ slot: z.enum(["chat.markdown-table", ...additiveInlineSlots, "chat.file-preview", "apps.tab", "apps.home"]) }).strict(),
 ]) satisfies z.ZodType<PageMatch>;
-export const vendorJavascriptFile = /^vendor-(?:0|[1-9]\d*)\.js$/;
 const pageTitle = z.string().trim().min(1).max(80);
 const pageDescription = z.string().trim().min(1).max(160);
 const pageTranslation = z.object({ title: pageTitle, description: pageDescription }).partial().strict();
@@ -33,9 +34,12 @@ export const pageDefinition = z.object({
   props: z.record(z.string(), z.unknown()).default({}),
   tools: z.array(slug).refine(items => new Set(items).size === items.length, "Duplicate tools").default([]),
   content: z.object({ tool: slug }).strict().optional(),
+  transfer: z.object({ tool: slug }).strict().optional(),
 }).strict();
 const storedPage = pageDefinition.extend({ module: slug, moduleId: z.string().min(1), hash: z.string().min(1), revision: z.string().min(1), contracts: z.record(z.string(), z.string()), keyed: z.array(z.string()), updatedAt: z.string() }).strict();
 export type Page = z.infer<typeof storedPage>;
+const pageRecord = storedPage.omit({ javascript: true, css: true, vendorCss: true, vendorJavascript: true }).extend({ resources: pageResources });
+type PageRecord = z.infer<typeof pageRecord>;
 type Definition = z.infer<typeof pageDefinition>;
 type Args = Record<string, unknown>;
 const fail = (message: string, code = "invalid") => Object.assign(new Error(message), { code });
@@ -52,8 +56,26 @@ function contractShape(value: unknown, schema = true, properties = false): unkno
 }
 const fingerprint = (schema: Schema) => createHash("sha256").update(JSON.stringify(contractShape(schema))).digest("hex");
 
+type RuntimeExports = ReadonlyMap<string, ReadonlySet<string>>;
+async function readRuntimeExports(root: string): Promise<RuntimeExports> {
+  return new Map(await Promise.all(Object.entries(runtimeImports).map(async ([specifier, path]) => {
+    const [, exports] = parse(await readFile(join(root, path), "utf8"));
+    return [specifier, new Set(exports.map(item => item.n))] as const;
+  })));
+}
+
+function importedNames(clause: string) {
+  const tokens = clause.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n\r]*/g, " ").trim();
+  const named = tokens.match(/\{([^}]*)\}/)?.[1]?.split(",").flatMap(binding => {
+    const name = binding.trim().split(/\s+/)[0];
+    return name ? [name] : [];
+  }) ?? [];
+  if (/^import\s*[^\s{*]/.test(tokens)) named.unshift("default");
+  return named;
+}
+
 /** Validate executable source without evaluating app code in the server. */
-export function pageErrors(input: unknown): string[] {
+export function pageErrors(input: unknown, runtime?: RuntimeExports): string[] {
   const parsed = pageDefinition.safeParse(input);
   if (!parsed.success) return parsed.error.issues.map(issue => `${issue.path.join(".")}: ${issue.message}`);
   const { surface, match, javascript, css, vendorCss, vendorJavascript = {} } = parsed.data;
@@ -72,6 +94,13 @@ export function pageErrors(input: unknown): string[] {
       const source = transpiler.scan(text);
       const [imports] = parse(text);
       if ((text === javascript && !source.exports.includes("default")) || source.imports.some(item => !allowed.has(item.path)) || imports.some(item => item.d !== -2 && (!item.n || !allowed.has(item.n)))) return ["页面须默认导出 React 组件，且只可导入已登记依赖与 Chrona 共享运行时"];
+      for (const item of imports) {
+        const exports = item.d === -1 && item.n && runtime?.get(item.n);
+        if (!exports) continue;
+        const names = importedNames(text.slice(item.ss, item.s - 1));
+        const missing = names.filter(name => !exports.has(name));
+        if (missing.length) return [`${item.n} does not export ${missing.join(", ")}`];
+      }
     }
   } catch (error) {
     console.error(JSON.stringify({ component: "web", event: "invalid_page_source", error: String(error) }));
@@ -79,20 +108,27 @@ export function pageErrors(input: unknown): string[] {
   }
   return [];
 }
-export function pageToolNames(page: Pick<Page, "tools" | "content">) {
-  return [...new Set([...page.tools, ...(page.content ? [page.content.tool] : [])])];
+export function pageToolNames(page: Pick<Page, "tools" | "content" | "transfer">) {
+  return [...new Set([...page.tools, ...(page.content ? [page.content.tool] : []), ...(page.transfer ? [page.transfer.tool] : [])])];
 }
 function owner(caller: Caller | undefined, modules: ModuleState[]) {
   if (caller?.kind !== "module" || !caller.module || !caller.moduleId || !caller.hash) throw fail("只有身份和版本完整的应用可以登记页面", "forbidden");
   if (!modules.some(item => item.id === caller.moduleId && item.name === caller.module && item.status === "active" && item.activeHash === caller.hash)) throw stale();
   return { module: caller.module, moduleId: caller.moduleId, hash: caller.hash };
 }
-function toolContracts(page: Pick<Page, "moduleId" | "tools" | "content">, tools: Map<string, PageTool>) {
+function toolContracts(page: Pick<PageRecord, "moduleId" | "tools" | "content" | "transfer">, tools: Map<string, PageTool>) {
   return Object.fromEntries(pageToolNames(page).map(name => {
     const tool = tools.get(name);
     if (!tool || tool.moduleId !== page.moduleId) throw fail(`应用没有可供 Web 调用的工具 ${name}`, "conflict");
+    const transfer = page.transfer?.tool === name;
+    if (transfer ? tool.visibility?.length !== 1 || tool.visibility[0] !== "modules" || tool.agentCallable !== false
+      : !tool.visibility?.includes("owner")) throw fail(`应用没有可供 Web 调用的工具 ${name}`, "conflict");
     const ref = tool.inputSchema.properties?.ref;
     if (page.content?.tool === name && (!ref || typeof ref !== "object" || !("type" in ref) || ref.type !== "string" || tool.inputSchema.required?.some(key => key !== "ref"))) throw fail(`内容工具 ${name} 必须接受 {ref}，不能要求其他参数`, "conflict");
+    if (transfer && (!ref || typeof ref !== "object" || !("type" in ref) || ref.type !== "string" || !tool.inputSchema.properties?.action ||
+      tool.inputSchema.required?.some(key => key !== "ref" && key !== "action") || page.tools.includes(name) || page.content?.tool === name)) {
+      throw fail(`File transfer tool ${name} must accept {action, ref} and be separate from browser-callable tools`, "conflict");
+    }
     return [name, fingerprint(tool.inputSchema)];
   }));
 }
@@ -110,27 +146,34 @@ function listTools(deps: Deps): Deps["tools"] {
   };
 }
 export function createPages(deps: Deps) {
-  // Page registrations are rebuilt by apps; keep the previous format untouched for rollback.
-  const file = join(deps.dataDir, "pages-v4.json");
-  const previousFile = join(deps.dataDir, "pages-v3.json");
-  let cached: Page[] | undefined, pending: Promise<unknown> = Promise.resolve(), readers: Promise<unknown> = Promise.resolve();
-  async function load() {
-    if (cached) return cached;
-    try {
-      const contents = await readFile(file, "utf8").catch(error => {
-        if (error.code !== "ENOENT") throw error;
-        return readFile(previousFile, "utf8");
-      });
-      const saved = z.object({ pages: z.unknown().array() }).strict().parse(JSON.parse(contents));
-      cached = saved.pages.filter(page => !page || typeof page !== "object" || !("purpose" in page) || page.purpose !== "settings").map(page => storedPage.parse(page));
+  const file = join(deps.dataDir, "pages-v5.json");
+  const resources = createPageResources(deps.dataDir);
+  let loaded: Promise<PageRecord[]> | undefined, pending: Promise<unknown> = Promise.resolve(), readers: Promise<unknown> = Promise.resolve();
+  let runtime: Promise<RuntimeExports> | undefined;
+  async function loadFromDisk() {
+    for (const version of [5, 4, 3]) {
+      let contents: string;
+      try { contents = await readFile(join(deps.dataDir, `pages-v${version}.json`), "utf8"); }
+      catch (error) { if ((error as { code?: string }).code === "ENOENT") continue; throw error; }
+      const saved = z.strictObject({ pages: z.unknown().array() }).parse(JSON.parse(contents));
+      if (version === 5) return saved.pages.map(page => pageRecord.parse(page));
+      const pages = await Promise.all(saved.pages.filter(page => !page || typeof page !== "object" || !("purpose" in page) || page.purpose !== "settings").map(async page => {
+        const { javascript, css, vendorCss, vendorJavascript, ...metadata } = storedPage.parse(page);
+        return { ...metadata, resources: await resources.store({ javascript, css, vendorCss, vendorJavascript }) };
+      }));
+      await save(pages);
+      return pages;
     }
-    catch (error) { if ((error as { code?: string }).code !== "ENOENT") throw error; cached = []; }
-    return cached;
+    return [];
   }
-  async function save(pages: Page[]) {
+  function load() {
+    return loaded ??= loadFromDisk().catch(error => { loaded = undefined; throw error; });
+  }
+  async function save(pages: PageRecord[]) {
     await mkdir(deps.dataDir, { recursive: true });
     await writeFile(`${file}.tmp`, JSON.stringify({ pages }), { mode: 0o600 });
-    await rename(`${file}.tmp`, file); cached = pages;
+    await rename(`${file}.tmp`, file);
+    loaded = Promise.resolve(pages);
   }
   function read<T>(work: () => Promise<T>) {
     const result = pending.then(work);
@@ -144,30 +187,47 @@ export function createPages(deps: Deps) {
   async function modules() {
     return z.array(z.object({ id: z.string(), name: z.string(), status: z.string(), activeHash: z.string().nullable() })).parse(await deps.modules());
   }
-  async function validate(page: Page, states: ModuleState[], tools = deps.tools) {
+  async function validate(page: PageRecord, states: ModuleState[], tools = deps.tools) {
     if (!states.some(item => item.id === page.moduleId && item.name === page.module && item.status === "active" && item.activeHash === page.hash)) throw stale();
     const current = await tools(page.module);
     if (JSON.stringify(toolContracts(page, current)) !== JSON.stringify(page.contracts)) throw stale();
     return current;
   }
   async function register(args: Args, caller: Caller | undefined) {
-    const identity = owner(caller, await modules()), errors = pageErrors(args);
+    const identity = owner(caller, await modules());
+    const exports = deps.moduleDir ? await (runtime ??= readRuntimeExports(deps.moduleDir).catch(error => { runtime = undefined; throw error; })) : undefined;
+    const errors = pageErrors(args, exports);
     if (errors.length) throw fail(errors.join("；"));
     const definition: Definition = pageDefinition.parse(args), current = await deps.tools(identity.module);
     const contracts = toolContracts({ ...definition, ...identity }, current);
     const all = await load(), others = all.filter(page => !(page.moduleId === identity.moduleId && page.hash === identity.hash && page.id === definition.id));
     const sameVersion = others.filter(page => page.moduleId === identity.moduleId && page.hash === identity.hash);
     if (sameVersion.length >= 20) throw fail("每个应用版本最多 20 个页面");
-    const page: Page = { ...definition, ...identity, contracts, keyed: pageToolNames(definition).filter(name => Object.hasOwn(current.get(name)!.inputSchema.properties ?? {}, "request-key")), revision: crypto.randomUUID(), updatedAt: (deps.now?.() ?? new Date()).toISOString() };
+    const { javascript, css, vendorCss, vendorJavascript, ...metadata } = definition;
+    const page: PageRecord = { ...metadata, ...identity, contracts,
+      resources: await resources.store({ javascript, css, vendorCss, vendorJavascript }),
+      keyed: pageToolNames(definition).filter(name => Object.hasOwn(current.get(name)!.inputSchema.properties ?? {}, "request-key")),
+      revision: crypto.randomUUID(), updatedAt: (deps.now?.() ?? new Date()).toISOString() };
     await save([...others, page]);
     return { id: page.id, revision: page.revision };
+  }
+  async function activePage(module: string, id: string) {
+    const states = await modules(), registered = await load();
+    const active = states.find(item => item.name === module && item.status === "active");
+    const page = registered.find(page => page.module === module && page.moduleId === active?.id && page.hash === active.activeHash && page.id === id);
+    if (!page) {
+      if (registered.some(page => page.module === module && page.moduleId === states.find(item => item.name === module)?.id && page.id === id)) throw stale();
+      return null;
+    }
+    await validate(page, states);
+    return page;
   }
   return {
     tool(name: string, args: Args, caller: Caller | undefined) { return exclusive(async () => {
       if (name === "catalog") return describeCatalog({ sdk: args.sdk === true, moduleDir: deps.moduleDir });
       if (name === "page-set") return register(args, caller);
       const identity = owner(caller, await modules());
-      const own = (page: Page) => page.moduleId === identity.moduleId && page.hash === identity.hash;
+      const own = (page: PageRecord) => page.moduleId === identity.moduleId && page.hash === identity.hash;
       if (name === "page-remove") {
         const all = await load(), next = all.filter(page => !(own(page) && page.id === args.id));
         if (next.length !== all.length) await save(next);
@@ -182,7 +242,7 @@ export function createPages(deps: Deps) {
       const results = await Promise.allSettled(candidates.map(async page => {
         try { await validate(page, states, tools); }
         catch (error) { if ((error as { code?: string }).code === "conflict") return null; throw error; }
-        const { javascript, css, vendorCss, vendorJavascript, contracts, ...metadata } = page;
+        const { resources: { css, vendorCss, vendorJavascript }, contracts, ...metadata } = page;
         if (withRevision) return { ...metadata, hasStyle: Boolean(css || vendorCss), ...(vendorJavascript && Object.keys(vendorJavascript).length ? { hasVendorJavascript: true } : {}) };
         const { module, moduleId, id, title, description, localizations, icon, match, revision } = page;
         return { module, moduleId, id, title, ...(description ? { description } : {}), ...(localizations ? { localizations } : {}), ...(icon ? { icon } : {}),
@@ -190,26 +250,40 @@ export function createPages(deps: Deps) {
       }));
       return results.flatMap(result => { if (result.status === "rejected") throw result.reason; return result.value ? [result.value] : []; });
     }); },
-    get(module: string, id: string) { return read(async () => {
-      const states = await modules();
-      const active = states.find(item => item.name === module && item.status === "active");
-      const page = (await load()).find(page => page.module === module && page.moduleId === active?.id && page.hash === active.activeHash && page.id === id);
-      if (!page) {
-        if ((await load()).some(page => page.module === module && page.moduleId === states.find(item => item.name === module)?.id && page.id === id)) throw stale();
-        return null;
-      }
-      await validate(page, states); return page;
+    get(module: string, id: string) { return read(async (): Promise<Page | null> => {
+      const page = await activePage(module, id);
+      if (!page) return null;
+      const { resources: assets, ...metadata } = page;
+      return { ...metadata, ...await resources.readAll(assets) };
     }); },
+    getActive(module: string, id: string) { return read(() => activePage(module, id)); },
+    binding(module: string, id: string, revision: string) { return read(async () => {
+      const page = await activePage(module, id);
+      return page?.revision === revision ? page : null;
+    }); },
+    vendor(bundle: string, name: string) { return read(async () => {
+      const states = await modules(), tools = listTools(deps);
+      for (const page of await load()) {
+        const vendors = page.resources.vendorJavascript;
+        if (!vendors || !Object.hasOwn(vendors, name) || vendorBundle(vendors) !== bundle) continue;
+        try { await validate(page, states, tools); }
+        catch (error) { if ((error as { code?: string }).code === "conflict") continue; throw error; }
+        return { javascript: await resources.read(vendors[name]!), vendors };
+      }
+      return null;
+    }); },
+    readResource: resources.read,
   };
 }
 export async function describeCatalog(options: { sdk?: boolean; moduleDir?: string } = {}) {
   const base = { runtime: "react", components: ["PageShell", "PageHeader", "FilterBar", "PageGrid", "SectionPanel", "SectionCard", "StatusBanner", "ItemRow", "RowActionMenu", "BoundedList", "SettingsForm", "SettingRow", "StickyFormBar", "SplitWorkspace", "DecisionCard", "DataTable", "StatCard", "SettingsSection", "FieldGroup", "Button", "Input", "Textarea", "Select", "FilterablePicker", "Dialog", "AlertDialog", "Sheet", "Tabs", "Badge", "Markdown", "ConversationKit"], rules: [
-    "Compose slot components first (PageHeader + FilterBar + SectionPanel + ItemRow / BoundedList / SettingsForm / SplitWorkspace) with zero custom CSS by default. Custom CSS in buildChronaPage is capped at 64 KiB. Prefer semantic color tokens for themed elements.",
+    "Compose slot components first (PageHeader + FilterBar + SectionPanel + ItemRow / BoundedList / SettingsForm / SplitWorkspace) and add module-scoped layout CSS as needed. Custom CSS in buildChronaPage is capped at 64 KiB. Prefer semantic color tokens for themed elements. Shared overlays inherit the module container.",
     "Import { buildChronaPage } from \"@chrona/web-ui/build-page\" in build.ts to bundle a default React component wrapped with defineChronaPage. Import UI and data hooks from \"@chrona/web-ui\". The browser import map supplies React, React DOM, Query and icons.",
-    "author.template variant:page supplies complete locked sources and workspace shims (.chrona/, bunfig.toml, tsconfig.json) and writes dist/page.js with bun run build.",
+    "author.template variant:page supplies complete locked sources and workspace shims (.chrona/, bunfig.toml, tsconfig.json) and writes dist/page.js and optional dist/page.css with bun run build.",
     "Keep list rows compact (ItemRow: max 1 inline primary button + RowActionMenu ⋯ for secondary/destructive actions), cap feeds with BoundedList, and collapse healthy/empty states to a single-line StatusBanner.",
-    "Register page-set {id,title,description?,localizations?,icon?,layout,surface?,match?,javascript,css?,vendorCss?,vendorJavascript?,props?,tools?,content?} from the active version. Set localizations.en and localizations.zh-CN with optional title and description overrides for launchers. Use the module settings tool for management settings, and verify both themes, both languages, and 1440×900, 1024×768 and 390×844 viewports.",
+    "Register page-set {id,title,description?,localizations?,icon?,layout,surface?,match?,javascript,css?,vendorCss?,vendorJavascript?,props?,tools?,content?,transfer?} from the active version. Set localizations.en and localizations.zh-CN with optional title and description overrides for launchers. Use the module settings tool for management settings, and verify both themes, both languages, and 1440×900, 1024×768 and 390×844 viewports.",
     "Use match: { slot: 'apps.tab' } with the default or explicit page surface to contribute a tab at /apps?tab=<module>/<id>. The embedded page receives its registered props and host.props.embedded = true and remains available at /p/<module>/<id>.",
+    "Use useModuleRoute for standalone subroutes and useModuleTranslation for a module dictionary. Declare transfer: { tool } to upload and read module files via the authenticated page endpoint.",
     "Use surface:modal with match.slot chat.file-preview for the Chat file preview. Use surface:inline for Chat Markdown code, tool results, Markdown tables, composer footer, turn footer, model output footer and floating actions. See docs/web-executable-components.md for exact slot IDs, payloads and fallback behavior.",
   ] };
   if (!options.sdk) return base;

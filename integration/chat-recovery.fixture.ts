@@ -20,6 +20,8 @@ import { recordModuleOutputMismatch } from "../../Chrona/packages/kernel/src/mod
 import { createDirectoryBrowser } from "../../chrona-provider-kit/src/transport/directories";
 import { describePreviewPath, streamPreviewFile } from "../../chrona-provider-kit/src/transport/files";
 import { createPreviewBridge } from "../../chrona-provider-kit/src/transport/preview-bridge";
+import { createApplication as createAntigravity } from "../../chrona-module-antigravity/application";
+import { registration as antigravityRegistration } from "../../chrona-module-antigravity/schema";
 
 export const prompt = "Inspect the attached sample";
 export const siblingPrompt = "Work in the second conversation";
@@ -38,7 +40,7 @@ export const setupKey = "synthetic-e02-web-bootstrap";
 export const model = { id: "fixture/chat", label: "Synthetic Chat" };
 
 export const providerId = "browser-fixture";
-const alternateProviderId = "alternate-fixture";
+export const alternateProviderId = "alternate-fixture";
 const registration: AgentProviderRegistration = {
   id: providerId, name: "Browser fixture", protocolVersion: 1,
   capabilities: { conversation: true, completion: false, native: false, images: true, interactions: true, resume: true, liveTranscript: true },
@@ -46,11 +48,22 @@ const registration: AgentProviderRegistration = {
   inspections: ["environment", "directories", "models", "preview"].map(query => ({ query, scope: "provider", version: 1 })),
 };
 
-async function syntheticProvider(root: string, projectPath: string) {
+export const streamPrompt = "Stream an offline reply";
+export const streamText = (count: number) => Array.from({ length: count }, (_, index) => `word${index + 1}`).join(" ");
+async function syntheticProvider(root: string, projectPath: string, stream = false, runPreview = false) {
+  const appendOffline = Promise.withResolvers<void>();
+  const appended = Promise.withResolvers<void>();
+  void appended.promise.catch(() => {});
+  const finishStream = Promise.withResolvers<void>();
+  let transcriptReads = 0;
   const directories = await createDirectoryBrowser(root, [root]);
   const bridge = createPreviewBridge();
+  const antigravity = runPreview ? await createAntigravity(join(root, "antigravity-preview"), async () => { throw new Error("Unexpected ACP call"); }, { command: "", home: root }) : undefined;
   const starts: RuntimeStart[] = [];
   const answers: unknown[] = [];
+  const declaration = runPreview ? { ...registration, inspections: [
+    ...registration.inspections!.filter(item => item.query !== "preview"), ...antigravityRegistration.inspections!.filter(item => item.query === "preview"),
+  ] } : stream ? { ...registration, capabilities: { ...registration.capabilities, incrementalOutput: true } } : registration;
   type Item = ReturnType<typeof runtimeTranscriptSchema.parse>[number];
   type Outcome = ReturnType<typeof runtimeOutcomeSchema.parse>;
   const byOperation = new Map<string, { outcome: Outcome | null; interrupt?: () => Promise<unknown> }>();
@@ -63,8 +76,8 @@ async function syntheticProvider(root: string, projectPath: string) {
       return reply.result?.output;
     }
     if (trigger.kind === "activated") {
-      await invoke("agent.register", { ...registration, id: alternateProviderId, name: "Alternate fixture" });
-      await invoke("agent.register", registration);
+      await invoke("agent.register", { ...declaration, id: alternateProviderId, name: "Alternate fixture" });
+      await invoke("agent.register", declaration);
       return {};
     }
     if (trigger.kind !== "tool") return {};
@@ -85,6 +98,10 @@ async function syntheticProvider(root: string, projectPath: string) {
         assert.equal(query, "preview");
         assert.equal(args.providerId, providerId);
         assert.ok(input.path);
+        if (antigravity && args.version === 2) {
+          const { providerId: _providerId, ...inspect } = args;
+          return { result: await antigravity.handle("inspect", inspect) };
+        }
         const path = { ...input, path: input.path };
         data = bridge.offer(async signal => input.action === "content"
           ? streamPreviewFile(directories, path, input.revision!, signal, input.range)
@@ -92,7 +109,10 @@ async function syntheticProvider(root: string, projectPath: string) {
       }
       return { result: { query, version: args.version, data } };
     }
-    if (id === "transcript") return { result: (bySession.get(String(args.sessionDir)) ?? []).slice(-Number(args.limit)) };
+    if (id === "transcript") {
+      transcriptReads++;
+      return { result: (bySession.get(String(args.sessionDir)) ?? []).slice(-Number(args.limit)) };
+    }
     const operationId = String(args.operationId);
     if (id === "start") {
       const request = runtimeStartSchema.parse(args);
@@ -107,7 +127,23 @@ async function syntheticProvider(root: string, projectPath: string) {
       const at = new Date().toISOString();
       const text = (suffix: string, value: string): Item => ({ kind: "text", id: `${operationId}:${suffix}`, at, text: value });
       tasks.push((async () => {
-        if (request.prompt === prompt) {
+        if (stream && request.prompt === streamPrompt) {
+          let from = 0;
+          async function part(first: number, last: number) {
+            for (let sequence = first; sequence <= last; sequence++) {
+              const text = `${sequence === 1 ? "" : " "}word${sequence}`;
+              await emit({ kind: "output", value: { sequence, from, text } });
+              from += text.length;
+            }
+          }
+          await part(1, 75);
+          await appendOffline.promise;
+          await part(76, 325);
+          appended.resolve();
+          await finishStream.promise;
+          await part(326, 350);
+          transcript.push(text("final", streamText(350)));
+        } else if (request.prompt === prompt) {
           transcript.push(text("first", liveText),
             { kind: "tool", id: `${operationId}:tool`, at, tool: "read", callId: operationId, args: fileName },
             { kind: "result", id: `${operationId}:result`, at, tool: "read", callId: operationId, text: "Read the synthetic report", error: false });
@@ -122,9 +158,12 @@ async function syntheticProvider(root: string, projectPath: string) {
           assert.equal(request.prompt, siblingPrompt);
           transcript.push(text("final", siblingText));
         }
-        operation.outcome = { outcome: "finished", sessionId: operationId, error: null };
+        operation.outcome = { outcome: "finished", sessionId: operationId, error: null, ...(stream ? { stopEvidence: "provider_idle" as const } : {}) };
         await emit({ kind: "settled", operationId, outcome: operation.outcome });
-      })().catch(error => { errors.push(String(error)); }));
+      })().catch(error => {
+        errors.push(String(error));
+        if (stream) appended.reject(error);
+      }));
       return { result: { operationId } };
     }
     const operation = byOperation.get(operationId);
@@ -138,14 +177,20 @@ async function syntheticProvider(root: string, projectPath: string) {
     return { result: { released: true } };
   });
   const errors: string[] = [];
-  return { starts, answers, errors, peer, async close() { bridge.stop(); await Promise.all(tasks); } };
+  return { starts, answers, errors, peer, stream: { appendOffline, appended, finishStream, transcriptReads: () => transcriptReads },
+    async close() { await antigravity?.stop(); bridge.stop(); appendOffline.resolve(); finishStream.resolve(); await Promise.all(tasks); } };
 }
 
-export async function createChatRecoveryInstance({ withNotify = false, mailCertificate }: { withNotify?: boolean; mailCertificate?: string } = {}) {
+export async function createChatRecoveryInstance({ withNotify = false, mailCertificate, stream, runPreview }: { withNotify?: boolean; mailCertificate?: string; stream?: boolean; runPreview?: boolean } = {}) {
   await using cleanup = new AsyncDisposableStack();
   const dataDir = await mkdtemp(join(tmpdir(), "chrona-e02-"));
   cleanup.defer(() => rm(dataDir, { recursive: true, force: true }));
-  const db = testDb({ injectedAgent: false });
+  const database = testDb({ injectedAgent: false });
+  let runEventReads = 0;
+  const db = stream ? database.$extends({ query: { runEvent: { findMany({ args, query }) {
+    if (args.where?.runId && args.where.sequence && args.take === 100) runEventReads++;
+    return query(args);
+  } } } }) as typeof database : database;
   let databaseDir: string | undefined;
   cleanup.defer(async () => {
     try { await db.$disconnect(); }
@@ -158,7 +203,7 @@ export async function createChatRecoveryInstance({ withNotify = false, mailCerti
   await mkdir(join(projectPath, ".git"), { recursive: true });
   const report = join(projectPath, fileName);
   await writeFile(report, originalContents);
-  const provider = await syntheticProvider(dataDir, projectPath);
+  const provider = await syntheticProvider(dataDir, projectPath, stream, runPreview);
   cleanup.defer(() => provider.close());
   const steward = createStewardRuntime(db, { dataDir, tickSeconds: 0.25, timers: globalThis });
   const { ports } = steward;
@@ -215,13 +260,49 @@ export async function createChatRecoveryInstance({ withNotify = false, mailCerti
   cleanup.defer(() => steward.stop());
   await moduleSupervisor(ports).reconcile();
   const app = await createServerApp({ steward });
-  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch, idleTimeout: 0 });
+  let closeEvents: (() => void) | undefined;
+  let allowed = Promise.resolve();
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 0,
+    fetch: async request => {
+      if (!stream || new URL(request.url).pathname !== "/api/web/events") return app.fetch(request);
+      await allowed;
+      const response = await app.fetch(request);
+      if (!response.ok || !response.body) return response;
+      const reader = response.body.getReader();
+      let closed = false;
+      return new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          closeEvents = () => { closed = true; controller.close(); void reader.cancel(); };
+        },
+        async pull(controller) {
+          const { done, value } = await reader.read();
+          if (closed) return;
+          if (done) { closed = true; controller.close(); }
+          else controller.enqueue(value);
+        },
+        cancel() { closed = true; return reader.cancel(); },
+      }), response);
+    },
+  });
   if (mailCertificate) ports.publicUrl = server.url.origin;
   cleanup.defer(() => server.stop(true));
   steward.start();
   const resources = cleanup.move();
   const owner = { ...kernelOrigin(workspaceId), caller: { kind: "owner" as const, via: null } };
   return { dataDir, databaseDir, origin: server.url.origin, projectPath, report, modules, provider,
+    runEventReads: () => runEventReads,
+    disconnectEvents() {
+      const reconnect = Promise.withResolvers<void>();
+      allowed = reconnect.promise;
+      closeEvents?.();
+      return reconnect.resolve;
+    },
+    async registerAsChat(definition: Record<string, unknown>) {
+      const chat = modules.get("chat")!;
+      const web = modules.get("web")!;
+      return callSync(ports, { ...kernelOrigin(workspaceId), caller: { kind: "module", module: "chat", moduleId: chat.id, hash: chat.hash } },
+        { moduleId: web.id, tool: "page-set" }, definition);
+    },
     async seedToday() {
       const approval = await createApprovals({ db, workspaceId, now: ports.now }).create({ action: "modify_external",
         title: "Review the proposed change", detail: "Today fixture approval", preview: "Inspect the change", payload: {} });

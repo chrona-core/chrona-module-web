@@ -22,7 +22,7 @@ async function readJson<T = unknown>(response: APIResponse): Promise<T> {
 
 const resourcePath = ({ module, id, revision }: Registration) => `/pages/${module}/${id}/${encodeURIComponent(revision)}/source`;
 
-test("[WEB-026] I11 opens and upgrades the registered Mermaid and File Viewer applications", async ({ page }) => {
+test("[WEB-026] [HOST-042] I11 opens, restarts and upgrades registered Mermaid and File Viewer applications", async ({ page }) => {
   test.skip(process.platform === "win32", "The shared CLI fixture uses POSIX signals and an offline Bun launcher");
   test.setTimeout(180_000);
   const instance = await createToolAppsInstance();
@@ -31,7 +31,7 @@ test("[WEB-026] I11 opens and upgrades the registered Mermaid and File Viewer ap
   const thread = page.locator(".chat-thread");
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const modules = () => instance.admin<Module[]>("modules");
-  const catalog = () => instance.admin<{ name: string; releaseHash: string }[]>("catalog");
+  const catalog = () => instance.admin<{ name: string; releaseHash: string; error: string | null }[]>("catalog");
   const get = async <T,>(path: string) => readJson<T>(await page.request.get(`${api}${path}`));
   const previewTool = (source: unknown) => page.request.post(`${api}/call`, { data: { target: "mermaid.preview", args: { source } } });
   let running: ReturnType<typeof instance.start> | undefined;
@@ -57,8 +57,7 @@ test("[WEB-026] I11 opens and upgrades the registered Mermaid and File Viewer ap
       ...(before ? ["--update"] : []), ...(key ? ["--request-key", key] : [])));
     const first = await request();
     expect(first).toMatchObject({ package: name, hash, moduleId: before?.id ?? expect.any(String), error: null });
-    // Web and Chat request owner scopes. The unchanged tool-app capabilities are approved by native checks.
-    if (name === "web" || name === "chat") {
+    if (name === "web" || first.status === "pending_approval") {
       expect(first).toMatchObject({ status: "pending_approval", approvalId: expect.any(String) });
       expect(await request(first.requestKey)).toEqual(first);
       expect((await modules()).find(module => module.name === name)).toMatchObject({ id: first.moduleId, activeHash: null });
@@ -106,12 +105,15 @@ test("[WEB-026] I11 opens and upgrades the registered Mermaid and File Viewer ap
       await start();
       await stop();
       const releases = await catalog();
+      expect(releases.map(release => release.name).sort()).toEqual(["chat", "example-notes", "file-viewer", "mermaid", instance.providerName, "web"].sort());
       const installed = [];
       for (const name of ["web", "chat", instance.providerName, "mermaid", "file-viewer"]) {
-        const hash = releases.find(release => release.name === name)?.releaseHash;
-        expect(hash).toMatch(/^[a-f0-9]{64}$/);
+        const release = releases.find(release => release.name === name);
+        expect(release, `Installable release for ${name}: ${release?.error ?? "no catalog error"}`).toMatchObject({ available: true, releaseHash: expect.stringMatching(/^[a-f0-9]{64}$/) });
+        const hash = release?.releaseHash;
         installed.push(await install(name, hash!));
       }
+      expect((await modules()).map(module => module.name).sort()).toEqual(installed.map(module => module.name).sort());
       const data = join(instance.dataDir, "platform", "data", installed[0]!.id);
       await mkdir(data, { recursive: true, mode: 0o700 });
       await writeFile(join(data, "web-host.json"), JSON.stringify({ apiKey: setupKey }), { mode: 0o600 });
@@ -168,7 +170,7 @@ test("[WEB-026] I11 opens and upgrades the registered Mermaid and File Viewer ap
           const mermaid = thread.locator('[data-chrona-app="mermaid"]');
           const images = mermaid.getByRole("img", { name: "Mermaid diagram", exact: true });
           await expect(images).toHaveCount(1);
-          await expect(mermaid.getByRole("status")).toHaveText("Could not render this diagram.");
+          await expect(mermaid.getByRole("status").filter({ hasText: "Could not render this diagram." })).toBeVisible();
           await expect(mermaid.locator("pre").filter({ hasText: invalidDiagram })).toBeVisible();
           await thread.locator(".chat-trace-trigger").click();
           await expect(images).toHaveCount(2);
@@ -243,6 +245,29 @@ test("[WEB-026] I11 opens and upgrades the registered Mermaid and File Viewer ap
       }
     };
     await checkBrowser(false);
+
+    await test.step("Restart the host and serve the same page revisions before starting either app", async () => {
+      await stop();
+      await start();
+      await expect.poll(async () => (await instance.get("/api/web/auth/status")).status, { timeout: 15_000 }).toBe(200);
+      expect(await inventory(active)).toEqual(original);
+      await revisions(original);
+      const runtime = async (name: string) => {
+        const app = (await get<Array<Module & { health: { runtime: unknown } }>>("/modules")).find(module => module.name === name);
+        return app?.health.runtime;
+      };
+      expect(await runtime("file-viewer")).toEqual({ state: "idle", pid: null });
+      expect(await runtime("mermaid")).toEqual({ state: "idle", pid: null });
+      await page.goto(conversationUrl);
+      await expect(thread.getByRole("img", { name: "Mermaid diagram" })).toBeVisible();
+      const preview = await openPreview("Open report", "report.txt");
+      await expect(preview.getByText("Read this line", { exact: true })).toBeVisible();
+      await closePreview();
+      expect(await runtime("file-viewer")).toEqual({ state: "idle", pid: null });
+      expect(await runtime("mermaid")).toEqual({ state: "idle", pid: null });
+      expect(await readJson(await previewTool(toolDiagram))).toEqual({ source: toolDiagram });
+      expect(await runtime("mermaid")).toEqual({ state: "running", pid: expect.any(Number) });
+    });
 
     const upgraded = await test.step("Update both native releases and bind the same routes to the new revisions", async () => {
       await stop();

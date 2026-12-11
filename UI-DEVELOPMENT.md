@@ -14,11 +14,15 @@
 
 要在「应用」页提供标签，登记 `match: { slot: "apps.tab" }`，省略 `surface` 或设为 `"page"`。标签地址为 `/apps?tab=<module>/<id>`，组件通过 `useModuleHost().props.embedded === true` 识别嵌入场景。独立页面仍可通过 `/p/<module>/<id>` 打开。详见 [Web 可执行页面](docs/web-executable-components.md#应用页标签)。
 
-用 `useModuleHost()` 读取本页参数、调用声明工具、导航及生成同源内容 URL。用 `useModuleQuery`、`useModuleMutation` 和 `useModuleEvent` 处理读取、变更和事件。副作用结果未知时保留原请求 key，查询原回执。页面卸载时释放自建监听器、定时器、媒体及对象 URL。
+用 `useModuleHost()` 读取本页参数、调用声明工具、导航及生成同源内容 URL。页面需要传输文件时，登记 `transfer: { tool }`，用 `uploadFile(ref, file, signal)` 上传，用 `fileUrl(ref, true)` 生成下载地址。文件引用和读写权限由应用管理。
+
+独立页面可用 `useModuleRoute()` 读取 `/p/<module>/<id>` 后的子路由和查询参数，通过 `navigate(segments, options)` 更新地址。用 `useModuleTranslation({ en, "zh-CN": … })` 读取模块词典，缺少中文条目时使用英文。
+
+用 `useModuleQuery`、`useModuleMutation` 和 `useModuleEvent` 处理读取、变更和事件。副作用结果未知时保留原请求 key，查询原回执。页面卸载时释放自建监听器、定时器、媒体及对象 URL。
 
 ## 共享界面
 
 - 文档用 `PageShell`、`PageHeader` 和 `SectionCard`。工作区用 `SplitWorkspace`、`WorkspaceHeader`、`ScrollArea` 和 `Composer`。由应用提供 `WorkspaceHeader.statusTone` 和 `Composer.onSubmit`。
-- 使用共享的 Base UI 选择框、菜单、展开区和浮层。抽屉、对话框、警示确认、弹出菜单及通知依次叠放。使用 `useUnsavedChanges` 保护未保存草稿。
+- 使用共享的 Base UI 选择框、菜单、展开区和浮层。浮层继承所属模块的容器和布局样式。抽屉、对话框、警示确认、弹出菜单及通知依次叠放。使用 `useUnsavedChanges` 保护未保存草稿。
 - 使用 `tokens.css` 中的语义色。主操作使用 `primary`，破坏性确认使用 `danger`，取消和拒绝使用 `outline` 或 `ghost`。
 - 用 `bun run dev` 预览隔离夹具。浏览器检查 1440×900、1024×768 和 390×844，覆盖中英文、深浅色、空态、加载、错误和重试。窄屏检查横向滚动、底部输入框与导航栏位置。使用 `bun run build` 更新 `chrona-material.json`。

@@ -7,7 +7,7 @@ const javascript = "export default function mount() { return () => {}; }";
 async function fixture() {
   const dataDir = await mkdtemp("/tmp/chrona-settings-pages-"); dirs.push(dataDir);
   const modules: ModuleState[] = [{ id: "owner-id", name: "fixture", status: "active", activeHash: "active" }];
-  const tools = new Map([["read", { inputSchema: {}, moduleId: "owner-id" }]]);
+  const tools = new Map([["read", { visibility: ["owner"], inputSchema: {}, moduleId: "owner-id" }]]);
   const deps = { dataDir, modules: async () => modules, tools: async () => tools };
   return { deps, modules, tools, caller: { kind: "module", module: "fixture", moduleId: "owner-id", hash: "active" }, input: { id: "preferences", title: "偏好设置", tools: ["read"], javascript } };
 }
@@ -15,8 +15,9 @@ test("legacy settings registrations are ignored while existing work pages load a
   const { deps, caller, input } = await fixture();
   const pages = createPages(deps);
   await pages.tool("page-set", input, caller);
-  const saved = await Bun.file(`${deps.dataDir}/pages-v4.json`).json();
-  saved.pages.unshift({ ...saved.pages[0], id: "legacy", purpose: "settings" });
+  const page = await pages.get("fixture", input.id);
+  const saved = { pages: [{ ...page, id: "legacy", purpose: "settings" }, page] };
+  await rm(`${deps.dataDir}/pages-v5.json`);
   await writeFile(`${deps.dataDir}/pages-v4.json`, JSON.stringify(saved));
   const restarted = createPages(deps);
   expect(await restarted.get("fixture", "legacy")).toBeNull();
@@ -37,7 +38,7 @@ test.each([
   tools.set("stable", { ...tools.get("read")! });
   await registry.tool("page-set", input, caller);
   await registry.tool("page-set", { ...input, id: "stable", title: "有效页面", tools: ["stable"] }, caller);
-  tools.set("read", { moduleId, inputSchema: { description: "Updated read description" } });
+  tools.set("read", { moduleId, visibility: ["owner"], inputSchema: { description: "Updated read description" } });
   const pages = createPages(deps);
   const settings = { module: "fixture", moduleId: "owner-id", id: input.id, title: input.title };
   const stable = { module: "fixture", moduleId: "owner-id", id: "stable", title: "有效页面" };
@@ -46,7 +47,7 @@ test.each([
   else await expect(pages.get("fixture", input.id)).rejects.toMatchObject({ code: "conflict" });
   expect(await pages.get("fixture", "stable")).toMatchObject({ tools: ["stable"] });
   // Listing preserves registrations so restoring the original tool identity restores navigation.
-  tools.set("read", { moduleId: "owner-id", inputSchema: {} });
+  tools.set("read", { moduleId: "owner-id", visibility: ["owner"], inputSchema: {} });
   expect(await pages.list()).toEqual([settings, stable]);
   expect(await pages.get("fixture", input.id)).toMatchObject({ moduleId: "owner-id" });
 });

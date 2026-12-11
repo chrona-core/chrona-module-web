@@ -14,15 +14,19 @@ type Note = { note: string; activations: number; pid: number };
 
 test("[CLI-009] [WEB-002] a link issued by offline Setup expires, can be reissued, and signs into Web once", async ({ page }) => {
   test.skip(process.platform === "win32", "The CLI fixture uses POSIX signals");
-  const instance = await createInitialInstallationInstance("chrona-setup-link-");
-  const api = `${instance.origin}/api/web/auth`;
+  const hostKey = "synthetic-host-key", webKey = "synthetic-web-key";
+  const hostAuthorization = { authorization: `Bearer ${hostKey}` };
+  const instance = await createInitialInstallationInstance("chrona-setup-link-", undefined, hostKey);
+  const api = `${instance.origin}/api/web/auth`, modules = `${instance.origin}/api/web/modules`;
   try {
     const ready = () => expect.poll(async () => {
-      try { return (await instance.get("/ready")).status; } catch { return 0; }
+      try { return (await page.request.get(`${instance.origin}/ready`, { headers: hostAuthorization, timeout: 500 })).status(); }
+      catch { return 0; }
     }, { timeout: 10_000 }).toBe(200);
     await instance.prepareReleases();
     const empty = instance.start();
     await ready();
+    expect((await instance.get("/ready")).status).toBe(401);
     expect((await empty.stop()).code).toBe(0);
     const pending = moduleInstallResultSchema.parse(await instance.admin("install", "web"));
     await instance.admin("approve", pending.approvalId!);
@@ -30,13 +34,17 @@ test("[CLI-009] [WEB-002] a link issued by offline Setup expires, can be reissue
     expect(web.status).toBe("installed");
     const data = join(instance.dataDir, "platform", "data", web.moduleId!);
     await mkdir(data, { recursive: true, mode: 0o700 });
-    await writeFile(join(data, "web-host.json"), JSON.stringify({ publicUrl: instance.origin, requireSetupLink: true }), { mode: 0o600 });
+    await writeFile(join(data, "web-host.json"), JSON.stringify({ publicUrl: instance.origin, requireSetupLink: true, apiKey: webKey }), { mode: 0o600 });
     await instance.prepareSetup();
     const issue = async () => {
       const server = instance.start("setup", "--login-link");
       await ready();
       await expect.poll(async () => (await page.request.get(`${api}/status`)).status()).toBe(200);
-      const link = new URL((await server.setupLink)!);
+      const issued = await server.setupLink;
+      if (!issued) throw new Error((await server.result).stderr);
+      const link = new URL(issued);
+      expect((await page.request.get(modules, { headers: hostAuthorization })).status()).toBe(401);
+      expect((await page.request.get(modules, { headers: { authorization: `Bearer ${webKey}` } })).status()).toBe(200);
       const token = new URLSearchParams(link.hash.slice(1)).get("setup");
       expect(token?.length).toBeGreaterThan(0);
       return { server, link, token, reuse: () => page.request.post(`${api}/setup-link`, { data: { token } }) };
@@ -50,7 +58,7 @@ test("[CLI-009] [WEB-002] a link issued by offline Setup expires, can be reissue
     await expect(page.getByText("chrona setup --login-link", { exact: true })).toBeVisible();
     const stopped = await expired.server.stop();
     expect(stopped.code, stopped.stderr).toBe(0);
-    expect(stopped.stdout).toContain("chrona service install");
+    expect(stopped.stdout).toContain("chrona setup --login-link");
     const valid = await issue();
     expect(valid.token === expired.token).toBe(false);
     await page.goto("about:blank");
@@ -61,6 +69,7 @@ test("[CLI-009] [WEB-002] a link issued by offline Setup expires, can be reissue
     await page.getByLabel("Confirm new password", { exact: true }).fill("synthetic-setup-link-password");
     await page.getByRole("button", { name: "Set password and sign in" }).click();
     await expect.poll(async () => (await page.request.get(`${api}/status`)).json()).toMatchObject({ authenticated: true });
+    expect((await page.request.get(modules)).status()).toBe(200);
     expect((await valid.reuse()).status()).toBe(409);
     await page.goto(`${instance.origin}/settings/providers`);
     await expect(page.getByRole("heading", { name: "Model providers", exact: true })).toBeVisible();
@@ -69,6 +78,41 @@ test("[CLI-009] [WEB-002] a link issued by offline Setup expires, can be reissue
     const rejected = await instance.cli("setup", "--login-link");
     expect(rejected.code).toBe(1);
     expect(rejected.stderr).toContain("首次登录链接不能用于重置密码");
+  } finally { await instance.dispose(); }
+});
+
+test("[CLI-009] [STORE-004] interactive Setup omits retired modules from the installed list and Store catalog", async ({ page }) => {
+  test.skip(process.platform === "win32", "The CLI fixture uses POSIX signals and a pseudo-terminal");
+  test.setTimeout(100_000);
+  const instance = await createInitialInstallationInstance("chrona-retired-apps-");
+  try {
+    await instance.prepareReleases({ chat: resolve(import.meta.dir, "../../chrona-module-chat"), store: resolve(import.meta.dir, "../../chrona-module-store") });
+    await instance.prepareSetup();
+    const approve = "输入 y 批准本轮全部";
+    const server = instance.startInteractiveSetup([["选择 [1]", "1"], [approve, "y"], [approve, "y"]]);
+    const issued = await server.setupLink;
+    if (!issued) throw new Error((await server.result).output);
+    const link = new URL(issued);
+    expect(link.pathname).toBe("/settings/providers");
+    expect(link.searchParams.get("onboarding")).toBe("1");
+    await page.goto(issued);
+    await page.getByLabel("New password", { exact: true }).fill("synthetic-retirement-password");
+    await page.getByLabel("Confirm new password", { exact: true }).fill("synthetic-retirement-password");
+    await page.getByRole("button", { name: "Set password and sign in" }).click();
+    const api = `${instance.origin}/api/web`;
+    await expect.poll(async () => (await page.request.get(`${api}/auth/status`)).json()).toMatchObject({ authenticated: true });
+    const modules = await page.request.get(`${api}/modules`);
+    expect(modules.ok()).toBe(true);
+    expect((await modules.json() as Module[]).map(row => [row.name, row.status]).sort()).toEqual([["chat", "active"], ["store", "active"], ["web", "active"]]);
+    const catalog = await page.request.get(`${api}/onboarding/catalog`);
+    expect(catalog.ok()).toBe(true);
+    const { items } = await catalog.json() as { items: { name: string }[] };
+    const names = items.map(item => item.name);
+    expect(names).toContain("chat");
+    expect(names).not.toContain("events");
+    expect(names).not.toContain("memory-local");
+    const stopped = await server.stop();
+    expect(stopped.code, stopped.output).toBe(0);
   } finally { await instance.dispose(); }
 });
 

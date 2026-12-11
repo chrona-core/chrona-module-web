@@ -58,7 +58,7 @@ async function discover(call: Call, modules: ModuleState[], name: string, tool: 
 }
 
 export async function providerDashboard(call: Call): Promise<ProviderDashboardView> {
-  const list = (target: string, args: Record<string, unknown> = {}) => bounded(call(target, args, { timeoutMs: 4500 }), 4500);
+  const list = (target: string, args: Record<string, unknown> = {}) => bounded(call(target as CallTarget, args, { timeoutMs: 4500 }), 4500);
   const [providers, modules] = await Promise.all([readItems<Provider>(list, "agent.providers"), readItems<ModuleState>(list, "modules.list")]);
   const [chat, remote] = await Promise.all([
     discover(call, modules, "chat", "settings", true, false).catch(() => null),

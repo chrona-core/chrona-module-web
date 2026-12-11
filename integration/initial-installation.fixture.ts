@@ -19,7 +19,7 @@ async function copyRelease(resources: string, name: string, source: string) {
   }
 }
 
-export async function prepareReleases(root: string, resources: string, additional: Record<string, string> = {}, notifyCallback?: string, moduleCa?: string) {
+export async function prepareReleases(root: string, resources: string, additional: Record<string, string> = {}, notifyCallback?: string, moduleCa?: string, gitReleases: Record<string, string> = {}) {
   const releases = { web: webRoot, ...additional };
   for (const [name, source] of Object.entries(releases)) await copyRelease(resources, name, source);
   if (notifyCallback) {
@@ -42,7 +42,7 @@ export async function prepareReleases(root: string, resources: string, additiona
   await mkdir(bin);
   const script = `#!/bin/sh
 if [ "$1" = install ]; then
-  exec ${quote(process.execPath)} --no-env-file ${quote(join(import.meta.dir, "offline-web-dependencies.fixture.ts"))} ${quote(resources)} ${quote(JSON.stringify(releases))}
+  exec ${quote(process.execPath)} --no-env-file ${quote(join(import.meta.dir, "offline-web-dependencies.fixture.ts"))} ${quote(resources)} ${quote(JSON.stringify(releases))} ${quote(JSON.stringify(gitReleases))}
 fi
 ${moduleCa ? `export NODE_EXTRA_CA_CERTS=${quote(moduleCa)}` : ""}
 exec ${quote(process.execPath)} "$@"
@@ -51,9 +51,12 @@ exec ${quote(process.execPath)} "$@"
   return hashes;
 }
 
-export async function createInitialInstallationInstance(prefix = "chrona-e01-", tickSeconds?: number) {
+export async function createInitialInstallationInstance(prefix = "chrona-e01-", tickSeconds?: number, hostApiKey?: string) {
   const root = await mkdtemp(join(tmpdir(), prefix));
   const env = cliTestEnv(root);
+  const host = hostApiKey ? "0.0.0.0" : "127.0.0.1";
+  env.HOST = host;
+  if (hostApiKey) env.API_KEY = hostApiKey;
   if (tickSeconds !== undefined) env.CHRONA_STEWARD_TICK_SECONDS = String(tickSeconds);
   const dataDir = env.CHRONA_DATA_DIR!;
   const resources = env.CHRONA_MODULE_RESOURCES!;
@@ -63,18 +66,23 @@ export async function createInitialInstallationInstance(prefix = "chrona-e01-", 
   env.PORT = String(port);
   reservation.stop(true);
   const origin = `http://127.0.0.1:${port}`;
+  if (hostApiKey) env.CHRONA_PUBLIC_URL = origin;
   const children: Bun.Subprocess[] = [];
   const currentPort = () => Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response() });
   return {
     root, dataDir, origin,
-    async prepareReleases(additional?: Record<string, string>, notifyCallback?: string, moduleCa?: string) {
-      const hashes = await prepareReleases(root, resources, additional, notifyCallback, moduleCa);
+    async prepareReleases(additional?: Record<string, string>, notifyCallback?: string, moduleCa?: string, gitReleases?: Record<string, string>) {
+      const hashes = await prepareReleases(root, resources, additional, notifyCallback, moduleCa, gitReleases);
       env.PATH = [join(root, "bin"), env.PATH].join(delimiter);
       return hashes;
     },
     async prepareSetup() {
       const setup = join(root, "resources");
-      await mkdir(setup, { recursive: true });
+      const packagedSetup = join(setup, "setup");
+      await mkdir(packagedSetup, { recursive: true });
+      for (const file of ["setup.mjs", "catalog.json"]) {
+        await copyFile(resolve(import.meta.dir, "../../chrona-module-setup", file), join(packagedSetup, file));
+      }
       await cp(resolve(import.meta.dir, "../../Chrona/packages/app-sdk"), join(root, "resources", "module-sdk"), { recursive: true });
       await mkdir(join(root, "resources", "prisma"));
       await symlink(cliMigrationsDir, join(root, "resources", "prisma", "migrations"), "dir");
@@ -118,7 +126,7 @@ process.exit(await git.exited);
     start(...args: string[]) {
       const child = Bun.spawn([
         process.execPath, "--no-env-file", resolve(import.meta.dir, "../../Chrona/apps/cli/src/bun-entry.ts"),
-        ...(args.length ? args : ["start", "--host", "127.0.0.1", "--port", String(port), "--no-open"]),
+        ...(args.length ? args : ["start", "--host", host, "--port", String(port), "--no-open"]),
       ], { cwd: root, env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 150_000, killSignal: "SIGKILL" });
       children.push(child);
       const link = Promise.withResolvers<string | undefined>();
@@ -145,6 +153,33 @@ process.exit(await git.exited);
           return result;
         },
       };
+    },
+    startInteractiveSetup(answers: readonly [prompt: string, answer: string][]) {
+      const decoder = new TextDecoder();
+      const link = Promise.withResolvers<string | undefined>();
+      let output = "", offset = 0, next = 0;
+      const child = Bun.spawn([process.execPath, "--no-env-file", resolve(import.meta.dir, "../../Chrona/apps/cli/src/bun-entry.ts"),
+        "setup", "--no-open"], { cwd: root, env, timeout: 100_000, killSignal: "SIGKILL", terminal: { cols: 160, data(terminal, bytes) {
+        output += decoder.decode(bytes, { stream: true });
+        const answer = answers[next];
+        if (answer) {
+          const promptAt = output.indexOf(answer[0], offset);
+          if (promptAt !== -1) {
+            offset = promptAt + answer[0].length;
+            next++;
+            terminal.write(`${answer[1]}\r`);
+          }
+        }
+        const issued = output.split(/\r?\n/).slice(0, -1).find(line => line.startsWith(`${origin}/`) && line.includes("#setup="));
+        if (issued) link.resolve(issued);
+      } } });
+      children.push(child);
+      const result = child.exited.then(code => {
+        child.terminal?.close();
+        link.resolve(undefined);
+        return { code, output };
+      });
+      return { setupLink: link.promise, result, stop() { child.kill("SIGTERM"); return result; } };
     },
     cli(...args: string[]) {
       const { child, result } = spawnCli(root, env, "bun-entry.ts", ...args);

@@ -195,7 +195,7 @@ on('tool', async ({args,call}) => {
     const context = await admitContextPrimitive(ports, principal, 'context', { requestKey: 's9-draft-context' }) as { contextId: string };
     const contract = mail.manifest.tools.find(tool => tool.name === 'save-server-draft')!;
     const submit = (requestKey: string, expectedContractHash: string) => admitContextPrimitive(ports, principal, 'run', { requestKey,
-      contextId: context.contextId, lane: 'background', prompt: 'Save the exact server draft', content: [], tools: [
+      contextId: context.contextId, lane: 'background', prompt: 'Save the exact server draft', tools: [
         { moduleId: mail.id, tool: contract.name, confirmation: { previewFields: ['id', 'subject'] }, expectedHash: mail.hash, expectedContractHash },
       ] });
     await submit('s9-exact-contract', moduleCallbackContractHash(contract));
