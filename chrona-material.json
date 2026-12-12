@@ -1,7 +1,6 @@
 {
   "schema": 1,
   "source": [
-    ".pi/mcp.json",
     "AGENTS.md",
     "app-overview.bun.test.ts",
     "app-overview.ts",

@@ -16,6 +16,8 @@ test("Web keeps generated chunks and records portable paths when Bun reports Win
       await copyFile(join(root, path), destination);
     }
     await symlink(await realpath(join(root, "node_modules")), join(fixture, "node_modules"), "junction");
+    await mkdir(join(fixture, ".pi"));
+    await writeFile(join(fixture, ".pi", "mcp.json"), "{}");
     await mkdir(join(fixture, "runtime"));
     await writeFile(join(fixture, "runtime", "chunk-obsolete.js"), "export {};");
     const preload = join(fixture, ".windows-output-paths.ts");
@@ -34,9 +36,10 @@ Bun.build = async options => {
     const build = Bun.spawnSync(command, { cwd: fixture, stderr: "pipe" });
     expect({ code: build.exitCode, stderr: build.stderr.toString() }).toEqual({ code: 0, stderr: "" });
 
-    const { artifacts } = await Bun.file(join(fixture, "chrona-material.json")).json() as {
-      artifacts: { path: string; sha256: string }[];
+    const { source: inputs, artifacts } = await Bun.file(join(fixture, "chrona-material.json")).json() as {
+      source: string[]; artifacts: { path: string; sha256: string }[];
     };
+    expect(inputs).not.toContain(".pi/mcp.json");
     const runtime = artifacts.filter(({ path }) => path.startsWith("runtime/"));
     expect(runtime.some(({ path }) => /^runtime\/chunk-[a-z0-9]+\.js$/.test(path))).toBe(true);
     const outputs = await readdir(join(fixture, "runtime"));
