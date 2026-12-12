@@ -36,7 +36,7 @@ export async function createRegistrationTest(entry: string, options: { manifest?
   const key = `chrona-registration-test-${randomUUID()}`;
   const caller = { kind: "module", module: manifest.name, moduleId: options.moduleId ?? `${manifest.name}-id`, hash: options.hash ?? "approved-test-version" };
   // Web registers both owner tools and private module callbacks such as file transfers.
-  const tools = new Map<string, PageTool>(manifest.tools.filter(tool => tool.visibility.includes("owner") || tool.visibility.includes("modules")).map(tool => [tool.name, { inputSchema: normalizedToolInputSchema(tool), moduleId: caller.moduleId }]));
+  const tools = new Map<string, PageTool>(manifest.tools.filter(tool => tool.visibility.includes("owner") || tool.visibility.includes("modules")).map(tool => [tool.name, { inputSchema: normalizedToolInputSchema(tool), moduleId: caller.moduleId, visibility: tool.visibility, agentCallable: tool.agentCallable !== false }]));
   const pages = createPages({ dataDir: join(root, "web"), modules: async () => [{ id: caller.moduleId, name: caller.module, activeHash: caller.hash, status: "active" }], tools: async module => module === caller.module ? tools : new Map() });
   const calls: Call[] = [];
   let activated: Activated | undefined;

@@ -5,6 +5,7 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { sqliteRuntimeLockPath } from "../../Chrona/packages/db/src/sqlite-runtime-lock";
 import { moduleInstallResultSchema } from "../../Chrona/packages/contracts/src/steward/module-lifecycle";
+import { moduleMaterialDigest, snapshotModuleMaterial } from "../../Chrona/packages/kernel/src/modules/module-artifacts";
 import { expect, test, viewports } from "../browser-test.fixture";
 import { createInitialInstallationInstance } from "./initial-installation.fixture";
 
@@ -58,7 +59,7 @@ test("[CLI-009] [WEB-002] a link issued by offline Setup expires, can be reissue
     await expect(page.getByText("chrona setup --login-link", { exact: true })).toBeVisible();
     const stopped = await expired.server.stop();
     expect(stopped.code, stopped.stderr).toBe(0);
-    expect(stopped.stdout).toContain("chrona service install");
+    expect(stopped.stdout).toContain("chrona setup --login-link");
     const valid = await issue();
     expect(valid.token === expired.token).toBe(false);
     await page.goto("about:blank");
@@ -81,25 +82,29 @@ test("[CLI-009] [WEB-002] a link issued by offline Setup expires, can be reissue
   } finally { await instance.dispose(); }
 });
 
-test("[STORE-004] the first installation omits retired modules from the installed list and Store catalog", async ({ page }) => {
-  test.skip(process.platform === "win32", "The CLI fixture uses POSIX signals");
+test("[CLI-009] [STORE-004] interactive Setup omits retired modules from the installed list and Store catalog", async ({ page }) => {
+  test.skip(process.platform === "win32", "The CLI fixture uses POSIX signals and a pseudo-terminal");
+  test.setTimeout(100_000);
   const instance = await createInitialInstallationInstance("chrona-retired-apps-");
   try {
-    await instance.prepareReleases({ store: resolve(import.meta.dir, "../../chrona-module-store") });
+    await instance.prepareReleases({ chat: resolve(import.meta.dir, "../../chrona-module-chat"), store: resolve(import.meta.dir, "../../chrona-module-store") });
     await instance.prepareSetup();
-    await instance.prepareGitSetup();
-    const server = instance.start("setup", "--yes", "--no-open");
+    const approve = "输入 y 批准本轮全部";
+    const server = instance.startInteractiveSetup([["选择 [1]", "1"], [approve, "y"], [approve, "y"]]);
     const issued = await server.setupLink;
-    if (!issued) throw new Error((await server.result).stderr);
+    if (!issued) throw new Error((await server.result).output);
+    const link = new URL(issued);
+    expect(link.pathname).toBe("/settings/providers");
+    expect(link.searchParams.get("onboarding")).toBe("1");
     await page.goto(issued);
     await page.getByLabel("New password", { exact: true }).fill("synthetic-retirement-password");
     await page.getByLabel("Confirm new password", { exact: true }).fill("synthetic-retirement-password");
     await page.getByRole("button", { name: "Set password and sign in" }).click();
-    await expect(page.getByRole("heading", { name: "1. Choose how to connect to a model" })).toBeVisible();
     const api = `${instance.origin}/api/web`;
+    await expect.poll(async () => (await page.request.get(`${api}/auth/status`)).json()).toMatchObject({ authenticated: true });
     const modules = await page.request.get(`${api}/modules`);
     expect(modules.ok()).toBe(true);
-    expect((await modules.json() as Module[]).map(row => [row.name, row.status]).sort()).toEqual([["store", "active"], ["web", "active"]]);
+    expect((await modules.json() as Module[]).map(row => [row.name, row.status]).sort()).toEqual([["chat", "active"], ["store", "active"], ["web", "active"]]);
     const catalog = await page.request.get(`${api}/onboarding/catalog`);
     expect(catalog.ok()).toBe(true);
     const { items } = await catalog.json() as { items: { name: string }[] };
@@ -108,7 +113,7 @@ test("[STORE-004] the first installation omits retired modules from the installe
     expect(names).not.toContain("events");
     expect(names).not.toContain("memory-local");
     const stopped = await server.stop();
-    expect(stopped.code, stopped.stderr).toBe(0);
+    expect(stopped.code, stopped.output).toBe(0);
   } finally { await instance.dispose(); }
 });
 
@@ -142,29 +147,47 @@ test("[WEB-066] [STORE-017] [DIRECT-001] [DIRECT-002] first sign-in configures a
     await instance.prepareReleases(Object.fromEntries(["store", "chat", "direct"].map(name =>
       [name, resolve(import.meta.dir, `../../chrona-module-${name}`)])));
     await instance.prepareSetup();
-    const pins = await instance.prepareGitSetup();
-    const server = instance.start("setup", "--yes", "--no-open");
-    const issued = await server.setupLink;
-    if (!issued) throw new Error((await server.result).stderr);
+    const releaseHash = async (name: string) => moduleMaterialDigest(await snapshotModuleMaterial(join(instance.root, "external"), name, { verifyTree: true }));
+    const [webHash, storeHash] = await Promise.all([releaseHash("web"), releaseHash("store")]);
+    const setup = instance.startInteractiveSetup([["选择 [1]", "2"], ["输入 y 批准本轮全部", "y"]]);
+    const issued = await setup.setupLink;
+    if (!issued) throw new Error((await setup.result).output);
     const link = new URL(issued);
-    expect(link.pathname).toBe("/onboarding");
+    expect(link.pathname).toBe("/");
+    const stopped = await setup.stop();
+    expect(stopped.code, stopped.output).toBe(0);
+    const webOnly = await instance.admin<Module[]>("modules");
+    expect(webOnly.map(({ name, status, activeHash }) => ({ name, status, activeHash }))).toEqual([{ name: "web", status: "active", activeHash: webHash }]);
+
+    const pending = moduleInstallResultSchema.parse(await instance.admin("install", "store"));
+    expect(pending).toMatchObject({ status: "pending_approval", hash: storeHash, approvalId: expect.any(String) });
+    await instance.admin("approve", pending.approvalId!);
+    const store = moduleInstallResultSchema.parse(await instance.admin("install", "store", "--request-key", pending.requestKey));
+    expect(store).toMatchObject({ status: "installed", hash: storeHash, moduleId: pending.moduleId });
+    const db = new Database(join(instance.dataDir, "chrona.db"), { readonly: true });
+    try {
+      const receipts = db.query<{ package: string; hash: string; status: string }, []>(`SELECT i.package, i.hash, i.status
+        FROM ModuleInstallationHead h JOIN ModuleInstallation i ON i.id = h.installationId ORDER BY i.package`).all();
+      expect(receipts).toEqual([{ package: "store", hash: storeHash, status: "installed" }, { package: "web", hash: webHash, status: "installed" }]);
+    } finally { db.close(); }
+    for (const hash of [webHash, storeHash]) {
+      expect(moduleMaterialDigest(await snapshotModuleMaterial(join(instance.dataDir, "platform"), `store/${hash}`, { verifyTree: true }))).toBe(hash);
+    }
+
+    const server = instance.start();
+    const api = `${instance.origin}/api/web`;
+    await expect.poll(async () => { try { return (await instance.get("/api/web/auth/status")).status; } catch { return 0; } }).toBe(200);
     await page.goto(link.href);
     await page.getByLabel("New password", { exact: true }).fill("synthetic-direct-password");
     await page.getByLabel("Confirm new password", { exact: true }).fill("synthetic-direct-password");
     await page.getByRole("button", { name: "Set password and sign in" }).click();
+    await expect.poll(async () => (await page.request.get(`${api}/auth/status`)).json()).toMatchObject({ authenticated: true });
+    const modules = await page.request.get(`${api}/modules`);
+    expect(modules.ok()).toBe(true);
+    expect((await modules.json() as Module[]).map(({ name, status, activeHash }) => ({ name, status, activeHash })).sort((a, b) => a.name.localeCompare(b.name)))
+      .toEqual([{ name: "store", status: "active", activeHash: storeHash }, { name: "web", status: "active", activeHash: webHash }]);
+    await page.goto(`${instance.origin}/onboarding`);
     await expect(page.getByRole("heading", { name: "1. Choose how to connect to a model" })).toBeVisible();
-    const modules = async () => (await (await page.request.get(`${instance.origin}/api/web/modules`)).json()) as Module[];
-    expect((await modules()).filter(row => row.status === "active").map(row => row.name).sort()).toEqual(["store", "web"]);
-    const db = new Database(join(instance.dataDir, "chrona.db"), { readonly: true });
-    try {
-      const rows = db.query<{ name: string; source: string; report: string }, []>(`SELECT m.name, v.source, v.report
-        FROM Module m JOIN ModuleVersion v ON v.moduleId = m.id AND v.hash = m.activeHash`).all();
-      for (const row of rows) {
-        expect(row.source).toBe("git");
-        expect(JSON.parse(row.report).git).toMatchObject({ commit: pins[row.name],
-          upstream: { url: `https://github.com/chrona-core/chrona-module-${row.name}`, branch: "main" } });
-      }
-    } finally { db.close(); }
 
     for (const provider of ["Antigravity", "Codex", "Direct", "Pi", "Remote"]) await expect(page.getByText(provider, { exact: true })).toBeVisible();
     await expect(page.getByText("Requires an OpenAI-compatible endpoint, API key, and model ID.")).toBeVisible();
@@ -226,24 +249,26 @@ test("[WEB-066] [STORE-017] [DIRECT-001] [DIRECT-002] first sign-in configures a
     }
     const onboardingRoute = "**/api/web/onboarding";
     const providersRoute = "**/api/web/providers";
+    const progressResponse = await page.request.get(new URL("/api/web/onboarding", page.url()).href);
+    const providersResponse = await page.request.get(new URL("/api/web/providers", page.url()).href);
+    expect(progressResponse.ok()).toBe(true);
+    expect(providersResponse.ok()).toBe(true);
+    const progress = await progressResponse.json();
+    const dashboard = await providersResponse.json();
     let codexRegistered = false;
-    await page.route(onboardingRoute, async route => {
-      const response = await route.fetch();
-      const progress = await response.json();
-      await route.fulfill({ response, json: { ...progress, selected: ["direct", "codex"] } });
-    });
-    await page.route(providersRoute, async route => {
-      const response = await route.fetch();
-      if (!codexRegistered) return route.fulfill({ response });
-      const dashboard = await response.json();
-      const host = dashboard.hosts.find((item: { drivers: { id: string }[] }) => item.drivers.some(driver => driver.id === "direct"));
-      if (host) host.drivers.push({ ...host.drivers.find((driver: { id: string }) => driver.id === "direct"), id: "codex", name: "Codex", moduleName: "codex" });
-      await route.fulfill({ response, json: dashboard });
+    await page.route(onboardingRoute, route => route.fulfill({ json: { ...progress, selected: ["direct", "codex"] } }));
+    await page.route(providersRoute, route => {
+      if (!codexRegistered) return route.fulfill({ json: dashboard });
+      const registered = structuredClone(dashboard);
+      const host = registered.hosts.find((item: { drivers: { id: string }[] }) => item.drivers.some(driver => driver.id === "direct"));
+      expect(host).toBeDefined();
+      host.drivers.push({ ...host.drivers.find((driver: { id: string }) => driver.id === "direct"), id: "codex", name: "Codex", moduleName: "codex" });
+      return route.fulfill({ json: registered });
     });
     await page.reload();
+    await expect(page.getByLabel("API Key")).toBeVisible();
     await expect(page.getByText("等待提供方注册", { exact: true })).toBeVisible();
     await expect(page.getByText("Codex", { exact: true })).toBeVisible();
-    await expect(page.getByLabel("API Key")).toBeVisible();
     codexRegistered = true;
     await page.getByRole("button", { name: "配置 Codex", exact: true }).click({ timeout: 12_000 });
     await expect(page.getByRole("button", { name: "配置 Direct model API", exact: true })).toBeVisible();
@@ -271,13 +296,8 @@ test("[WEB-066] [STORE-017] [DIRECT-001] [DIRECT-002] first sign-in configures a
     expect(requests).toHaveLength(3);
     expect(requests[2]?.messages).toEqual(expect.arrayContaining([{ role: "user", content: "Hello from onboarding" }, { role: "assistant", content: "A reply from the direct provider." }]));
     expect(requests.map(request => request.model)).toEqual(Array(3).fill("fixture-model"));
-    const { stdout, stderr, code } = await server.stop();
+    const { stderr, code } = await server.stop();
     expect(code, stderr).toBe(0);
-    for (const name of ["web", "store"]) {
-      for (const stage of ["从官方仓库下载提交", "校验 Git 提交和应用材料", "安装依赖并构建应用", "启用已确认的版本", "安装完成"]) {
-        expect(stdout.split("\n").filter(line => line.startsWith(`[${name}] ${stage}`))).toHaveLength(1);
-      }
-    }
   } finally { releaseStream.resolve(); model.stop(true); await instance.dispose(); }
 });
 

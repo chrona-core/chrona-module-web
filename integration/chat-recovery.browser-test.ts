@@ -76,6 +76,50 @@ test("[JOURNEY-005] [WEB-040] Today opens real approvals, diagnostics, notificat
   await expect(page.getByRole("alert").filter({ hasText: /Chat service unavailable/i })).toBeVisible();
 });
 
+test("[WEB-025] [WEB-033] Web keeps a registered file transfer private while serving authenticated files and owner tools", async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  const api = `${instance.origin}/api/web`;
+  const privateTool = "file-transfer";
+  const file = `${api}/pages/chat/main/file`;
+  expect((await page.request.get(`${file}?ref=chat/example`)).status()).toBe(401);
+  await readJson(await page.request.post(`${api}/auth/setup`, { headers: { Authorization: `Bearer ${setupKey}` }, data: { password } }));
+  const registered = `${api}/pages/chat/main`;
+  await expect.poll(async () => (await page.request.get(registered)).status()).toBe(200);
+  const entry = await readJson<{ revision: string; transfer: { tool: string } }>(await page.request.get(registered));
+  expect(entry.transfer).toEqual({ tool: privateTool });
+  const registration = { module: "chat", id: "main", revision: entry.revision };
+  const call = (target: unknown, args: unknown = {}) => page.request.post(`${api}/call`, { data: { target, args, page: registration } });
+  const denied = await call("chat.file-transfer", { action: "read", ref: "chat/example" });
+  expect(denied.status()).toBe(409);
+  await expect(denied.json()).resolves.toMatchObject({ code: "page_revision_changed" });
+  const routed = await call({ moduleId: instance.modules.get("chat")!.id, tool: privateTool }, { action: "read", ref: "chat/example" });
+  expect(routed.status()).toBe(404);
+  const created = await readJson<{ json: string }>(await call("chat.create", { requestKey: "private-file-page", providerId, emptyTools: true }));
+  const { id } = JSON.parse(created.json) as { id: string };
+  const query = new URLSearchParams({ revision: entry.revision, ref: `chat/${id}`, name: picture.name });
+  const bytes = Buffer.from(picture.base64, "base64");
+  await readJson(await page.request.post(`${file}?${query}`, { headers: { "content-type": picture.mime }, data: bytes }));
+  const read = await readJson<{ json: string }>(await call("chat.read", { id }));
+  const conversation = JSON.parse(read.json) as Conversation;
+  const asset = conversation.attachments[0];
+  expect(asset?.name).toBe(picture.name);
+  query.set("ref", `chat/${id}/${asset!.id}`);
+  query.delete("name");
+  const download = await page.request.get(`${file}?${query}`);
+  expect(download.ok()).toBe(true);
+  expect(await download.body()).toEqual(bytes);
+  const wrongOwner = new URLSearchParams(query);
+  wrongOwner.set("ref", `file-viewer/${asset!.id}`);
+  expect((await page.request.get(`${file}?${wrongOwner}`)).status()).toBe(400);
+  const stale = new URLSearchParams(query);
+  stale.set("revision", "stale");
+  expect((await page.request.get(`${file}?${stale}`)).status()).toBe(409);
+  await expect(instance.registerAsChat({ id: "private-tool", title: "Private tool", tools: [privateTool],
+    javascript: "export default function Page() { return null; }" })).rejects.toMatchObject({
+    code: "failed", message: expect.stringContaining("应用没有可供 Web 调用的工具 file-transfer"),
+  });
+});
+
 for (const viewport of viewports) {
   test(`[JOURNEY-004] [WEB-054] [KERNEL-203] E02 restores a registered Chat conversation and its receipts at ${viewport.width}×${viewport.height}`, async ({ page, context, browser }) => {
     test.setTimeout(100_000);

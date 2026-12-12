@@ -104,13 +104,13 @@ const module = await startModule(launch, { stubs: Object.fromEntries([
       return { admission: { visibility: settingsVisibility }, inputSchema: { properties: { action: { type: "string" } } }, source: { hash: "h" } };
     }
     const tools = [
-      ...[{ target: "files.list", description: "List", inputSchema: { type: "object", properties: { path: { type: "string" } }, required: [] }, idempotent: true },
-        { target: "files.file-transfer", description: "File transfer", inputSchema: { type: "object", properties: { action: { type: "string" }, ref: { type: "string" } }, required: ["action", "ref"] }, idempotent: false },
-        { target: "files.read-image", description: "Read image", inputSchema: { type: "object", properties: { ref: { type: "string" } }, required: ["ref"] }, idempotent: true },
-        { target: "files.delete", description: "Delete", inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] }, idempotent: false }]
+      ...[{ target: "files.list", visibility: ["owner"], description: "List", inputSchema: { type: "object", properties: { path: { type: "string" } }, required: [] }, idempotent: true },
+        { target: "files.file-transfer", visibility: ["modules"], agentCallable: false, description: "File transfer", inputSchema: { type: "object", properties: { action: { type: "string" }, ref: { type: "string" } }, required: ["action", "ref"] }, idempotent: false },
+        { target: "files.read-image", visibility: ["owner"], description: "Read image", inputSchema: { type: "object", properties: { ref: { type: "string" } }, required: ["ref"] }, idempotent: true },
+        { target: "files.delete", visibility: ["owner"], description: "Delete", inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] }, idempotent: false }]
         .map(tool => ({ ...tool, moduleId: "m-files", hash: "h", inputSchema: { ...tool.inputSchema, description: filesDescription } })),
-      { target: "chat.list", moduleId: "m-chat", hash: "h", inputSchema: { type: "object", properties: { path: { type: "string" } }, required: [] }, idempotent: true },
-      { target: { moduleId: "m-p", tool: "get" }, label: "planning.get", moduleId: "m-p", hash: "h", inputSchema: { type: "object", properties: {}, required: [] }, idempotent: true },
+      { target: "chat.list", visibility: ["owner"], moduleId: "m-chat", hash: "h", inputSchema: { type: "object", properties: { path: { type: "string" } }, required: [] }, idempotent: true },
+      { target: { moduleId: "m-p", tool: "get" }, label: "planning.get", visibility: ["owner"], moduleId: "m-p", hash: "h", inputSchema: { type: "object", properties: {}, required: [] }, idempotent: true },
       { target: "modules.list", inputSchema: { type: "object", properties: {} } },
       ...["notify.list", "notify.counts", "notify.settings", "notify.activity", "pi.settings"].map(target => ({ target, moduleId: target.split(".")[0] })),
       ...(args.audience === "user" ? [] : [{ target: "agent.run", moduleId: "agent" }]),

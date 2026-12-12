@@ -255,7 +255,7 @@ async function onboardingStore(tool: "catalog" | "install", args: Args) {
 async function moduleCall(body: Args) {
   const args = (body.args ?? {}) as Args;
   // Conversations, approvals and app records have their own routes above.
-  if (typeof body.target === "object" && body.target !== null) {
+  if (typeof body.target === "object" && body.target !== null && !body.page) {
     const target = z.object({ moduleId: z.string().min(1), tool: z.string().regex(/^[a-z][a-z0-9-]{1,40}$/) }).strict().parse(body.target);
     const tool = await userTool(target);
     return applicationCall(tool.target, args, { expectedTarget: { moduleId: target.moduleId } });
@@ -266,7 +266,10 @@ async function moduleCall(body: Args) {
   if (body.page && typeof body.page === "object") {
     const ref = body.page as { module: string; id: string; revision: string };
     const pageChanged = () => Object.assign(new Error("页面或工具已变化，请重新打开页面"), { code: "page_revision_changed" });
-    const page = await pages.binding(ref.module, ref.id, ref.revision);
+    const page = await pages.binding(ref.module, ref.id, ref.revision).catch((error: unknown) => {
+      if ((error as { code?: string }).code === "conflict") throw pageChanged();
+      throw error;
+    });
     const pageReadyMs = performance.now() - started;
     if (!page || !matchesPageTool(page, target)) throw pageChanged();
     try { return await pageCall(target, args, { moduleId: page.moduleId, hash: page.hash }, { started, startedAt, pageReadyMs }); }

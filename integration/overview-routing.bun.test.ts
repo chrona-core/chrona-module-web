@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import "../../Chrona/packages/kernel/src/modules/module-effects";
-import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { moduleManifestSchema } from "@chrona/contracts/steward";
 import { createScriptSandbox } from "../../Chrona/packages/host/src/runtime/script-sandbox";
@@ -34,16 +34,12 @@ test("web.today routes through the real web and notify modules without recursion
         await cp(join(source, path), target);
       }
       await seedTestModuleRelease(resources, name);
-      if (name === "web") {
-        const modules = join(destination, "node_modules");
-        await mkdir(modules);
-        const { symlink } = await import("node:fs/promises");
-        const { dependencies, devDependencies } = await Bun.file(join(source, "package.json")).json();
-        for (const dependency of Object.keys({ ...dependencies, ...devDependencies })) {
-          const target = join(modules, dependency);
-          await mkdir(dirname(target), { recursive: true });
-          await symlink(join(source, "node_modules", dependency), target);
-        }
+      const modules = join(destination, "node_modules");
+      const { dependencies, devDependencies } = await Bun.file(join(source, "package.json")).json();
+      for (const dependency of Object.keys({ ...dependencies, ...devDependencies })) {
+        const target = join(modules, dependency);
+        await mkdir(dirname(target), { recursive: true });
+        await symlink(join(source, "node_modules", dependency), target);
       }
       ports.packages = testReleasePackages(resources);
       const release = await resolveExternalRelease(ports, name);

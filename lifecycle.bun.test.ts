@@ -12,7 +12,7 @@ const input = { id: "main", title: "页面", javascript: "export default functio
 async function fixture() {
   const dataDir = await mkdtemp("/tmp/chrona-pages-"); dirs.push(dataDir);
   const modules: ModuleState[] = [{ id: "alpha-id", name: "alpha", status: "active", activeHash: "a" }];
-  const tools = new Map<string, PageTool>([["read", { moduleId: "alpha-id", inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } }]]);
+  const tools = new Map<string, PageTool>([["read", { visibility: ["owner"], moduleId: "alpha-id", inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } }]]);
   const deps = { dataDir, modules: async () => modules, tools: async () => tools };
   return { modules, tools, deps, pages: createPages(deps), caller: { kind: "module", module: "alpha", moduleId: "alpha-id", hash: "a" } };
 }

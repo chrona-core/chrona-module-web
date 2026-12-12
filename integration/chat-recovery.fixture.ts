@@ -297,6 +297,12 @@ export async function createChatRecoveryInstance({ withNotify = false, mailCerti
       closeEvents?.();
       return reconnect.resolve;
     },
+    async registerAsChat(definition: Record<string, unknown>) {
+      const chat = modules.get("chat")!;
+      const web = modules.get("web")!;
+      return callSync(ports, { ...kernelOrigin(workspaceId), caller: { kind: "module", module: "chat", moduleId: chat.id, hash: chat.hash } },
+        { moduleId: web.id, tool: "page-set" }, definition);
+    },
     async seedToday() {
       const approval = await createApprovals({ db, workspaceId, now: ports.now }).create({ action: "modify_external",
         title: "Review the proposed change", detail: "Today fixture approval", preview: "Inspect the change", payload: {} });

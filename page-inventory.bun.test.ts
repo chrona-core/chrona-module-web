@@ -10,7 +10,7 @@ const input = { id: "main", title: "Page", tools: ["read"], javascript };
 async function fixture(register = true) {
   const dataDir = await mkdtemp("/tmp/chrona-page-inventory-"); dirs.push(dataDir);
   const modules: ModuleState[] = ["alpha", "beta"].map(name => ({ id: `${name}-id`, name, status: "active", activeHash: "approved" }));
-  const tools = (module: string) => new Map<string, PageTool>([["read", { inputSchema: {}, moduleId: `${module}-id` }]]);
+  const tools = (module: string) => new Map<string, PageTool>([["read", { visibility: ["owner"], inputSchema: {}, moduleId: `${module}-id` }]]);
   const state = { discoveries: 0, moduleReads: 0, filteredReads: 0, fail: false, filteredFailure: false, moduleFailure: false,
     inventory: modules.map(module => ({ ...tools(module.name).get("read")!, target: `${module.name}.read` })) };
   const deps: Deps = { dataDir,
@@ -152,7 +152,7 @@ test("complete module inventory alone controls pruning even when tool discovery 
   expect(await f.pages.list()).toEqual([]);
   const saved = JSON.parse(await readFile(`${f.dataDir}/pages-v5.json`, "utf8"));
   expect(saved.pages).toHaveLength(4);
-  f.state.inventory = [{ target: "beta.read", inputSchema: {}, moduleId: "beta-id" }];
+  f.state.inventory = [{ target: "beta.read", visibility: ["owner"], inputSchema: {}, moduleId: "beta-id" }];
   expect(await createPages(f.deps).list()).toHaveLength(2);
 });
 
@@ -194,7 +194,7 @@ test("Web page wiring reads the callable tool directory through its existing SDK
       if (target !== "modules.tools") throw new Error(`Unexpected ${target}`);
       expect(args.audience).toBeUndefined();
       const item = (module: string) => ({ target: { moduleId: `${module}-id`, tool: "read" }, label: `${module}.read`,
-        moduleId: `${module}-id`, inputSchema: {} });
+        moduleId: `${module}-id`, visibility: ["owner"], inputSchema: {} });
       if (args.query) return { items: [item(String(args.query))], nextCursor: null };
       return args.cursor ? { items: [item("beta")], nextCursor: null } : { items: [item("alpha")], nextCursor: "tools-next" };
     },
@@ -237,7 +237,7 @@ test("unrelated oversized inventory falls back to current filtered discovery onc
   f.deps.toolInventory = async () => { f.state.discoveries++; throw new Error("A list item exceeds the output bound"); };
   expect(await f.pages.list()).toHaveLength(4);
   expect(f.state).toMatchObject({ discoveries: 1, filteredReads: 2 });
-  f.deps.tools = async module => new Map([["read", { inputSchema: { description: "Updated read description" }, moduleId: `${module}-id` }]]);
+  f.deps.tools = async module => new Map([["read", { visibility: ["owner"], inputSchema: { description: "Updated read description" }, moduleId: `${module}-id` }]]);
   expect(await f.pages.list()).toHaveLength(4);
   expect(f.state.discoveries).toBe(2);
   f.deps.tools = async () => new Map();

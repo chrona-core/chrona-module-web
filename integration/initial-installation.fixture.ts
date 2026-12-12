@@ -19,7 +19,7 @@ async function copyRelease(resources: string, name: string, source: string) {
   }
 }
 
-export async function prepareReleases(root: string, resources: string, additional: Record<string, string> = {}, notifyCallback?: string, moduleCa?: string) {
+export async function prepareReleases(root: string, resources: string, additional: Record<string, string> = {}, notifyCallback?: string, moduleCa?: string, gitReleases: Record<string, string> = {}) {
   const releases = { web: webRoot, ...additional };
   for (const [name, source] of Object.entries(releases)) await copyRelease(resources, name, source);
   if (notifyCallback) {
@@ -37,14 +37,18 @@ export async function prepareReleases(root: string, resources: string, additiona
 
   for (const name of Object.keys(additional)) await seedTestModuleRelease(resources, name);
 
-  // This adapter is reached only by the native package installer. All other Bun commands run normally.
+  // The native installer reuses the exact locked fixture packages. Git release builds use Bun's shell to retain access to this launcher.
   const bin = join(root, "bin");
   await mkdir(bin);
   const script = `#!/bin/sh
 if [ "$1" = install ]; then
-  exec ${quote(process.execPath)} --no-env-file ${quote(join(import.meta.dir, "offline-web-dependencies.fixture.ts"))} ${quote(resources)} ${quote(JSON.stringify(releases))}
+  exec ${quote(process.execPath)} --no-env-file ${quote(join(import.meta.dir, "offline-web-dependencies.fixture.ts"))} ${quote(resources)} ${quote(JSON.stringify(releases))} ${quote(JSON.stringify(gitReleases))}
 fi
 ${moduleCa ? `export NODE_EXTRA_CA_CERTS=${quote(moduleCa)}` : ""}
+${Object.keys(gitReleases).length ? `if [ "$1" = run ] && [ "$2" = build ]; then
+  shift
+  exec ${quote(process.execPath)} run --shell=bun "$@"
+fi` : ""}
 exec ${quote(process.execPath)} "$@"
 `;
   await writeFile(join(bin, "bun"), script, { mode: 0o700 });
@@ -71,14 +75,18 @@ export async function createInitialInstallationInstance(prefix = "chrona-e01-", 
   const currentPort = () => Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response() });
   return {
     root, dataDir, origin,
-    async prepareReleases(additional?: Record<string, string>, notifyCallback?: string, moduleCa?: string) {
-      const hashes = await prepareReleases(root, resources, additional, notifyCallback, moduleCa);
+    async prepareReleases(additional?: Record<string, string>, notifyCallback?: string, moduleCa?: string, gitReleases?: Record<string, string>) {
+      const hashes = await prepareReleases(root, resources, additional, notifyCallback, moduleCa, gitReleases);
       env.PATH = [join(root, "bin"), env.PATH].join(delimiter);
       return hashes;
     },
     async prepareSetup() {
       const setup = join(root, "resources");
-      await mkdir(setup, { recursive: true });
+      const packagedSetup = join(setup, "setup");
+      await mkdir(packagedSetup, { recursive: true });
+      for (const file of ["setup.mjs", "catalog.json"]) {
+        await copyFile(resolve(import.meta.dir, "../../chrona-module-setup", file), join(packagedSetup, file));
+      }
       await cp(resolve(import.meta.dir, "../../Chrona/packages/app-sdk"), join(root, "resources", "module-sdk"), { recursive: true });
       await mkdir(join(root, "resources", "prisma"));
       await symlink(cliMigrationsDir, join(root, "resources", "prisma", "migrations"), "dir");
@@ -86,34 +94,6 @@ export async function createInitialInstallationInstance(prefix = "chrona-e01-", 
       const guardian = `chrona-process-guardian${process.platform === "win32" ? ".exe" : ""}`;
       env.CHRONA_PROCESS_HELPER = process.env.CHRONA_PROCESS_HELPER ?? resolve(import.meta.dir, `../../Chrona/packages/process/bin/${platform}/${guardian}`);
       env.CHRONA_RESOURCE_DIR = setup;
-    },
-    async prepareGitSetup() {
-      const git = Bun.which("git")!;
-      const sources: Record<string, string> = {};
-      const pins: Record<string, string> = {};
-      for (const name of ["web", "store"]) {
-        const cwd = join(resources, name);
-        const run = (...args: string[]) => {
-          const child = Bun.spawnSync([git, "-c", "user.name=Chrona Fixture", "-c", "user.email=fixture@example.invalid", ...args], { cwd });
-          if (child.exitCode !== 0) throw new Error(child.stderr.toString());
-          return child.stdout.toString().trim();
-        };
-        run("init", "--template=", "--initial-branch=main");
-        run("add", "--force", ".");
-        run("commit", "-m", `Pinned ${name} fixture`);
-        pins[name] = run("rev-parse", "HEAD");
-        sources[`https://github.com/chrona-core/chrona-module-${name}.git`] = cwd;
-      }
-      await Bun.write(join(root, "resources", "setup-pins.json"), JSON.stringify(pins));
-      const script = join(root, "fixture-git.ts");
-      await Bun.write(script, `
-const sources = ${JSON.stringify(sources)};
-const args = process.argv.slice(2).map(arg => sources[arg] ?? arg);
-const git = Bun.spawn([${JSON.stringify(git)}, ...args], { stdin: "inherit", stdout: "inherit", stderr: "inherit" });
-process.exit(await git.exited);
-`);
-      await writeFile(join(root, "bin", "git"), `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(script)} "$@"\n`, { mode: 0o700 });
-      return pins;
     },
     async refreshRelease(name: string, source: string) {
       await copyRelease(resources, name, source);
@@ -149,6 +129,33 @@ process.exit(await git.exited);
           return result;
         },
       };
+    },
+    startInteractiveSetup(answers: readonly [prompt: string, answer: string][]) {
+      const decoder = new TextDecoder();
+      const link = Promise.withResolvers<string | undefined>();
+      let output = "", offset = 0, next = 0;
+      const child = Bun.spawn([process.execPath, "--no-env-file", resolve(import.meta.dir, "../../Chrona/apps/cli/src/bun-entry.ts"),
+        "setup", "--no-open"], { cwd: root, env, timeout: 100_000, killSignal: "SIGKILL", terminal: { cols: 160, data(terminal, bytes) {
+        output += decoder.decode(bytes, { stream: true });
+        const answer = answers[next];
+        if (answer) {
+          const promptAt = output.indexOf(answer[0], offset);
+          if (promptAt !== -1) {
+            offset = promptAt + answer[0].length;
+            next++;
+            terminal.write(`${answer[1]}\r`);
+          }
+        }
+        const issued = output.split(/\r?\n/).slice(0, -1).find(line => line.startsWith(`${origin}/`) && line.includes("#setup="));
+        if (issued) link.resolve(issued);
+      } } });
+      children.push(child);
+      const result = child.exited.then(code => {
+        child.terminal?.close();
+        link.resolve(undefined);
+        return { code, output };
+      });
+      return { setupLink: link.promise, result, stop() { child.kill("SIGTERM"); return result; } };
     },
     cli(...args: string[]) {
       const { child, result } = spawnCli(root, env, "bun-entry.ts", ...args);

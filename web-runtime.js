@@ -6644,10 +6644,13 @@ function toolContracts(page, tools) {
     const tool = tools.get(name);
     if (!tool || tool.moduleId !== page.moduleId)
       throw fail(`\u5E94\u7528\u6CA1\u6709\u53EF\u4F9B Web \u8C03\u7528\u7684\u5DE5\u5177 ${name}`, "conflict");
+    const transfer = page.transfer?.tool === name;
+    if (transfer ? tool.visibility?.length !== 1 || tool.visibility[0] !== "modules" || tool.agentCallable !== false : !tool.visibility?.includes("owner"))
+      throw fail(`\u5E94\u7528\u6CA1\u6709\u53EF\u4F9B Web \u8C03\u7528\u7684\u5DE5\u5177 ${name}`, "conflict");
     const ref = tool.inputSchema.properties?.ref;
     if (page.content?.tool === name && (!ref || typeof ref !== "object" || !("type" in ref) || ref.type !== "string" || tool.inputSchema.required?.some((key) => key !== "ref")))
       throw fail(`\u5185\u5BB9\u5DE5\u5177 ${name} \u5FC5\u987B\u63A5\u53D7 {ref}\uFF0C\u4E0D\u80FD\u8981\u6C42\u5176\u4ED6\u53C2\u6570`, "conflict");
-    if (page.transfer?.tool === name && (!ref || typeof ref !== "object" || !("type" in ref) || ref.type !== "string" || !tool.inputSchema.properties?.action || tool.inputSchema.required?.some((key) => key !== "ref" && key !== "action") || page.tools.includes(name) || page.content?.tool === name)) {
+    if (transfer && (!ref || typeof ref !== "object" || !("type" in ref) || ref.type !== "string" || !tool.inputSchema.properties?.action || tool.inputSchema.required?.some((key) => key !== "ref" && key !== "action") || page.tools.includes(name) || page.content?.tool === name)) {
       throw fail(`File transfer tool ${name} must accept {action, ref} and be separate from browser-callable tools`, "conflict");
     }
     return [name, fingerprint(tool.inputSchema)];
@@ -6839,7 +6842,10 @@ function createPages(deps) {
       return read(() => activePage(module, id));
     },
     binding(module, id, revision) {
-      return read(async () => (await load()).find((page) => page.module === module && page.id === id && page.revision === revision));
+      return read(async () => {
+        const page = await activePage(module, id);
+        return page?.revision === revision ? page : null;
+      });
     },
     vendor(bundle, name) {
       return read(async () => {
@@ -10062,7 +10068,7 @@ async function onboardingStore(tool, args) {
 }
 async function moduleCall(body) {
   const args = body.args ?? {};
-  if (typeof body.target === "object" && body.target !== null) {
+  if (typeof body.target === "object" && body.target !== null && !body.page) {
     const target = object({ moduleId: string2().min(1), tool: string2().regex(/^[a-z][a-z0-9-]{1,40}$/) }).strict().parse(body.target);
     const tool = await userTool(target);
     return applicationCall(tool.target, args, { expectedTarget: { moduleId: target.moduleId } });
@@ -10074,7 +10080,11 @@ async function moduleCall(body) {
   if (body.page && typeof body.page === "object") {
     const ref = body.page;
     const pageChanged = () => Object.assign(new Error("\u9875\u9762\u6216\u5DE5\u5177\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u9875\u9762"), { code: "page_revision_changed" });
-    const page = await pages.binding(ref.module, ref.id, ref.revision);
+    const page = await pages.binding(ref.module, ref.id, ref.revision).catch((error) => {
+      if (error.code === "conflict")
+        throw pageChanged();
+      throw error;
+    });
     const pageReadyMs = performance.now() - started;
     if (!page || !matchesPageTool(page, target))
       throw pageChanged();

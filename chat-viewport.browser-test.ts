@@ -6,7 +6,7 @@ import { createRegistrationTest } from './registration-test';
 
 const root = import.meta.dir;
 const chat = join(root, '../chrona-module-chat/dist');
-const registered = { module: 'chat', moduleId: 'chat', id: 'main', title: 'Chat', layout: 'workspace', revision: '1', hash: 'fixture', hasStyle: true, transfer: { tool: 'file-transfer' }, tools: ['catalog', 'list', 'read', 'project', 'browse-directories', 'draft', 'execute'], keyed: [], props: {} };
+const registered = { module: 'chat', moduleId: 'chat', id: 'main', title: 'Chat', layout: 'workspace', revision: '1', hash: 'fixture', hasStyle: true, content: { tool: 'attachment-content' }, transfer: { tool: 'file-transfer' }, tools: ['catalog', 'list', 'read', 'project', 'browse-directories', 'draft', 'execute'], keyed: [], props: {} };
 const transcript = [
   { kind: 'tool', tool: 'fixture.read', callId: 'read', args: JSON.stringify({ command: 'read example.txt\n  --check' }) },
   { kind: 'result', tool: 'fixture.read', callId: 'read', text: 'Expanded output\n'.repeat(40) },

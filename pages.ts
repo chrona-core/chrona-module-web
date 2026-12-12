@@ -11,7 +11,7 @@ export { vendorJavascriptFile } from "./page-resources";
 export type Caller = { kind: string; module?: string; moduleId?: string; hash?: string };
 export type ModuleState = { id: string; name: string; status: string; activeHash: string | null };
 type Schema = { properties?: Record<string, unknown>; required?: string[]; [key: string]: unknown };
-export type PageTool = { inputSchema: Schema; moduleId: string };
+export type PageTool = { inputSchema: Schema; moduleId: string; visibility?: readonly string[]; agentCallable?: boolean };
 export type Deps = { dataDir: string; moduleDir?: string; modules: () => Promise<ModuleState[]>; tools: (module: string) => Promise<Map<string, PageTool>>; toolInventory?: () => Promise<(PageTool & { target: string | { moduleId: string; tool: string }; label?: string })[]>; now?: () => Date };
 const slug = z.string().regex(/^[a-z][a-z0-9-]{0,40}$/);
 const pageMatch = z.discriminatedUnion("slot", [
@@ -120,9 +120,12 @@ function toolContracts(page: Pick<PageRecord, "moduleId" | "tools" | "content" |
   return Object.fromEntries(pageToolNames(page).map(name => {
     const tool = tools.get(name);
     if (!tool || tool.moduleId !== page.moduleId) throw fail(`应用没有可供 Web 调用的工具 ${name}`, "conflict");
+    const transfer = page.transfer?.tool === name;
+    if (transfer ? tool.visibility?.length !== 1 || tool.visibility[0] !== "modules" || tool.agentCallable !== false
+      : !tool.visibility?.includes("owner")) throw fail(`应用没有可供 Web 调用的工具 ${name}`, "conflict");
     const ref = tool.inputSchema.properties?.ref;
     if (page.content?.tool === name && (!ref || typeof ref !== "object" || !("type" in ref) || ref.type !== "string" || tool.inputSchema.required?.some(key => key !== "ref"))) throw fail(`内容工具 ${name} 必须接受 {ref}，不能要求其他参数`, "conflict");
-    if (page.transfer?.tool === name && (!ref || typeof ref !== "object" || !("type" in ref) || ref.type !== "string" || !tool.inputSchema.properties?.action ||
+    if (transfer && (!ref || typeof ref !== "object" || !("type" in ref) || ref.type !== "string" || !tool.inputSchema.properties?.action ||
       tool.inputSchema.required?.some(key => key !== "ref" && key !== "action") || page.tools.includes(name) || page.content?.tool === name)) {
       throw fail(`File transfer tool ${name} must accept {action, ref} and be separate from browser-callable tools`, "conflict");
     }
@@ -254,9 +257,10 @@ export function createPages(deps: Deps) {
       return { ...metadata, ...await resources.readAll(assets) };
     }); },
     getActive(module: string, id: string) { return read(() => activePage(module, id)); },
-    // The kernel checks the admitted target hash at delivery. A removed/replaced registration has no binding.
-    binding(module: string, id: string, revision: string) { return read(async () =>
-      (await load()).find(page => page.module === module && page.id === id && page.revision === revision)); },
+    binding(module: string, id: string, revision: string) { return read(async () => {
+      const page = await activePage(module, id);
+      return page?.revision === revision ? page : null;
+    }); },
     vendor(bundle: string, name: string) { return read(async () => {
       const states = await modules(), tools = listTools(deps);
       for (const page of await load()) {
