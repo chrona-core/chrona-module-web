@@ -30,7 +30,7 @@ const fileViewer = join(root, '../chrona-module-file-viewer/dist');
 const filePage = { module: 'file-viewer', moduleId: 'file-viewer', id: 'preview', title: 'File preview', layout: 'document', surface: 'modal', match: { slot: 'chat.file-preview' }, revision: '1', hash: 'fixture', hasVendorJavascript: true, tools: [], keyed: [], props: {} };
 const mermaid = join(root, '../chrona-module-mermaid/dist');
 const diagram = 'graph TD\n  A[Start] --> B[Finish]';
-test('[WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069] Chat preserves viewport, task and conversation behavior', async ({ page }, testInfo) => {
+test('[CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069] Chat preserves viewport, task and conversation behavior', async ({ page }, testInfo) => {
   const registration = await createRegistrationTest(join(mermaid, '../index.ts'));
   const renderers = await (async () => {
     try {
@@ -60,7 +60,7 @@ test('[WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069] Chat preserves viewp
   const supplementReceipt = Promise.withResolvers<void>();
   const bothSupplements = Promise.withResolvers<void>();
   const supplements: { key: string; kind: string; input: { runId: string; text: string } }[] = [];
-  const streamConversation = () => ({ ...conversation, id: 'stream', messages: [], active: {
+  const streamConversation = () => ({ ...conversation, id: 'stream', messages: conversation.messages.slice(0, 48), active: {
     runId: 'live-tool', providerId: 'pi', transcript: [{ kind: 'tool', tool: 'bash', callId: 'live-command', args: '{"command":"fixture"}', output: toolOutput }],
   } });
   let toolOutput: string | undefined;
@@ -426,6 +426,24 @@ test('[WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069] Chat preserves viewp
         await page.waitForSelector('.chat-composer', { state: "attached" });
         await page.waitForFunction(([language, mode]) => document.documentElement.lang === language && document.documentElement.dataset.theme === mode, [lang, theme]);
         const welcomeDraft = page.locator('.chat-welcome textarea');
+        assert.equal(await page.locator('.chat-prompts').count(), 0);
+        await page.evaluate(() => document.fonts.ready);
+        assert(await page.locator('.composer-actions').evaluate(row => {
+          const buttons = [...row.querySelectorAll(':scope > button')];
+          const fits = row.scrollWidth <= row.clientWidth + 1 && buttons.length >= 3 && buttons.every(button => Math.abs(button.getBoundingClientRect().top - buttons[0].getBoundingClientRect().top) < 3);
+          if (!fits) throw new Error(JSON.stringify([row.clientWidth, row.scrollWidth, ...buttons.map(b => [b.className, b.offsetTop, b.offsetWidth])]));
+          return fits;
+        }), 'Composer buttons stay on one row at ' + width);
+        if (!en && theme === 'light') {
+          await page.screenshot({ path: testInfo.outputPath('welcome-' + width + '.png') });
+          if (width === 1440) await page.keyboard.press('Control+k');
+          else await page.getByRole('button', { name: '搜索应用和设置' }).click();
+          const dialog = page.getByRole('dialog', { name: '搜索应用和设置' });
+          await dialog.locator('input').fill('API');
+          assert.equal(await dialog.getByRole('link').getAttribute('href'), '/settings/providers');
+          await page.keyboard.press('Escape');
+          await dialog.waitFor({ state: 'hidden' });
+        }
         await welcomeDraft.fill('W'.repeat(400));
         assert(await page.locator('.chat-welcome .renderer-composer').evaluate(composer => {
           const bounds = composer.getBoundingClientRect();
@@ -586,12 +604,26 @@ test('[WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069] Chat preserves viewp
     await page.keyboard.press('Escape');
     await imageDialog.waitFor({ state: 'hidden' });
     const input = '.chat-composer textarea';
-    await page.locator(input).fill('Draft survives navigation');
+    const historyChanges = await page.locator('.chat-thread').evaluateHandle(thread => {
+      let changes = 0;
+      const observer = new MutationObserver(entries => { changes += entries.length; });
+      observer.observe(thread, { childList: true, characterData: true, subtree: true });
+      return () => { observer.disconnect(); return changes; };
+    });
+    await page.locator(input).pressSequentially('Draft survives navigation');
+    assert.equal(await historyChanges.evaluate(stop => stop()), 0, 'typing leaves history DOM intact');
+    await historyChanges.dispose();
+    const reading = page.locator('.chat-scroller .renderer-scroll-area');
+    await reading.evaluate(async el => {
+      el.scrollTop = 360;
+      await new Promise(resolve => el.addEventListener('scroll', resolve, { once: true }));
+    });
     await page.click('button[title="Pinned focus"]');
     await page.waitForSelector('.chat-welcome .chat-composer', { state: "attached" });
     assert.equal(await page.$('.chat-provider-hud'), null);
     await page.click('button[title="Long conversation"]');
     await page.waitForFunction(selector => document.querySelector<HTMLTextAreaElement>(selector)?.value === 'Draft survives navigation', input);
+    assert.equal(await reading.evaluate(el => el.scrollTop), 360, 'switching back restores the reading position');
     await page.reload();
     await page.waitForFunction(selector => document.querySelector<HTMLTextAreaElement>(selector)?.value === 'Draft survives navigation', input);
     await page.click('.chat-composer button[aria-label="发送"]');
@@ -609,9 +641,23 @@ test('[WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069] Chat preserves viewp
     await page.goto(new URL('/chat?conversation=stream', server.url).href);
     await page.getByRole('button', { name: /bash fixture/ }).click();
     await page.getByText('等待工具输出…', { exact: true }).waitFor();
-    toolOutput = 'Partial tool response';
+    const viewport = page.locator('.chat-scroller .renderer-scroll-area');
+    const offset = await viewport.evaluate(async view => {
+      view.scrollTop = view.scrollHeight;
+      await new Promise(requestAnimationFrame);
+      const scrolled = new Promise(resolve => view.addEventListener('scroll', resolve, { once: true }));
+      view.scrollTop -= 24;
+      await scrolled;
+      return view.scrollTop;
+    });
+    assert(offset > 0);
+    toolOutput = 'Partial tool response\nSecond line\nThird line';
     for (const stream of eventStreams) stream.enqueue(encoder.encode(`data: ${JSON.stringify({ ...update, payload: { id: 'stream' } })}\n\n`));
     await page.getByText(toolOutput, { exact: true }).waitFor();
+    await viewport.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await viewport.evaluate(view => view.scrollTop), offset, 'reading position after streaming output');
+    await page.locator('.chat-scroller .scroll-new-content').click();
+    assert(await viewport.evaluate(view => view.scrollHeight - view.clientHeight - view.scrollTop <= 1));
     const toolBlock = page.locator('.chat-trace .ui-code').filter({ hasText: toolOutput });
     const copyButton = toolBlock.getByRole('button', { name: '复制内容', exact: true });
     await copyButton.focus();

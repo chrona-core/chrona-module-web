@@ -394,7 +394,11 @@ export type ComposerProps = { hint?: string; footnote?: string; disabled?: boole
 export declare function Composer(props: ComposerProps & { children?: ReactNode }): ReactNode;
 export type PanelProps = { tone?: "default" | "question" | "muted" };
 export declare function Panel(props: PanelProps & { children?: ReactNode }): ReactNode;
-export type ScrollAreaProps = { label?: string; follow?: boolean };
+export type ScrollAreaProps = {
+  label?: string; follow?: boolean;
+  initialScrollTop?: number;
+  onLeave?: (scrollTop: number | undefined) => void;
+};
 export declare function ScrollArea(props: ScrollAreaProps & { children?: ReactNode }): ReactNode;
 export type MessageProps = { author: string; time?: string; tone?: "default" | "user" | "notice"; actions?: ReactNode };
 export declare function Message(props: MessageProps & { children?: ReactNode }): ReactNode;

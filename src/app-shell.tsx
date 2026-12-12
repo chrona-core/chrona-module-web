@@ -1,12 +1,15 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { CircleUser, House, Grid2X2, MessageCircle, Settings2, PanelLeftClose, PanelLeftOpen, Monitor, Moon, Sun, Cpu } from "lucide-react";
+import { Search, CircleUser, House, Grid2X2, MessageCircle, Settings2, PanelLeftClose, PanelLeftOpen, Monitor, Moon, Sun, Cpu } from "lucide-react";
 import { Menu } from "@base-ui/react/menu";
 import { Tooltip } from "@base-ui/react/tooltip";
-import { Button } from "./controls";
-import { useTranslation } from "./locale";
+import { Button, ControlInput } from "./controls";
+import { Dialog } from "./overlays";
+import { navigate } from "./router";
+import { ItemRow } from "./steward-ui";
+import { useLocale, useTranslation } from "./locale";
 import { LanguageSelect } from "./language-select";
-import { PinnedApps, PinnedAppsDialog, shortcutTarget, usePinnedApps } from "./pinned-apps";
-import { type RegisteredPage } from "./system/registered-pages";
+import { isCore, PinnedApps, PinnedAppsDialog, shortcutTarget, usePinnedApps } from "./pinned-apps";
+import { localizePage, pageHref, pageIcon, type RegisteredPage } from "./system/registered-pages";
 
 const primaryNavigation = [
   { href: "/", label: "今日", Icon: House },
@@ -15,6 +18,35 @@ const primaryNavigation = [
   { href: "/settings/providers", label: "模型", Icon: Cpu },
 ];
 const mobileNavigation = [...primaryNavigation, { href: "/settings", label: "设置", Icon: Settings2 }];
+function FindPage({ pages, close }: { pages: RegisteredPage[]; close(): void }) {
+  const t = useTranslation();
+  const locale = useLocale();
+  const [query, setQuery] = useState("");
+  const term = query.trim().toLowerCase();
+  const results = [
+    ...[...mobileNavigation, { href: "/activity", label: "系统与活动", Icon: Monitor }].map(item => ({
+      ...item, label: t(item.label), keywords: item.label + (item.href === "/settings/providers" ? " API Provider 模型配置" : ""),
+    })),
+    ...pages.filter(page => !isCore(page)).map(page => ({
+      href: pageHref(page), label: localizePage(page, locale).title, Icon: pageIcon(page.icon), keywords: page.module,
+    })),
+  ].filter(item => [item.label, item.keywords, item.href].some(value => value.toLowerCase().includes(term)));
+  return <Dialog open title={t("搜索应用和设置")} closeLabel={t("关闭")} onClose={close}>
+    <ControlInput autoFocus type="search" aria-label={t("搜索应用和设置")} placeholder={t("搜索应用和设置")} value={query}
+      onChange={event => setQuery(event.target.value)} onKeyDown={event => {
+        if (event.key === "Enter" && !event.nativeEvent.isComposing && results.length) {
+          event.preventDefault();
+          navigate(results[0].href);
+          close();
+        }
+      }} />
+    <div onClick={event => { if ((event.target as Element).closest("a")) close(); }}>
+      {results.map(({ href, label, Icon }) => <ItemRow key={href} href={href} title={label} icon={<Icon size={16} />} />)}
+      {!results.length && <p className="muted" role="status">{t("没有匹配结果。")}</p>}
+    </div>
+  </Dialog>;
+}
+
 function activeNavigation(path: string) {
   if (path === "/" || path === "/today") return "/";
   if (path.startsWith("/chat") || path === "/p/chat/main") return "/chat";
@@ -69,10 +101,23 @@ export function AppShell({ authenticated, path, pageTitle, pageActions, layout, 
 }) {
   const t = useTranslation();
   const { active, shortcuts } = usePinnedApps(navigationPages, path);
-  const [compact, setCompact] = useState(() => localStorage.getItem("chrona.navCollapsed") === "true");
+  const [railPreference, setRailPreference] = useState(() => localStorage.getItem("chrona.navCollapsed"));
+  const [finding, setFinding] = useState(false);
+  useEffect(() => {
+    if (!authenticated) return;
+    function openSearch(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k" || event.isComposing || event.defaultPrevented) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      event.preventDefault();
+      setFinding(true);
+    }
+    window.addEventListener("keydown", openSearch);
+    return () => window.removeEventListener("keydown", openSearch);
+  }, [authenticated]);
   const [tabletExpanded, setTabletExpanded] = useState(false);
   const [pinDialogOpen, setPinDialogOpen] = useState(false);
   const current = activeNavigation(path);
+  const compact = railPreference === null ? current === "/chat" : railPreference === "true";
   const title = mobileNavigation.find(item => item.href === current)?.label ?? "系统与活动";
   const context = pageTitle ? `${t("应用")} / ${pageTitle}` : path.startsWith("/modules/") || path === "/settings/providers" ? t(title) : "";
   useEffect(() => { document.title = authenticated ? `${pageTitle ?? t(title)} · Chrona` : "Chrona"; }, [authenticated, pageTitle, title, t]);
@@ -84,13 +129,14 @@ export function AppShell({ authenticated, path, pageTitle, pageActions, layout, 
     const next = !compact;
     try { localStorage.setItem("chrona.navCollapsed", String(next)); }
     catch (error) { console.error(JSON.stringify({ component: "web", event: "rail_save_failed", error: String(error) })); }
-    setCompact(next);
+    setRailPreference(String(next));
   };
-  return <div className={authenticated ? "web-shell-app" : "web-shell-login"} data-compact={compact} data-expanded={tabletExpanded ? "true" : undefined} data-layout={layout}>
+  return <div className={authenticated ? "web-shell-app" : "web-shell-login"} data-compact={compact && !tabletExpanded} data-expanded={tabletExpanded ? "true" : undefined} data-layout={layout}>
     <a className="shell-skip" href="#main">{t("跳到正文")}</a>
     {authenticated && <aside className="shell-rail">
       <a className="shell-brand" href="/" aria-label="Chrona"><House size={18} aria-hidden="true" /><span>Chrona</span></a>
       <Tooltip.Provider delay={300}><nav className="shell-nav" aria-label={t("主导航")}>
+        <button type="button" className="shell-pin-add" aria-label={t("搜索应用和设置")} title={t("搜索应用和设置") + " (Ctrl/⌘ K)"} onClick={() => setFinding(true)}><Search size={17} /><span>{t("搜索应用和设置")}</span></button>
         {primaryNavigation.map(({ href, label, Icon }) => <RailLink key={href} href={href} label={t(label)} Icon={Icon} current={current === href && (!active || href !== "/apps")} />)}
         <PinnedApps pages={navigationPages} active={active} shortcuts={shortcuts} onOpenManage={() => setPinDialogOpen(true)} />
         <div className="shell-nav-footer">
@@ -102,7 +148,9 @@ export function AppShell({ authenticated, path, pageTitle, pageActions, layout, 
     </aside>}
     <header className="shell-header">
       <span className="shell-title">{authenticated ? context : "Chrona"}</span>
-      <div className="shell-actions">{pageActions}<LanguageSelect /><ThemePicker />
+      <div className="shell-actions">{pageActions}
+        {authenticated && <Button className="shell-mobile-search" variant="ghost" size="icon-sm" aria-label={t("搜索应用和设置")} onClick={() => setFinding(true)}><Search size={16} /></Button>}
+        <LanguageSelect /><ThemePicker />
         {authenticated && <Menu.Root><Menu.Trigger className="ui-button" data-variant="ghost" data-size="icon-sm" aria-label={t("导航与账户")} title={t("导航与账户")}><CircleUser size={16} strokeWidth={1.5} aria-hidden="true" /></Menu.Trigger>
           <Menu.Portal><Menu.Positioner align="end" sideOffset={6} className="ui-menu-position"><Menu.Popup className="shell-menu">
             {shortcuts.length > 0 && <div className="shell-menu-label">{t("已固定应用")}</div>}
@@ -123,6 +171,7 @@ export function AppShell({ authenticated, path, pageTitle, pageActions, layout, 
     {authenticated && <nav className="shell-mobile" aria-label={t("主导航")}>
       {mobileNavigation.map(({ href, label, Icon }) => <span key={href}><a href={href} aria-label={t(label)} aria-current={current === href ? "page" : undefined}><Icon size={18} aria-hidden="true" /><span>{t(label)}</span></a></span>)}
     </nav>}
+    {authenticated && finding && <FindPage pages={navigationPages} close={() => setFinding(false)} />}
     {authenticated && <PinnedAppsDialog open={pinDialogOpen} onClose={() => setPinDialogOpen(false)} pages={navigationPages} shortcuts={shortcuts} />}
   </div>;
 }

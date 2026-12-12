@@ -98,11 +98,21 @@ export function Panel({ children, ...props }: Props<PanelProps>) {
   return <div className={`renderer-panel panel-${props.tone ?? "default"}`}>{children}</div>;
 }
 
-export type ScrollAreaProps = { label?: string; follow?: boolean };
+export type ScrollAreaProps = {
+  label?: string; follow?: boolean;
+  initialScrollTop?: number;
+  onLeave?: (scrollTop: number | undefined) => void;
+};
 export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
   const t = useTranslation();
   const viewport = useRef<HTMLDivElement>(null), content = useRef<HTMLDivElement>(null);
-  const saved = useRef({ top: 0, pinned: !!props.follow, height: 0 });
+  const saved = useRef({ top: props.initialScrollTop ?? 0, pinned: !!props.follow && props.initialScrollTop === undefined, height: 0 });
+  const leave = useRef(props.onLeave);
+  useLayoutEffect(() => { leave.current = props.onLeave; });
+  useLayoutEffect(() => () => {
+    const { pinned, top } = saved.current;
+    leave.current?.(pinned ? undefined : top);
+  }, []);
   const [unread, setUnread] = useState(false);
   useLayoutEffect(() => {
     const view = viewport.current!, body = content.current!;
@@ -110,10 +120,12 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
       // Hidden mobile panes keep their DOM, draft and reading position.
       if (!view.clientHeight) return;
       const previous = saved.current;
-      if (props.follow && previous.pinned) view.scrollTop = view.scrollHeight;
-      else view.scrollTop = previous.top;
-      if (props.follow && !previous.pinned && previous.height && body.scrollHeight !== previous.height) setUnread(true);
-      previous.top = view.scrollTop; previous.height = body.scrollHeight;
+      const height = body.scrollHeight;
+      const target = props.follow && previous.pinned ? view.scrollHeight - view.clientHeight : previous.top;
+      if (view.scrollTop !== target) view.scrollTop = target;
+      if (props.follow && !previous.pinned && previous.height && height !== previous.height) setUnread(true);
+      previous.top = view.scrollTop;
+      previous.height = height;
     };
     update();
     const observer = new ResizeObserver(update); observer.observe(body); observer.observe(view);
@@ -129,7 +141,8 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
       // A resize can hide the mobile pane; retain both its offset and follow preference.
       if (!view.clientHeight) return;
       saved.current.top = view.scrollTop;
-      saved.current.pinned = view.scrollHeight - view.clientHeight - view.scrollTop <= 48;
+      // Only tolerate rounding of fractional scroll offsets, not an intentional upward scroll.
+      saved.current.pinned = view.scrollHeight - view.clientHeight - view.scrollTop <= 1;
       if (saved.current.pinned) setUnread(false);
     }}><div ref={content} className="renderer-scroll-content">{children}</div></div>
     {props.follow && unread ? <Button variant="outline" type="button" className="scroll-new-content" onClick={follow}>{t("有新内容 · 跳到最新")}</Button> : null}

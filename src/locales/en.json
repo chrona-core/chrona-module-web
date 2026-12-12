@@ -508,6 +508,8 @@
   "打开工作页面，或管理已安装应用及其设置。": "Open an app or manage your installed apps and their settings.",
   "筛选应用": "Filter apps",
   "搜索应用": "Search apps",
+  "搜索应用和设置": "Search apps and settings",
+  "没有匹配结果。": "No matches found.",
   "名称、标识或说明": "Name, ID, or description",
   "应用状态": "App status",
   "全部状态": "All statuses",

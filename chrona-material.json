@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "source": [
+    ".pi/mcp.json",
     "AGENTS.md",
     "app-overview.bun.test.ts",
     "app-overview.ts",
@@ -200,7 +201,7 @@
     },
     {
       "path": "style.css",
-      "sha256": "904a059e7cb2426c76e72db1dd981db435aed5176340f469181e5b33fe58b9d4",
+      "sha256": "a7f46b3b5dd3e7e5181f0d398c186111bb26ed07f41bbb60960195a15c9cc9d2",
       "executable": false
     },
     {
@@ -214,23 +215,8 @@
       "executable": false
     },
     {
-      "path": "runtime/chunk-6dfdeqhn.js",
-      "sha256": "206a452168441cf815376aea64ac0c3a3694f01533811064c157775ba90c116e",
-      "executable": false
-    },
-    {
-      "path": "runtime/chunk-8b14fd12.js",
-      "sha256": "83d9d2deb69bcb1d99481fd0ead07e8e59762f1696b4ab01c652f365a750666e",
-      "executable": false
-    },
-    {
-      "path": "runtime/chunk-9a8tn0n2.js",
-      "sha256": "efaebbfb341e81f39fe9ad5749508c5642807adefecdddfe60aca2e410425ae6",
-      "executable": false
-    },
-    {
-      "path": "runtime/chunk-brvrryrd.js",
-      "sha256": "a6a92052352aa3ba7937140fa2f154db10990eedd0a79821cdcc3f292e443f70",
+      "path": "runtime/chunk-d05jse2a.js",
+      "sha256": "8357d1423359a5db34f6bf18265e15ed9e1ae06cc88656bad7bf91372d747946",
       "executable": false
     },
     {
@@ -239,13 +225,18 @@
       "executable": false
     },
     {
-      "path": "runtime/chunk-mnkgf8as.js",
-      "sha256": "4a2b85561e031397298b1acd3b0a2d6cd1437071feeba47519dc5023e7f20eec",
+      "path": "runtime/chunk-jghkqfbx.js",
+      "sha256": "84e0af0d509d8c15870002bd54484822fd5e84b8712becc752bab8fb10fb06d9",
       "executable": false
     },
     {
-      "path": "runtime/chunk-r0sygtxy.js",
-      "sha256": "93cfea5e8b4e31b57164baf156a0166cd2551e11b28518e28c65dfa5ac3dfb87",
+      "path": "runtime/chunk-n7tg1sgn.js",
+      "sha256": "8479119b68d60aa9eff38c96893de5af2dc45e0d9761fe575c8d6792d6569516",
+      "executable": false
+    },
+    {
+      "path": "runtime/chunk-r5stt11z.js",
+      "sha256": "44563df8c0bbb95da14e7e74a4e2aa05839f80523c289fe4c74ce6cffb2c621c",
       "executable": false
     },
     {
@@ -254,18 +245,28 @@
       "executable": false
     },
     {
-      "path": "runtime/chunk-whfbmr8s.js",
-      "sha256": "d626a1a67db774e34ce6462149ccc9e599790b5b82c9d35a1be42ba48d53f1fb",
-      "executable": false
-    },
-    {
       "path": "runtime/chunk-wmtjkqz8.js",
       "sha256": "360d5d3d838a85bb9688c1821f4b3e419ed8f1581106b887ab09a16ca864e5d4",
       "executable": false
     },
     {
+      "path": "runtime/chunk-xea3s5sc.js",
+      "sha256": "e0301edda1b620a052dd2edc2929e138b3e6e9b5c666203cbcef243249f099bb",
+      "executable": false
+    },
+    {
+      "path": "runtime/chunk-z160yxpn.js",
+      "sha256": "defeb662cb7b651cda72942ada32ebaf3b815229f22974b641648bc4adce71c5",
+      "executable": false
+    },
+    {
+      "path": "runtime/chunk-zybcav3d.js",
+      "sha256": "6420a824feea31608ca9d7f812b3bf1a26022ab9b3da7b96797bf5fa2b2ad8b3",
+      "executable": false
+    },
+    {
       "path": "runtime/icons.js",
-      "sha256": "1303ca8c19dd524343b5cec43c2151874ef4a0a6121578bafb7ea544b1054f4d",
+      "sha256": "8de7e5cfbc268264abd8570b3465a27089dd9f3b524ded420fcf0f12b2ae6019",
       "executable": false
     },
     {
@@ -275,7 +276,7 @@
     },
     {
       "path": "runtime/main.js",
-      "sha256": "d4bbec77c66d48f60ad9cc066ff2e421b3e79c668d287287fd32f2b572c605dc",
+      "sha256": "977280a09f0a57406a22098589d5c5f01cf47d8e27eb8198be337293f6fff72e",
       "executable": false
     },
     {
@@ -290,7 +291,7 @@
     },
     {
       "path": "runtime/react-query.js",
-      "sha256": "776f92634684096e1e8f2f2c37f643e24abd32fc068b05c0b26c1e9484eec5a1",
+      "sha256": "bf69299a1f8a9801b8937b688f51fdf6db6683566b433fc4fba6bbf6482afc0a",
       "executable": false
     },
     {
@@ -300,7 +301,7 @@
     },
     {
       "path": "runtime/web-ui.js",
-      "sha256": "19885551669827ecf5b7b98148ba440bc8ee87b10d028a03bdf10b5c4c0be10e",
+      "sha256": "3aaf2a820762bab5f3bc20596e9b4a0c2cbbd41070916b1262e16fa08476ba64",
       "executable": false
     }
   ],
