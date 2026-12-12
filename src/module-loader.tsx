@@ -1,39 +1,52 @@
-import { Component, createElement, lazy, Suspense, type ComponentType, type ReactNode } from "react";
+import { Component, createElement, lazy, Suspense, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import type { Page } from "./registered-page";
 import { Button } from "./controls";
 import { translate as t } from "./locale";
 
 const components = new Map<string, ComponentType>();
-const styles = new Map<string, Promise<void>>();
+const importAttempts = new Map<string, number>();
+const styles = new Map<string, { link: HTMLLinkElement; ready: Promise<void>; mounts: number }>();
 export const pageKey = (page: Page) => `${page.moduleId}:${page.id}:${page.revision}`;
-export const assets = (page: Page, kind: "source" | "style" | "content") => `/api/web/pages/${encodeURIComponent(page.module)}/${encodeURIComponent(page.id)}/${kind}?revision=${encodeURIComponent(page.revision)}`;
-function styleFor(page: Page) {
-  if (!page.hasStyle && !page.css) return;
-  const url = assets(page, "style");
-  if (!styles.has(url)) {
+export const assets = (page: Page, kind: "source" | "style" | "content" | "file") => `/api/web/pages/${encodeURIComponent(page.module)}/${encodeURIComponent(page.id)}/${kind}?revision=${encodeURIComponent(page.revision)}`;
+function retainStyle(url: string) {
+  let style = styles.get(url);
+  if (!style) {
     const link = document.createElement("link");
     link.rel = "stylesheet";
     link.href = url;
-    styles.set(url, new Promise<void>((resolve, reject) => {
+    const ready = new Promise<void>((resolve, reject) => {
       link.onload = () => resolve();
-      link.onerror = () => { link.remove(); styles.delete(url); reject(new Error(t("页面样式读取失败"))); };
-    }));
+      link.onerror = () => reject(new Error(t("页面样式读取失败")));
+    });
+    style = { link, ready, mounts: 0 };
+    styles.set(url, style);
     document.head.append(link);
   }
-  return styles.get(url);
+  style.mounts++;
+  return { ready: style.ready, release() {
+    if (--style.mounts === 0) { style.link.remove(); styles.delete(url); }
+  } };
 }
 function pageComponent(page: Page, attempt: number) {
-  const key = `${pageKey(page)}:${attempt}`;
+  const revision = pageKey(page), key = `${revision}:${attempt}`;
   // Keep the same React component type after the lazy import resolves.
   const cached = components.get(key);
   if (cached) return cached;
   const component = lazy(async () => {
+    const sequence = importAttempts.get(revision) ?? 0;
+    importAttempts.set(revision, sequence + 1);
     const url = page.hasVendorJavascript
-      ? `/api/web/pages/${encodeURIComponent(page.module)}/${encodeURIComponent(page.id)}/${encodeURIComponent(page.revision)}/source${attempt ? `?attempt=${attempt}` : ""}`
-      : `${assets(page, "source")}${attempt ? `&attempt=${attempt}` : ""}`;
-    const [module] = await Promise.all([import(url), styleFor(page)]);
-    if (typeof module.default !== "function") throw new Error(t("页面需要默认导出 React 组件"));
-    return { default: module.default };
+      ? `/api/web/pages/${encodeURIComponent(page.module)}/${encodeURIComponent(page.id)}/${encodeURIComponent(page.revision)}/source${sequence ? `?attempt=${sequence}` : ""}`
+      : `${assets(page, "source")}${sequence ? `&attempt=${sequence}` : ""}`;
+    try {
+      const module = await import(url);
+      if (typeof module.default !== "function") throw new Error(t("页面需要默认导出 React 组件"));
+      return { default: module.default };
+    } catch (error) {
+      // Browsers cache failed dynamic imports. A newly mounted page must be able to retry.
+      components.delete(key);
+      throw error;
+    }
   });
   components.set(key, component);
   return component;
@@ -58,5 +71,22 @@ export class ModuleErrorBoundary extends Component<{ page: Page; children: (atte
   }
 }
 export function LoadedPage({ page, attempt, fallback }: { page: Page; attempt: number; fallback?: ReactNode }) {
-  return <Suspense fallback={fallback === undefined ? <PageSkeleton layout={page.layout} /> : fallback}>{createElement(pageComponent(page, attempt))}</Suspense>;
+  const component = useMemo(() => pageComponent(page, attempt), [pageKey(page), attempt]);
+  const styleUrl = page.hasStyle || page.css ? assets(page, "style") : undefined;
+  const [style, setStyle] = useState<{ url: string; attempt: number; error?: Error }>();
+  useEffect(() => {
+    if (!styleUrl) return;
+    const resource = retainStyle(styleUrl);
+    let mounted = true;
+    void resource.ready.then(() => { if (mounted) setStyle({ url: styleUrl, attempt }); }, error => {
+      if (mounted) setStyle({ url: styleUrl, attempt, error });
+    });
+    return () => { mounted = false; resource.release(); };
+  }, [styleUrl, attempt]);
+  const loading = fallback === undefined ? <PageSkeleton layout={page.layout} /> : fallback;
+  if (styleUrl) {
+    if (style?.url !== styleUrl || style.attempt !== attempt) return loading;
+    if (style.error) throw style.error;
+  }
+  return <Suspense fallback={loading}>{createElement(component)}</Suspense>;
 }

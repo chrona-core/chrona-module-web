@@ -6,7 +6,7 @@ import { Button } from "./controls";
 import { Tabs } from "@base-ui/react/tabs";
 
 type Props<P> = P & { children?: ReactNode };
-export type WorkspaceProps = { sidebarLabel?: string; mainLabel?: string; sidebarOpen?: boolean; onSidebarOpenChange?: (open: boolean) => void; mobileSidebarOpen?: boolean; breadcrumb?: string; title?: string; description?: string };
+export type WorkspaceProps = { sidebarLabel?: string; mainLabel?: string; sidebarOpen?: boolean; onSidebarOpenChange?: (open: boolean) => void; mobileSidebarOpen?: boolean; onMobileSidebarOpenChange?: (open: boolean) => void; toolbar?: "hidden" | "desktop"; breadcrumb?: string; title?: string; description?: string };
 function WorkspaceBrand({ title, description }: Pick<WorkspaceProps, "title" | "description">) {
   if (!title && !description) return null;
   return <div className="workspace-brand">{title ? <div className="workspace-brand-title">{title}</div> : null}{description ? <p>{description}</p> : null}</div>;
@@ -19,7 +19,7 @@ function useSidebarOpen(value?: boolean, onChange?: (open: boolean) => void) {
 }
 function useWorkspaceSidebar(props: WorkspaceProps) {
   const [desktop, setDesktop] = useSidebarOpen(props.sidebarOpen, props.onSidebarOpenChange);
-  const [mobile, setMobile] = useSidebarOpen(props.mobileSidebarOpen);
+  const [mobile, setMobile] = useSidebarOpen(props.mobileSidebarOpen, props.onMobileSidebarOpenChange);
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
     const media = window.matchMedia("(max-width: 767px)"), update = () => setNarrow(media.matches);
@@ -43,11 +43,11 @@ export function Workspace({ children, sidebar, ...props }: Props<WorkspaceProps>
       else toggle.current?.focus({ preventScroll: true });
     }
   }, [open]);
-  return <div ref={root} className={`renderer-workspace ${open ? "sidebar-open" : "sidebar-closed"}`}>
-    <div className="workspace-toolbar"><Button variant="ghost" ref={toggle} type="button" aria-expanded={open} aria-controls={id} onClick={toggleSidebar}>
+  return <div ref={root} className={`renderer-workspace ${open ? "sidebar-open" : "sidebar-closed"}`} data-toolbar={props.toolbar}>
+    {props.toolbar !== "hidden" && <div className="workspace-toolbar"><Button variant="ghost" ref={toggle} type="button" aria-expanded={open} aria-controls={id} onClick={toggleSidebar}>
       <span className="workspace-toggle-icon" aria-hidden="true">☷</span><span className="workspace-desktop-label">{t(open ? "收起{{sidebar}}" : "显示{{sidebar}}", { sidebar: sidebarLabel })}</span>
       <span className="workspace-mobile-label">{open ? t("进入{{value1}}", { value1: mainLabel }) : t("返回{{value1}}", { value1: sidebarLabel })}</span>
-    </Button><span className="workspace-breadcrumb">{props.breadcrumb}</span></div>
+    </Button><span className="workspace-breadcrumb">{props.breadcrumb}</span></div>}
     <div className="workspace-panes">
       <aside id={id} className="workspace-sidebar" aria-label={sidebarLabel} hidden={!open}>
         <WorkspaceBrand title={props.title} description={props.description} />

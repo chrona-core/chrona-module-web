@@ -13,10 +13,11 @@ export const migrationFailure = "E03 abort after writing staged note";
 export async function installAuthorUpgradeFixture(instance: Awaited<ReturnType<typeof createInitialInstallationInstance>>, withChat = false) {
   await instance.prepareReleases({ author: authorRoot, ...(withChat ? { chat: resolve(import.meta.dir, "../../chrona-module-chat") } : {}) });
   const install = async (name: string) => {
-    const pending = moduleInstallResultSchema.parse(await instance.admin("install", name));
-    if (pending.status !== "pending_approval" || !pending.approvalId) throw new Error(`Expected ${name} approval: ${JSON.stringify(pending)}`);
-    await instance.admin("approve", pending.approvalId);
-    const receipt = moduleInstallResultSchema.parse(await instance.admin("install", name, "--request-key", pending.requestKey));
+    let receipt = moduleInstallResultSchema.parse(await instance.admin("install", name));
+    if (receipt.status === "pending_approval" && receipt.approvalId) {
+      await instance.admin("approve", receipt.approvalId);
+      receipt = moduleInstallResultSchema.parse(await instance.admin("install", name, "--request-key", receipt.requestKey));
+    }
     if (receipt.status !== "installed" || !receipt.hash || !receipt.moduleId) throw new Error(`Expected ${name} installation: ${JSON.stringify(receipt)}`);
     return { id: receipt.moduleId, hash: receipt.hash };
   };

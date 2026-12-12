@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "source": [
+    "AGENTS.md",
     "app-overview.bun.test.ts",
     "app-overview.ts",
     "attachments.bun.test.ts",
@@ -75,6 +76,8 @@
     "package.json",
     "page-inventory.bun.test.ts",
     "page-read-sharing.bun.test.ts",
+    "page-resources.ts",
+    "page-transfer.ts",
     "pages.ts",
     "playwright.config.ts",
     "private-storage.ts",
@@ -116,6 +119,7 @@
     "src/markdown.bun.test.tsx",
     "src/module-host.tsx",
     "src/module-loader.tsx",
+    "src/overlay-container.tsx",
     "src/overlays.tsx",
     "src/page-layout.tsx",
     "src/pages-loading.browser-test.tsx",
@@ -196,62 +200,62 @@
     },
     {
       "path": "style.css",
-      "sha256": "6be7bbb873c234482c2d7abea56a2f8c06d9b44485040f6bf05ed9f7127c48aa",
+      "sha256": "904a059e7cb2426c76e72db1dd981db435aed5176340f469181e5b33fe58b9d4",
       "executable": false
     },
     {
       "path": "web-runtime.js",
-      "sha256": "143f3b4f1d3b3746d4cb046ff61c730bf08b3d9b69303cff534bf5fd588c749c",
+      "sha256": "883f0a301f484643dad2b213c7e08791ccbcacc11be60b1882d4c0cd802f1153",
       "executable": false
     },
     {
-      "path": "runtime/chunk-0m800bz6.js",
-      "sha256": "6d1992cc8d58029f24d8c3cb3bd54630431295894c5d5f1fd59237d213e6bae3",
+      "path": "runtime/chunk-3qgv6c2w.js",
+      "sha256": "8d60c2a4efc0f5ffae5e2cc7d06773ade5f80449df065427aa39d0c9a276cac6",
       "executable": false
     },
     {
-      "path": "runtime/chunk-4wbn0tmz.js",
-      "sha256": "e2d39d42cafc3936be3cc265b7a2127623db5077b21506714d2036d68ccdbea5",
+      "path": "runtime/chunk-6dfdeqhn.js",
+      "sha256": "206a452168441cf815376aea64ac0c3a3694f01533811064c157775ba90c116e",
       "executable": false
     },
     {
-      "path": "runtime/chunk-ct7xaxr5.js",
-      "sha256": "804e757f8a79992d0db1ff580018533d9970866f726034a3307dd6f86ad8d00d",
+      "path": "runtime/chunk-8b14fd12.js",
+      "sha256": "83d9d2deb69bcb1d99481fd0ead07e8e59762f1696b4ab01c652f365a750666e",
       "executable": false
     },
     {
-      "path": "runtime/chunk-ctj2ek91.js",
-      "sha256": "0f65a25e01a721bcceb76c287b034875b22b563480e2525b62192a497d40de35",
+      "path": "runtime/chunk-9a8tn0n2.js",
+      "sha256": "efaebbfb341e81f39fe9ad5749508c5642807adefecdddfe60aca2e410425ae6",
       "executable": false
     },
     {
-      "path": "runtime/chunk-hr4yk4t8.js",
-      "sha256": "7ab587254a92247cde054447514fd80801fed281cecd61f17f77e9a5c1efc8de",
+      "path": "runtime/chunk-brvrryrd.js",
+      "sha256": "a6a92052352aa3ba7937140fa2f154db10990eedd0a79821cdcc3f292e443f70",
       "executable": false
     },
     {
-      "path": "runtime/chunk-j2jdaeex.js",
-      "sha256": "179d897a10821c696cb0c0a8b3360d670ac85c5e8bb9779f50fdb87dee7fedc0",
+      "path": "runtime/chunk-d5k60f1n.js",
+      "sha256": "d05342ea28ae5fce00b92a313d5ae648d966ab2cbf1578b84ed1896273a7d7ec",
       "executable": false
     },
     {
-      "path": "runtime/chunk-jppr0d4q.js",
-      "sha256": "a6158889ec2355e9529561bacfd67d50a6a34bf58aaa3d4b5c5d7c21e7dbde79",
+      "path": "runtime/chunk-mnkgf8as.js",
+      "sha256": "4a2b85561e031397298b1acd3b0a2d6cd1437071feeba47519dc5023e7f20eec",
       "executable": false
     },
     {
-      "path": "runtime/chunk-n4nd6nkm.js",
-      "sha256": "e68f48ab549f5a164f640f1d24be6a85e5064150c4c9bb4e52b414dfe87fabd8",
+      "path": "runtime/chunk-r0sygtxy.js",
+      "sha256": "93cfea5e8b4e31b57164baf156a0166cd2551e11b28518e28c65dfa5ac3dfb87",
       "executable": false
     },
     {
-      "path": "runtime/chunk-qwmfx8hs.js",
-      "sha256": "fc9a31f8cac8c6fb1bdc46e9ae573e90dca977069c1e66722959d61af5c69ee8",
+      "path": "runtime/chunk-snc5pvz2.js",
+      "sha256": "66a15a480289870fb44d6c68b81006a02adca404893483d59466801f2cb26a45",
       "executable": false
     },
     {
-      "path": "runtime/chunk-r2ynfvy3.js",
-      "sha256": "ada409fb01abee3e20b28487792fed48d9df5895830003b6138f4aabcae3400b",
+      "path": "runtime/chunk-whfbmr8s.js",
+      "sha256": "d626a1a67db774e34ce6462149ccc9e599790b5b82c9d35a1be42ba48d53f1fb",
       "executable": false
     },
     {
@@ -261,7 +265,7 @@
     },
     {
       "path": "runtime/icons.js",
-      "sha256": "fdf918122624f2179335473654da10383d52381d46950fb407a9a466d855ab70",
+      "sha256": "1303ca8c19dd524343b5cec43c2151874ef4a0a6121578bafb7ea544b1054f4d",
       "executable": false
     },
     {
@@ -271,32 +275,32 @@
     },
     {
       "path": "runtime/main.js",
-      "sha256": "c5ecba2b57e08a136bbfc5f063f3ebc7a8626d9d825fb2cfa1cd995dedf628f8",
+      "sha256": "d4bbec77c66d48f60ad9cc066ff2e421b3e79c668d287287fd32f2b572c605dc",
       "executable": false
     },
     {
       "path": "runtime/react-dom-client.js",
-      "sha256": "39b29e38706ce2b0ea5476280a7fff59a5530464584e955e884e29f884488c04",
+      "sha256": "c376fcfd543a8c074f821985186cf7a75b3125f3f2d4a4946f5a175fc1f8b4b8",
       "executable": false
     },
     {
       "path": "runtime/react-dom.js",
-      "sha256": "703a45017bc5fc7c93ed3992e778c23e9a06567cc33999e756763cdf8e7a0df4",
+      "sha256": "9fc2a0baa60e82ccad872f9590ac25fc4d361f1de84497ede6cb83665b50062c",
       "executable": false
     },
     {
       "path": "runtime/react-query.js",
-      "sha256": "5405f9c5803280bd1fab2fcfe3959bb8cab5b23563448fb2dd219b7380932623",
+      "sha256": "776f92634684096e1e8f2f2c37f643e24abd32fc068b05c0b26c1e9484eec5a1",
       "executable": false
     },
     {
       "path": "runtime/react.js",
-      "sha256": "d270e8ad43add1488f5dacf39ca8bd4f5310cee8b728121eb814e4ab6a093256",
+      "sha256": "6a5f95270c1cdf3b51e985bebe579502cfbd4e1dce3d1b3bd5fa64e82115f431",
       "executable": false
     },
     {
       "path": "runtime/web-ui.js",
-      "sha256": "d0c93a51466a86f540219a806a7b757dc343a92ce2932f50595bbb7f388dbf62",
+      "sha256": "19885551669827ecf5b7b98148ba440bc8ee87b10d028a03bdf10b5c4c0be10e",
       "executable": false
     }
   ],

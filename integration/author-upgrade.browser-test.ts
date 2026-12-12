@@ -144,6 +144,8 @@ for (const viewport of viewports) {
         await page.getByLabel("New password", { exact: true }).fill(setupPassword);
         await page.getByLabel("Confirm new password", { exact: true }).fill(setupPassword);
         await button("Set password and sign in").click();
+        await expect(page).toHaveURL(`${instance.origin}/onboarding`);
+        await page.goto(`${instance.origin}${notes}`);
         await expect(page.getByText("No saved note", { exact: true })).toBeVisible();
         await saveNote(originalNote);
         await expectVersion(example.hash, "Personal note", originalNote);

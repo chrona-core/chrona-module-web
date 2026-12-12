@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
+import { createHttpTransfers } from "chrona/transport";
 import { createFilePreview } from "./file-preview";
 
 test("[WEB-036] a preview expires at its original two-minute deadline", async () => {
@@ -12,7 +13,7 @@ test("[WEB-036] a preview expires at its original two-minute deadline", async ()
   const preview = createFilePreview(async () => {
     inspections++;
     return { data: { port: bridge.port, ref: reference } };
-  });
+  }, async () => ({ items: [{ id: "fixture", inspections: [{ query: "preview", version: 1, scope: "provider" }] }] }));
   const headers = { cookie: "session=fixture", "content-type": "application/json" };
   const origin = "http://localhost";
   try {
@@ -34,5 +35,55 @@ test("[WEB-036] a preview expires at its original two-minute deadline", async ()
   } finally {
     clock.mockRestore();
     bridge.stop(true);
+  }
+});
+
+test("[WEB-035] [WEB-036] v2 uses fresh credentials for metadata and content without falling back to v1", async () => {
+  const bridge = createHttpTransfers();
+  const file = { kind: "text", path: "/project/report.txt", name: "report.txt", size: 5, revision: "r1", mime: "text/plain" };
+  const inspections: { version: number; args: { action: string; token: string; revision?: string; range?: string } }[] = [];
+  let failure: "credential" | "expiry" | "offline" | "metadata" | undefined;
+  const clock = spyOn(Date, "now");
+  const now = Date.now();
+  clock.mockReturnValue(now);
+  const preview = createFilePreview(async raw => {
+    const inspection = raw as typeof inspections[number];
+    const { version, args } = inspection;
+    inspections.push(inspection);
+    expect(version).toBe(2);
+    expect(args.token).toMatch(/^[0-9a-f]{64}$/);
+    const { port } = bridge.offer("GET", () => {
+      if (failure === "offline") return Response.json({ code: "provider_offline" }, { status: 503 });
+      if (failure === "metadata") return Response.json({});
+      if (args.action === "stat") return Response.json(file);
+      return new Response("el", { status: 206, headers: { "content-type": "text/plain", "content-range": "bytes 1-2/5" } });
+    }, failure === "credential" ? "0".repeat(64) : args.token);
+    if (failure === "expiry") clock.mockReturnValue(now + 15_000);
+    return { data: { port } };
+  }, async () => ({ items: [{ id: "fixture", inspections: [1, 2].map(version => ({ query: "preview", version, scope: "provider" })) }] }));
+  const origin = "http://localhost";
+  const headers = { cookie: "session=fixture" };
+  const open = () => preview.open(new Request(`${origin}/api/web/file-preview`, { method: "POST", headers,
+    body: JSON.stringify({ providerId: "fixture", action: "stat", path: file.path }) }));
+  try {
+    const metadata = await open();
+    expect(metadata.status).toBe(200);
+    const { url, ...entry } = await metadata.json();
+    expect(entry).toEqual(file);
+    const content = await preview.content(new Request(`${origin}${url}`, { headers: { ...headers, range: "bytes=1-2" } }), url.split("/").at(-1)!);
+    expect(content.status).toBe(206);
+    expect(await content.text()).toBe("el");
+    expect(inspections[1]?.args).toMatchObject({ action: "content", revision: "r1", range: "bytes=1-2" });
+    for (const [mode, status] of [["credential", 404], ["offline", 503], ["expiry", 404]] as const) {
+      failure = mode;
+      expect((await open()).status).toBe(status);
+    }
+    failure = "metadata";
+    await expect(open()).rejects.toThrow();
+    expect(inspections.map(item => item.version)).toEqual([2, 2, 2, 2, 2, 2]);
+    expect(new Set(inspections.map(item => item.args.token)).size).toBe(6);
+  } finally {
+    clock.mockRestore();
+    bridge.close();
   }
 });

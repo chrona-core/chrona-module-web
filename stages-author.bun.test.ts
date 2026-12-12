@@ -14,14 +14,24 @@ for (const name of ["web", "mcp"]) test(`${name} stage 5/6/7 SDK author test`, a
       filter: path => !(name === "web" && path === join(source, "bunfig.toml"))
         && !path.split("/").some(part => [".git", ".serena"].includes(part)),
     });
-    await writeWorkspaceShims(code, {
-      hostSdkDir: resolve(import.meta.dir, "../Chrona/packages/app-sdk"),
-      webSdk: {
-        buildPageJs: await Bun.file(resolve(import.meta.dir, "sdk/build-page.js")).text(),
-        buildPageDts: await Bun.file(resolve(import.meta.dir, "sdk/build-page.d.ts")).text(),
-        webUiDts: await Bun.file(resolve(import.meta.dir, "sdk/web-ui.d.ts")).text(),
-      },
-    });
+    const sdkDir = resolve(import.meta.dir, "../Chrona/packages/app-sdk");
+    const previousSdk = process.env.CHRONA_SDK;
+    process.env.CHRONA_SDK = sdkDir;
+    try {
+      await writeWorkspaceShims(code, { async call(target) {
+        if (target === "workspace-local.calls") {
+          return { declaration: await Bun.file(join(sdkDir, "calls.d.ts")).text() };
+        }
+        return { sdk: {
+          buildPageJs: await Bun.file(resolve(import.meta.dir, "sdk/build-page.js")).text(),
+          buildPageDts: await Bun.file(resolve(import.meta.dir, "sdk/build-page.d.ts")).text(),
+          webUiDts: await Bun.file(resolve(import.meta.dir, "sdk/web-ui.d.ts")).text(),
+        } };
+      } });
+    } finally {
+      if (previousSdk === undefined) delete process.env.CHRONA_SDK;
+      else process.env.CHRONA_SDK = previousSdk;
+    }
     await mkdir(data); await mkdir(content);
     const clock = join(root, "clock.js");
     await writeFile(clock, `const RealDate = Date; const fixed = RealDate.parse("2026-11-08T00:00:00Z"); globalThis.Date = class extends RealDate { constructor(...args) { super(...(args.length ? args : [fixed])); } static now() { return fixed; } };`);

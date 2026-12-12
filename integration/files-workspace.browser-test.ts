@@ -47,7 +47,7 @@ test("[FILES-010] [FILES-011] [FILES-012] Files browses, edits and moves documen
     for (const [path, content] of [[file, initial], ["folder/sub/second.txt", "Second file"]] as const) {
       expect(await tool("write", { path, content })).toMatchObject({ ok: true });
     }
-    await page.addInitScript(() => localStorage.setItem("chrona.web.language", "en"));
+    await page.addInitScript(() => { if (!localStorage.getItem("chrona.web.language")) localStorage.setItem("chrona.web.language", "en"); });
 
     let rejectList = true, rejectRead = true, rejectWrite = false, failDelete = true;
     let simulatedFile: { content?: string; truncated?: boolean } | undefined;
@@ -192,6 +192,47 @@ test("[FILES-010] [FILES-011] [FILES-012] Files browses, edits and moves documen
     await expect(page.getByText("Select a file from the sidebar to view its content.")).toBeVisible();
     await expect(buttons(file)).toHaveCount(0);
     expect((await tool("list", { dir: "" })).entries).not.toContainEqual(rootEntry);
+
+    const binary = Buffer.alloc(2 * 1024 * 1024, 0xa5);
+    const upload = page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/file"));
+    await page.getByLabel("Upload file").setInputFiles({ name: "binary.bin", mimeType: "application/octet-stream", buffer: binary });
+    expect((await upload).status()).toBe(200);
+    await open("binary.bin");
+    const download = page.waitForEvent("download");
+    await page.getByRole("link", { name: "Download file" }).click();
+    const downloaded = await download;
+    expect(downloaded.suggestedFilename()).toBe("binary.bin");
+    expect(Buffer.from(await Bun.file((await downloaded.path())!).arrayBuffer())).toEqual(binary);
+
+    const rootUrl = new URL(path, instance.origin);
+    await page.goto(rootUrl.href);
+    await open("folder");
+    const folderUrl = new URL(`${rootUrl.pathname}/folder`, rootUrl);
+    await expect(page).toHaveURL(folderUrl.href);
+    await open("sub");
+    const subUrl = new URL(`${folderUrl.pathname}/sub`, folderUrl);
+    await expect(page).toHaveURL(subUrl.href);
+    await page.reload();
+    await expect(page.getByText("Only part of this directory is shown.")).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(folderUrl.href);
+    await expect(buttons("sub")).toBeVisible();
+
+    for (const language of ["en", "zh-CN"]) for (const theme of ["light", "dark"]) {
+      await page.evaluate(({ language, theme }) => {
+        localStorage.setItem("chrona.web.language", language);
+        localStorage.setItem("chrona.theme", theme);
+      }, { language, theme });
+      await page.goto(path);
+      await expect(page.locator("html")).toHaveAttribute("lang", language);
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await expect(buttons("binary.bin")).toBeVisible();
+      for (const viewport of viewports) {
+        await page.setViewportSize(viewport);
+        await expect(page.getByLabel(language === "en" ? "Upload file" : "上传文件")).toBeVisible();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+      }
+    }
     expect((await server.stop()).code).toBe(0);
   } finally { await instance.dispose(); }
 });

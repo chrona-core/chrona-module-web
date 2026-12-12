@@ -3,9 +3,9 @@ import { Button as ShadcnButton } from "../controls";
 import { useCallback, useContext } from "react";
 import { useQuery as useCachedQuery } from "@tanstack/react-query";
 import { SystemContext } from "./action";
-export function useQuery<T>(tool: string, args: Record<string, unknown> = {}, _seconds = 0, enabled = true) {
+export function useQuery<T>(tool: string, args: Record<string, unknown> = {}, _seconds = 0, enabled = true, refetchInterval: number | false = false) {
   const context = useContext(SystemContext)!;
-  const result = useCachedQuery({ queryKey: ["system", tool, args], queryFn: () => context.call(tool, args) as Promise<T>, enabled });
+  const result = useCachedQuery({ queryKey: ["system", tool, args], queryFn: () => context.call(tool, args) as Promise<T>, enabled, refetchInterval });
   const { refetch } = result;
   const retry = useCallback(() => { void refetch(); }, [refetch]);
   return { data: enabled ? result.data : undefined, error: enabled && result.error ? String(result.error) : "", retry };

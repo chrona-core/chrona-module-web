@@ -55,6 +55,7 @@ const credentialMetadata = [
 ];
 const authorizationLink = { url: "https://accounts.example/auth", redirectUri: "https://chrona.example/oauth/callback", expiresAt: "2026-11-02T04:00:00Z" };
 const module = await startModule(launch, { stubs: Object.fromEntries([
+  stub("agent.providers", args => ({ items: previewSupported ? [{ id: args.id, inspections: [{ query: "preview", version: 1, scope: "provider" }] }] : [], nextCursor: null })),
   stub("agent.inspect", () => {
     if (!previewSupported) throw new Error("Provider does not support this inspection query");
     return { data: { port: previewServer.port, ref: previewRef } };
@@ -104,6 +105,7 @@ const module = await startModule(launch, { stubs: Object.fromEntries([
     }
     const tools = [
       ...[{ target: "files.list", description: "List", inputSchema: { type: "object", properties: { path: { type: "string" } }, required: [] }, idempotent: true },
+        { target: "files.file-transfer", description: "File transfer", inputSchema: { type: "object", properties: { action: { type: "string" }, ref: { type: "string" } }, required: ["action", "ref"] }, idempotent: false },
         { target: "files.read-image", description: "Read image", inputSchema: { type: "object", properties: { ref: { type: "string" } }, required: ["ref"] }, idempotent: true },
         { target: "files.delete", description: "Delete", inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] }, idempotent: false }]
         .map(tool => ({ ...tool, moduleId: "m-files", hash: "h", inputSchema: { ...tool.inputSchema, description: filesDescription } })),
@@ -213,6 +215,14 @@ try {
   assert.equal(setup.status, 200, await setup.text());
   const cookie = setup.headers.get("set-cookie")!.split(";", 1)[0]!;
   const browser = (path: string) => module.fetch(path, { headers: { cookie } });
+  async function checkFileAuthorization(requests: { path: string; method: string; body?: string }[]) {
+    const before = module.calls.length;
+    for (const { path, method, body } of requests) {
+      assert.equal((await module.fetch(path, { method, body })).status, 401, `${method} ${path}`);
+      assert.equal((await module.fetch(path, { method, body, headers: { cookie, origin: "https://unrelated.example" } })).status, 403, `${method} ${path}`);
+    }
+    assert.equal(module.calls.length, before);
+  }
   const authenticated = await (await browser(bootstrapPath)).json();
   assert.deepEqual(authenticated.authStatus, { authenticated: true, canSetup: false, passwordSet: true });
   assert.equal(authenticated.authenticated, true);
@@ -558,15 +568,18 @@ try {
   const page = await (await get("/api/web/pages/files/main")).json();
   const pageCall = { target: "files.list", args: { path: "" }, page: { module: "files", id: "main", revision: page.revision } };
   assert.equal((await post("/api/web/call", pageCall)).status, 200);
-  assert.deepEqual(module.calls.findLast((call: { method: string; params: Args }) => call.method === "call" && targetName(call.params.target) === "files.list")?.params.expectedTarget, { moduleId: "m-files" });
+  assert.deepEqual(module.calls.findLast((call: { method: string; params: Args }) => call.method === "call" && targetName(call.params.target) === "files.list")?.params.expectedTarget, { moduleId: "m-files", hash: "h" });
   assert.equal((await post("/api/web/call", { ...pageCall, page: { ...pageCall.page, revision: "stale" } })).status, 409);
   assert.equal((await post("/api/web/call", { ...pageCall, target: "planning.get" })).status, 409);
   assert.deepEqual(page.tools, ["list", "delete"]); assert.deepEqual(page.keyed, []);
   const assetSource = 'export default () => import("./vendor-0.js");';
+  const sharedSource = /^export default \(\) => import\("(\/api\/web\/page-vendors\/[a-f\d]{64}\/vendor-0\.js)"\);$/;
   const assetCss = '.report { color: red; }';
   const assetVendor = 'export const report = "offline";';
   const assets = { id: "assets", title: "Assets", javascript: assetSource, css: assetCss, vendorJavascript: { "vendor-0.js": assetVendor } };
   const firstAssets = (await tool("page-set", assets, files)).result?.result;
+  const missingExport = await tool("page-set", { ...assets, javascript: 'import { MissingPageComponent } from "@chrona/web-ui"; export default MissingPageComponent;' }, files);
+  assert.match(String(missingExport.error), /@chrona\/web-ui does not export MissingPageComponent/);
   const assetPath = "/api/web/pages/files/assets";
   for (const [path, body, mime] of [
     [`${assetPath}/source?revision=${firstAssets.revision}`, assetSource, "text/javascript"],
@@ -579,11 +592,20 @@ try {
     assert.equal(response.headers.get("content-type"), `${mime}; charset=utf-8`);
     assert.equal(response.headers.get("cache-control"), "private, max-age=31536000, immutable");
     assert.equal(response.headers.get("x-content-type-options"), "nosniff");
-    assert.equal(await response.text(), body);
+    const contents = await response.text();
+    if (body === assetSource) {
+      const shared = sharedSource.exec(contents);
+      assert.ok(shared);
+      assert.equal(await (await browser(shared[1]!)).text(), assetVendor);
+    } else assert.equal(contents, body);
     assert.equal((await module.fetch(path!)).status, 401);
   }
   assert.equal((await browser(`${assetPath}/${firstAssets.revision}/vendor-1.js`)).status, 404);
   assert.equal((await browser(`/api/web/pages/files/nonexistent/source?revision=${firstAssets.revision}`)).status, 404);
+  const duplicate = (await tool("page-set", { ...assets, id: "shared-assets" }, files)).result?.result;
+  const sourceText = (id: string, revision: string) => browser(`/api/web/pages/files/${id}/${revision}/source`).then(response => response.text());
+  assert.equal(await sourceText(assets.id, firstAssets.revision), await sourceText("shared-assets", duplicate.revision));
+  await tool("page-remove", { id: "shared-assets" }, files);
   const revised = (await tool("page-set", { ...assets, title: "New assets" }, files)).result?.result;
   assert.notEqual(firstAssets.revision, revised.revision);
   for (const path of [`${assetPath}/${firstAssets.revision}/source`, `${assetPath}/${firstAssets.revision}/vendor-0.js`,
@@ -601,7 +623,7 @@ try {
   assert.equal(calls.filter(([target]) => target === "files.read-image").length, before); // Rejected before the owner's tool.
   await checkRasterContent(path => get(path.replace("?ref=", `?revision=${imagePage.revision}&ref=`)), png);
   assert.deepEqual(calls.at(-1), ["files.read-image", { ref: "files/picture.png" }]);
-  assert.deepEqual(module.calls.findLast((call: { method: string; params: Args }) => call.method === "call" && targetName(call.params.target) === "files.read-image")?.params.expectedTarget, { moduleId: "m-files" });
+  assert.deepEqual(module.calls.findLast((call: { method: string; params: Args }) => call.method === "call" && targetName(call.params.target) === "files.read-image")?.params.expectedTarget, { moduleId: "m-files", hash: "h" });
   inventory[0]!.status = "paused";
   assert.equal((await get(imageUrl + "files%2Fpicture.png")).status, 409);
   assert.equal((await get("/api/web/pages/files/main")).status, 409);
@@ -610,6 +632,21 @@ try {
   assert.equal((await get("/api/web/pages/files/main")).status, 200);
   assert.equal((await post("/api/web/call", pageCall)).status, 200);
   assert.equal((await get(imageUrl + "files%2Fpicture.png")).status, 200);
+  const transfer = await tool("page-set", { id: "transfer", title: "File transfer", javascript, transfer: { tool: "file-transfer" } }, files);
+  assert.equal(transfer.error, undefined);
+  const transferPath = "/api/web/pages/files/transfer/file";
+  const transferRevision = transfer.result?.result.revision;
+  const transferUrl = `${transferPath}?revision=${transferRevision}`;
+  const beforeTransfer = module.calls.length;
+  assert.equal((await browser(`${transferUrl}&ref=mail%2Fattachments%2Ffile.pdf`)).status, 400);
+  assert.equal((await browser(`${transferPath}?revision=stale&ref=files%2Ffile.txt`)).status, 409);
+  assert.equal(module.calls.slice(beforeTransfer).some((call: { method: string; params: Args }) =>
+    call.method === "call" && targetName(call.params.target) === "files.file-transfer"), false);
+  await checkFileAuthorization([`${transferUrl}&ref=files%2Ffile.txt`, "/api/web/pages/chat/main/file?ref=chat%2Fconversation%2Ffile",
+    "/api/web/pages/mail/main/file?ref=mail%2Fattachments%2Ffile.pdf"].flatMap(path => [
+    { path, method: "GET" }, { path, method: "POST", body: "fixture" },
+  ]));
+  await tool("page-remove", { id: "transfer" }, files);
   inventoryFailure = true;
   const withoutInventory = await (await browser(bootstrapPath)).json();
   for (const property of ["modules", "pages", "recentChat", "today"]) assert.equal(Object.hasOwn(withoutInventory, property), false);
@@ -680,6 +717,10 @@ try {
   const { url: previewUrl, ...details } = await first.json();
   assert.deepEqual(details, file);
   assert.match(previewUrl, /^\/api\/web\/file-preview\/[0-9a-f-]{36}$/);
+  await checkFileAuthorization([
+    { path: "/api/web/file-preview", method: "POST", body: JSON.stringify(selectedFile) },
+    { path: previewUrl, method: "GET" },
+  ]);
   const beforeUnavailable = inspections().length;
   const conflicting = await tool("page-set", { id: "other-preview", title: "Other", surface: "modal", match, javascript }, files);
   assert.equal(conflicting.error, undefined);

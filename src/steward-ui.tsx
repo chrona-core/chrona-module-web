@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Check, Copy, Ellipsis } from "lucide-react";
 import { Menu } from "@base-ui/react/menu";
+import { MenuPortal } from "./overlay-container";
 import { Toast } from "@base-ui/react/toast";
 import { Button, Disclosure } from "./controls";
 import { Sheet } from "./overlays";
@@ -89,7 +90,7 @@ export function RowActionMenu({ items, label }: { items: RowActionItem[]; label?
     <Menu.Trigger className="ui-button" data-variant="ghost" data-size="icon-sm" aria-label={label ?? t("更多操作")}>
       <Ellipsis size={15} aria-hidden="true" />
     </Menu.Trigger>
-    <Menu.Portal>
+    <MenuPortal>
       <Menu.Positioner align="end" sideOffset={4} className="ui-menu-position">
         <Menu.Popup className="shell-menu">
           {items.map((item, index) => item.href
@@ -97,7 +98,7 @@ export function RowActionMenu({ items, label }: { items: RowActionItem[]; label?
             : <Menu.Item key={index} disabled={item.disabled} data-danger={item.danger ? "true" : undefined} onClick={() => item.onClick?.()}>{item.icon}{item.label}</Menu.Item>)}
         </Menu.Popup>
       </Menu.Positioner>
-    </Menu.Portal>
+    </MenuPortal>
   </Menu.Root>;
 }
 

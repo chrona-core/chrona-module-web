@@ -2,9 +2,9 @@
 
 应用通过自身 `activated` handler 的 `web.page-set` 登记普通 React / TSX 编译的页面。Web 绑定真实调用者身份、活动批准版本、页面 revision 与可供用户调用的工具合同；浏览器共享 Web 的 React runtime 和主题。
 
-`component-set` / `component-remove` 与 JSON 页面 DSL 已移除。页面直接携带 `javascript`、可选 `css` / `props` 及 `tools`；默认导出 `mount(element,host)` 并返回清理函数或 `{destroy}`。React 与共享组件从 `/pages.js` 导入，构建时作为 external 保留。完整例子、宿主 API、构建及验证入口见 [应用页面开发指南](../UI-DEVELOPMENT.md)。
+页面携带 `javascript`、可选 `css`、`props` 及 `tools`，默认导出 React 组件。构建保留 React 与共享组件的 ESM 导入。Web 在登记时核对运行时导出，按内容复用页面资源。完整例子、宿主 API、构建及验证入口见 [应用页面开发指南](../UI-DEVELOPMENT.md)。
 
-`page-set` 接受 `id/title/layout?/javascript/css?/props?/tools?/content?`。`layout` 为 `document` 或 `workspace`。模块管理设置由 owner `settings` 工具声明。应用只能登记自己的页面与用户可见工具，不能通过 props 自授身份或权限。`host.call`、内容路由与源码路由核对页面 revision；工具调用继续走内核实际准入和审批。
+`page-set` 接受 `id/title/layout?/javascript/css?/props?/tools?/content?/transfer?`。`layout` 为 `document` 或 `workspace`。模块管理设置由 owner `settings` 工具声明。`tools` 声明应用自身可供页面调用的工具，`transfer` 声明 Web 用于申请流式传输凭据的模块回调。`host.call`、内容路由、文件传输与源码路由核对页面 revision。工具调用继续走内核准入和审批。
 
 可信应用代码在 Web 同页运行，无 iframe 或浏览器沙箱。Manifest 和路由合同不隔离同一 OS 用户的恶意代码。停用/移除后旧回调失效；同版本重新启用或回滚选择该版本登记。已经执行的浏览器代码不被远程强制终止；页面切换时调用 cleanup，释放媒体、监听器、定时器和对象 URL。
 
@@ -26,7 +26,7 @@ Web 在「应用」页标题下显示「我的应用」和各应用标签，贡�
 
 | `surface` | `match` | 组件输入 |
 | --- | --- | --- |
-| `modal` | `{ slot: "chat.file-preview" }` | `host.props` 中的 `path`、`name?`、`providerId?`、`baseDir?`、`startLine?`、`endLine?` |
+| `modal` | `{ slot: "chat.file-preview" }` | `host.props` 中的 `path`、`name?`、`providerId?`、`baseDir?`、`run?: { id, runId }`、`startLine?`、`endLine?` |
 | `inline` | `{ slot: "chat.markdown-code", language: "mermaid" }` | `host.props.input` 中的 `slot`、`language`、`source` |
 | `inline` | `{ slot: "chat.tool-result", tool: "m_example_read" }` | `slot`、`tool`、`callId?`、`text`、`error`，工具名匹配执行记录中的完整值 |
 | `inline` | `{ slot: "chat.markdown-table" }` | `MarkdownTableInput` 的 `slot`、`headers`、`rows` 和 `alignments`，单元格为纯文本，未指定的对齐方式为 `null` |

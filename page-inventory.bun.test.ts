@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import { createPages, type Deps, type ModuleState, type PageTool } from "./pages";
 
@@ -46,8 +46,10 @@ test("[WEB-026] inline registration requires a slot match and follows the active
 
 test("[WEB-062] preserves legacy registrations and validates localized launcher metadata", async () => {
   const f = await fixture();
-  const previous = `${f.dataDir}/pages-v3.json`, current = `${f.dataDir}/pages-v4.json`;
-  await rename(current, previous);
+  const previous = `${f.dataDir}/pages-v3.json`, current = `${f.dataDir}/pages-v5.json`;
+  const { pages: saved } = JSON.parse(await readFile(current, "utf8"));
+  await writeFile(previous, JSON.stringify({ pages: saved.map(({ resources, ...page }: Record<string, unknown>) => ({ ...page, javascript })) }));
+  await rm(current);
   const original = await readFile(previous, "utf8"), pages = createPages(f.deps);
   expect(await pages.list()).toHaveLength(4);
   const caller = { kind: "module", module: "alpha", moduleId: "alpha-id", hash: "approved" };
@@ -138,32 +140,32 @@ test("next navigation read rechecks visibility, exact prefixes and identities wh
   f.state.inventory[f.state.inventory.length - 1] = alpha;
   expect(await f.pages.list()).toHaveLength(4);
   expect(f.state.discoveries).toBe(5);
-  expect(JSON.parse(await readFile(`${f.dataDir}/pages-v4.json`, "utf8")).pages).toHaveLength(4);
+  expect(JSON.parse(await readFile(`${f.dataDir}/pages-v5.json`, "utf8")).pages).toHaveLength(4);
 });
 
 test("complete module inventory alone controls pruning even when tool discovery omits an owner", async () => {
   const f = await fixture();
   f.state.inventory = [];
   expect(await f.pages.list()).toEqual([]);
-  expect(JSON.parse(await readFile(`${f.dataDir}/pages-v4.json`, "utf8")).pages).toHaveLength(4);
+  expect(JSON.parse(await readFile(`${f.dataDir}/pages-v5.json`, "utf8")).pages).toHaveLength(4);
   f.modules.splice(0, 1);
   expect(await f.pages.list()).toEqual([]);
-  const saved = JSON.parse(await readFile(`${f.dataDir}/pages-v4.json`, "utf8"));
+  const saved = JSON.parse(await readFile(`${f.dataDir}/pages-v5.json`, "utf8"));
   expect(saved.pages).toHaveLength(4);
   f.state.inventory = [{ target: "beta.read", inputSchema: {}, moduleId: "beta-id" }];
   expect(await createPages(f.deps).list()).toHaveLength(2);
 });
 
 test("discovery and authoritative inventory failures fail closed and never erase registrations", async () => {
-  const f = await fixture(), before = await readFile(`${f.dataDir}/pages-v4.json`, "utf8");
+  const f = await fixture(), before = await readFile(`${f.dataDir}/pages-v5.json`, "utf8");
   f.state.fail = true; f.state.filteredFailure = true;
   await expect(f.pages.list()).rejects.toThrow("discovery unavailable");
   expect(f.state).toMatchObject({ discoveries: 1, filteredReads: 2 });
-  expect(await readFile(`${f.dataDir}/pages-v4.json`, "utf8")).toBe(before);
+  expect(await readFile(`${f.dataDir}/pages-v5.json`, "utf8")).toBe(before);
   f.state.moduleFailure = true;
   await expect(f.pages.list()).rejects.toThrow("directory unavailable");
   expect(f.state.discoveries).toBe(1);
-  expect(await readFile(`${f.dataDir}/pages-v4.json`, "utf8")).toBe(before);
+  expect(await readFile(`${f.dataDir}/pages-v5.json`, "utf8")).toBe(before);
   f.state.fail = false; f.state.filteredFailure = false; f.state.moduleFailure = false;
   expect(await f.pages.list()).toHaveLength(4);
   expect(f.state.discoveries).toBe(2);

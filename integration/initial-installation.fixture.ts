@@ -51,9 +51,12 @@ exec ${quote(process.execPath)} "$@"
   return hashes;
 }
 
-export async function createInitialInstallationInstance(prefix = "chrona-e01-", tickSeconds?: number) {
+export async function createInitialInstallationInstance(prefix = "chrona-e01-", tickSeconds?: number, hostApiKey?: string) {
   const root = await mkdtemp(join(tmpdir(), prefix));
   const env = cliTestEnv(root);
+  const host = hostApiKey ? "0.0.0.0" : "127.0.0.1";
+  env.HOST = host;
+  if (hostApiKey) env.API_KEY = hostApiKey;
   if (tickSeconds !== undefined) env.CHRONA_STEWARD_TICK_SECONDS = String(tickSeconds);
   const dataDir = env.CHRONA_DATA_DIR!;
   const resources = env.CHRONA_MODULE_RESOURCES!;
@@ -63,6 +66,7 @@ export async function createInitialInstallationInstance(prefix = "chrona-e01-", 
   env.PORT = String(port);
   reservation.stop(true);
   const origin = `http://127.0.0.1:${port}`;
+  if (hostApiKey) env.CHRONA_PUBLIC_URL = origin;
   const children: Bun.Subprocess[] = [];
   const currentPort = () => Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response() });
   return {
@@ -118,7 +122,7 @@ process.exit(await git.exited);
     start(...args: string[]) {
       const child = Bun.spawn([
         process.execPath, "--no-env-file", resolve(import.meta.dir, "../../Chrona/apps/cli/src/bun-entry.ts"),
-        ...(args.length ? args : ["start", "--host", "127.0.0.1", "--port", String(port), "--no-open"]),
+        ...(args.length ? args : ["start", "--host", host, "--port", String(port), "--no-open"]),
       ], { cwd: root, env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 150_000, killSignal: "SIGKILL" });
       children.push(child);
       const link = Promise.withResolvers<string | undefined>();

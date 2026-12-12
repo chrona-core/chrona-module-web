@@ -1,4 +1,9 @@
 import { Select as BaseSelect } from "@base-ui/react/select";
+import { Combobox as BaseCombobox } from "@base-ui/react/combobox";
+import { Menu as BaseMenu } from "@base-ui/react/menu";
+import { Popover as BasePopover } from "@base-ui/react/popover";
+import { Tooltip as BaseTooltip } from "@base-ui/react/tooltip";
+import { ComboboxPortal, MenuPortal, PopoverPortal, TooltipPortal, useOverlayContainer } from "./overlay-container";
 import { ChevronDown, Check } from "lucide-react";
 import { Tabs as BaseTabs } from "@base-ui/react/tabs";
 import { Field as BaseField } from "@base-ui/react/field";
@@ -15,7 +20,7 @@ export { Workspace, WorkspaceHeader, ViewTabs, Composer, Panel, ScrollArea, Mess
 export { Time, CollapsedText } from "./display";
 export { PageShell, PageHeader, FilterBar, PageGrid, SectionCard, SectionPanel, StatusBanner } from "./page-layout";
 export { FilterablePicker, type FilterablePickerProps, type PickerGroup } from "./picker";
-export { Combobox } from "@base-ui/react/combobox";
+export const Combobox = { ...BaseCombobox, Portal: ComboboxPortal };
 export { Switch } from "@base-ui/react/switch";
 export { Checkbox } from "@base-ui/react/checkbox";
 export { RadioGroup } from "@base-ui/react/radio-group";
@@ -23,9 +28,9 @@ export { Radio } from "@base-ui/react/radio";
 export { ToggleGroup } from "@base-ui/react/toggle-group";
 export { Toggle } from "@base-ui/react/toggle";
 export { Separator } from "@base-ui/react/separator";
-export { Popover } from "@base-ui/react/popover";
-export { Menu as DropdownMenu } from "@base-ui/react/menu";
-export { Tooltip } from "@base-ui/react/tooltip";
+export const Popover = { ...BasePopover, Portal: PopoverPortal };
+export const DropdownMenu = { ...BaseMenu, Portal: MenuPortal };
+export const Tooltip = { ...BaseTooltip, Portal: TooltipPortal };
 export { Collapsible } from "@base-ui/react/collapsible";
 export { Fieldset as FieldGroup } from "@base-ui/react/fieldset";
 export const Field = BaseField.Root, FieldLabel = BaseField.Label, FieldDescription = BaseField.Description, FieldError = BaseField.Error;
@@ -40,6 +45,7 @@ export function Select({ label, options, value, defaultValue, onChange, name, di
   label: string; options: { value: string; label: string }[]; value?: string; defaultValue?: string;
   onChange?: (value: string) => void; name?: string; disabled?: boolean; required?: boolean; className?: string; icon?: ReactNode; hideLabel?: boolean;
 }) {
+  const container = useOverlayContainer();
   return <BaseSelect.Root items={options} value={value} defaultValue={defaultValue} onValueChange={next => { if (next !== null) onChange?.(next); }} name={name} disabled={disabled} required={required}>
     <div className={`ui-field ${className}`}>
       {!icon && !hideLabel && <BaseSelect.Label>{label}</BaseSelect.Label>}
@@ -48,7 +54,7 @@ export function Select({ label, options, value, defaultValue, onChange, name, di
         <BaseSelect.Icon className="ui-select-arrow"><ChevronDown size={15} aria-hidden="true" /></BaseSelect.Icon>
       </BaseSelect.Trigger>
     </div>
-    <BaseSelect.Portal><BaseSelect.Positioner className="ui-menu-position" sideOffset={5} align="end" alignItemWithTrigger={false}>
+    <BaseSelect.Portal container={container}><BaseSelect.Positioner className="ui-menu-position" sideOffset={5} align="end" alignItemWithTrigger={false}>
       <BaseSelect.Popup className="ui-select-popup"><BaseSelect.List>
         {options.map(option => <BaseSelect.Item key={option.value} value={option.value} className="ui-select-item" data-option={option.value}>
           <BaseSelect.ItemText>{option.label}</BaseSelect.ItemText>

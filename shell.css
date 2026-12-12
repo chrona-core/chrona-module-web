@@ -182,11 +182,3 @@
 .ui-dialog .sign-in-form, .ui-dialog form:has(input[type="password"]) { display: grid; gap: 10px; margin-block-end: 8px; }
 .ui-dialog form:has(input[type="password"]) label { display: grid; gap: 4px; font-size: 13.5px; font-weight: 550; }
 }
-
-@layer module-custom {
-  /* Leave room for both the language selector and the registered page settings button. */
-  .web-shell-app[data-layout="workspace"] .chrona-app-surface[data-chrona-app="chat"] .chat-header { padding-inline-end: 16rem; }
-  @media (max-width: 767px) {
-    .web-shell-app[data-layout="workspace"] .chrona-app-surface[data-chrona-app="chat"] .chat-header { padding-inline-end: 12rem; }
-  }
-}
