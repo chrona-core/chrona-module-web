@@ -497,9 +497,9 @@ test.describe("[CHAT-052] tool display", () => {
     await expect(thread(page).getByRole("button", { name: "Copy this output", exact: true })).toHaveCount(1);
   });
 
-  for (const stream of [false, true]) {
-    test(`[CHAT-028] [CHAT-059] live tools between replies with incrementalOutput=${stream}`, async ({ page }) => {
-      await using instance = await createChatRecoveryInstance({ stream });
+  for (const [stream, remote] of [[false, false], [true, false], [true, true]] as const) {
+    test(`[CHAT-028] [CHAT-059] live tools between replies with incrementalOutput=${stream}${remote ? ' remote without progress' : ''}`, async ({ page }) => {
+      await using instance = await createChatRecoveryInstance({ stream, remote });
       const { updateTool, nextTool, failTool, finishStream } = instance.provider.stream;
       const first = rows(page).filter({ hasText: "sample.ts" });
       const second = rows(page).filter({ hasText: "build" });
@@ -518,6 +518,10 @@ test.describe("[CHAT-052] tool display", () => {
         await test.step("first text and call, no output yet", async () => {
           await expect(intro).toBeVisible();
           await stillRunning();
+          if (remote) {
+            await expect(rows(page)).toHaveCount(0);
+            instance.provider.stream.appendOffline.resolve();
+          }
           await expect(first, "read appears before it produces output").toBeVisible();
           await expect(timeline).toHaveText(["Inspecting the file.", /read.*sample\.ts.*Running/]);
           await first.click();
@@ -561,7 +565,9 @@ test.describe("[CHAT-052] tool display", () => {
       await expect(output("build error")).toBeVisible();
       expect(instance.provider.errors).toEqual([]);
     });
+  }
 
+  for (const stream of [false, true]) {
     test(`[CHAT-028] [CHAT-059] completed tools before and after the final reply with incrementalOutput=${stream}`, async ({ page }) => {
       await using instance = await createChatRecoveryInstance({ stream });
       const { updateTool, nextTool, failTool, finishStream } = instance.provider.stream;
