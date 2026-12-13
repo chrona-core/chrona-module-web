@@ -48,12 +48,31 @@ const registration: AgentProviderRegistration = {
   inspections: ["environment", "directories", "models", "preview"].map(query => ({ query, scope: "provider", version: 1 })),
 };
 
+export const liveTracePrompt = "Stream text around tool calls";
+export const tracePrompt = "Show tool activity";
+export const stopPrompt = "Pause before stopping";
+export const failurePrompt = "Interrupt after partial output";
+export const markdownPrompt = "Render a report in stages";
+export const reportParts = [
+  "**进度** 🙂\n\n```ts\nconst value = ",
+  "42;\n```\n\n| Item | State |\n| --- | --- |\n| Alpha | Ready |",
+  "\n| Beta | Done |\n\n" + "长行abc".repeat(500),
+  "\n\nReport complete.",
+];
 export const streamPrompt = "Stream an offline reply";
 export const streamText = (count: number) => Array.from({ length: count }, (_, index) => `word${index + 1}`).join(" ");
 async function syntheticProvider(root: string, projectPath: string, stream = false, runPreview = false) {
+  const initialOutput = Promise.withResolvers<void>();
   const appendOffline = Promise.withResolvers<void>();
   const appended = Promise.withResolvers<void>();
   void appended.promise.catch(() => {});
+  const updateTool = Promise.withResolvers<void>();
+  const nextTool = Promise.withResolvers<void>();
+  let secondToolStarted = false;
+  const failTool = Promise.withResolvers<void>();
+  const aborts: string[] = [];
+  const lateOutput = Promise.withResolvers<void>();
+  let lateDelivered = false;
   const finishStream = Promise.withResolvers<void>();
   let transcriptReads = 0;
   const directories = await createDirectoryBrowser(root, [root]);
@@ -61,16 +80,20 @@ async function syntheticProvider(root: string, projectPath: string, stream = fal
   const antigravity = runPreview ? await createAntigravity(join(root, "antigravity-preview"), async () => { throw new Error("Unexpected ACP call"); }, { command: "", home: root }) : undefined;
   const starts: RuntimeStart[] = [];
   const answers: unknown[] = [];
-  const declaration = runPreview ? { ...registration, inspections: [
+  const injections: { operationId: string; message: string }[] = [];
+  const declaration: AgentProviderRegistration = runPreview ? { ...registration, inspections: [
     ...registration.inspections!.filter(item => item.query !== "preview"), ...antigravityRegistration.inspections!.filter(item => item.query === "preview"),
   ] } : stream ? { ...registration, capabilities: { ...registration.capabilities, incrementalOutput: true } } : registration;
   type Item = ReturnType<typeof runtimeTranscriptSchema.parse>[number];
+  const toolItems: Item[] = [];
+  const intermediateResults: Item[] = [];
+  const toolResults: Item[] = [];
   type Outcome = ReturnType<typeof runtimeOutcomeSchema.parse>;
   const byOperation = new Map<string, { outcome: Outcome | null; interrupt?: () => Promise<unknown> }>();
   const bySession = new Map<string, Item[]>();
   const tasks: Promise<void>[] = [];
   const peer = testModuleProcess(async ({ trigger }, call) => {
-    async function invoke(target: string, args: Record<string, unknown>) {
+    async function invoke(target: string, args: AgentProviderRegistration | { callbackId: string; event: RuntimeEvent }) {
       const reply = await call("call", { target, args, mode: "sync", reply: true, key: randomUUID() }) as { result?: { output: unknown }; error?: { message: string } };
       if (reply.error) throw new Error(`${target}: ${reply.error.message}`);
       return reply.result?.output;
@@ -93,7 +116,9 @@ async function syntheticProvider(root: string, projectPath: string, stream = fal
       else if (query === "directories") data = await directories.list(input.path, input.includeHidden);
       else if (query === "models") {
         const selected = alternate ? { id: "fixture/alternate", label: "Alternate Chat" } : model;
-        data = { defaultModel: selected.id, nextCursor: null, models: [{ ...selected, effort: null }] };
+        const models = [{ ...selected, effort: null }];
+        if (!alternate) models.push({ id: "fixture/second", label: "Second model", effort: null });
+        data = { defaultModel: selected.id, nextCursor: null, models };
       } else {
         assert.equal(query, "preview");
         assert.equal(args.providerId, providerId);
@@ -125,9 +150,36 @@ async function syntheticProvider(root: string, projectPath: string, stream = fal
       const operation: { outcome: Outcome | null; interrupt?: () => Promise<unknown> } = { outcome: null };
       byOperation.set(operationId, operation);
       const at = new Date().toISOString();
-      const text = (suffix: string, value: string): Item => ({ kind: "text", id: `${operationId}:${suffix}`, at, text: value });
+      const text = (suffix: string, value: string): Extract<Item, { kind: "text" }> => ({ kind: "text", id: `${operationId}:${suffix}`, at, text: value });
       tasks.push((async () => {
-        if (stream && request.prompt === streamPrompt) {
+        if (request.prompt === stopPrompt || request.prompt === failurePrompt) {
+          transcript.push(text("before", liveText));
+          if (stream) await emit({ kind: "output", value: { sequence: 1, from: 0, text: liveText } });
+          if (request.prompt === stopPrompt) {
+            await lateOutput.promise;
+            transcript.push(text("late", "\n\nLate fragment"));
+            if (stream) await emit({ kind: "output", value: { sequence: 2, from: liveText.length, text: "\n\nLate fragment" } });
+            lateDelivered = true;
+          }
+          await finishStream.promise;
+          operation.outcome = request.prompt === stopPrompt
+            ? { outcome: "finished", sessionId: operationId, error: null, stopEvidence: "turn_cancelled" }
+            : { outcome: "failed", sessionId: operationId, error: "Pi run aborted" };
+          await emit({ kind: "settled", operationId, outcome: operation.outcome });
+          return;
+        } else if (request.prompt === markdownPrompt) {
+          const gates = [updateTool, nextTool, finishStream];
+          let body = "";
+          for (const [index, part] of reportParts.entries()) {
+            if (index) await gates[index - 1].promise;
+            const from = body.length;
+            body += part;
+            const item = { kind: "text" as const, text: body, at, id: request.runId, messageId: operationId };
+            if (index) transcript.pop();
+            transcript.push(index < gates.length ? { ...item, partial: true } : item);
+            if (stream) await emit({ kind: "output", value: { sequence: index + 1, from, text: part } });
+          }
+        } else if (stream && request.prompt === streamPrompt) {
           let from = 0;
           async function part(first: number, last: number) {
             for (let sequence = first; sequence <= last; sequence++) {
@@ -137,16 +189,54 @@ async function syntheticProvider(root: string, projectPath: string, stream = fal
             }
           }
           await part(1, 75);
+          initialOutput.resolve();
           await appendOffline.promise;
           await part(76, 325);
           appended.resolve();
           await finishStream.promise;
           await part(326, 350);
           transcript.push(text("final", streamText(350)));
+        } else if (request.prompt === liveTracePrompt) {
+          const intro = "Inspecting the file.";
+          const middle = "Checking the build.";
+          const read = { kind: "tool" as const, id: "read-call", messageId: "first", at, callId: "read-1", tool: "read", args: JSON.stringify({ path: "sample.ts" }), output: "" };
+          transcript.push({ ...text("intro", intro), messageId: "first" }, read);
+          if (stream) await emit({ kind: "output", value: { sequence: 1, from: 0, text: intro } });
+          await emit({ kind: "progress", value: { phase: "reading", tool: "read" } });
+          await updateTool.promise;
+          read.output = "partial file contents";
+          await emit({ kind: "progress", value: { phase: "reading", tool: "read" } });
+          await nextTool.promise;
+          read.output = "";
+          transcript.push({ kind: "result", id: "read-result", at, callId: "read-1", tool: "read", text: "complete file contents", error: false },
+            { ...text("middle", middle), messageId: "second" },
+            { kind: "tool", id: "bash-call", messageId: "second", at, callId: "bash-1", tool: "bash", args: JSON.stringify({ command: "build" }) });
+          if (stream) await emit({ kind: "output", value: { sequence: 2, from: intro.length, text: `\n\n${middle}` } });
+          await emit({ kind: "progress", value: { phase: "executing", tool: "bash" } });
+          secondToolStarted = true;
+          await failTool.promise;
+          transcript.push({ kind: "result", id: "bash-result", at, callId: "bash-1", tool: "bash", text: "build error", error: true });
+          await emit({ kind: "progress", value: { phase: "thinking", tool: null } });
+          await finishStream.promise;
+          transcript.push(text("final", siblingText));
+        } else if (request.prompt === tracePrompt) {
+          transcript.push(...toolItems);
+          if (toolResults.length || intermediateResults.length) {
+            if (intermediateResults.length) {
+              await nextTool.promise;
+              transcript.push(...intermediateResults);
+              const pending = toolResults[0];
+              await emit({ kind: "progress", value: { phase: "executing", tool: pending?.kind === "result" ? pending.tool : null } });
+            }
+            await finishStream.promise;
+            transcript.push(...toolResults);
+          }
+          transcript.push(text("final", siblingText));
         } else if (request.prompt === prompt) {
           transcript.push(text("first", liveText),
             { kind: "tool", id: `${operationId}:tool`, at, tool: "read", callId: operationId, args: fileName },
             { kind: "result", id: `${operationId}:result`, at, tool: "read", callId: operationId, text: "Read the synthetic report", error: false });
+          if (stream) await emit({ kind: "output", value: { sequence: 1, from: 0, text: liveText } });
           const requestId = randomUUID();
           operation.interrupt = () => emit({ kind: "interrupt", requestId });
           const answer = await emit({ kind: "question", requestId, value: { method: "select", title: question, message: "Choose whether to keep the report.", options: ["Keep report", "Discard report"], timeoutMs: 60_000 } });
@@ -169,7 +259,14 @@ async function syntheticProvider(root: string, projectPath: string, stream = fal
     const operation = byOperation.get(operationId);
     assert.ok(operation, `Unknown synthetic operation ${operationId}`);
     if (id === "status") return { result: { operationId, outcome: operation.outcome, failure: false } };
+    if (id === "inject") {
+      assert.equal(operation.outcome, null);
+      assert.equal(typeof args.message, "string");
+      injections.push({ operationId, message: String(args.message) });
+      return { result: { accepted: true } };
+    }
     if (id === "abort") {
+      aborts.push(operationId);
       await operation.interrupt?.();
       return { result: { requested: true } };
     }
@@ -177,8 +274,9 @@ async function syntheticProvider(root: string, projectPath: string, stream = fal
     return { result: { released: true } };
   });
   const errors: string[] = [];
-  return { starts, answers, errors, peer, stream: { appendOffline, appended, finishStream, transcriptReads: () => transcriptReads },
-    async close() { await antigravity?.stop(); bridge.stop(); appendOffline.resolve(); finishStream.resolve(); await Promise.all(tasks); } };
+  return { starts, answers, injections, toolItems, intermediateResults, toolResults, errors, peer,
+    stop: { aborts, lateOutput, lateDelivered: () => lateDelivered }, stream: { initialOutput, appendOffline, appended, updateTool, nextTool, secondToolStarted: () => secondToolStarted, failTool, finishStream, transcriptReads: () => transcriptReads },
+    async close() { lateOutput.resolve(); await antigravity?.stop(); bridge.stop(); updateTool.resolve(); nextTool.resolve(); failTool.resolve(); appendOffline.resolve(); finishStream.resolve(); await Promise.all(tasks); } };
 }
 
 export async function createChatRecoveryInstance({ withNotify = false, mailCertificate, stream, runPreview }: { withNotify?: boolean; mailCertificate?: string; stream?: boolean; runPreview?: boolean } = {}) {
@@ -260,6 +358,7 @@ export async function createChatRecoveryInstance({ withNotify = false, mailCerti
   cleanup.defer(() => steward.stop());
   await moduleSupervisor(ports).reconcile();
   const app = await createServerApp({ steward });
+  const eventConnections = new Set<ReadableStreamDefaultReader<Uint8Array>>();
   let closeEvents: (() => void) | undefined;
   let allowed = Promise.resolve();
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 0,
@@ -269,6 +368,9 @@ export async function createChatRecoveryInstance({ withNotify = false, mailCerti
       const response = await app.fetch(request);
       if (!response.ok || !response.body) return response;
       const reader = response.body.getReader();
+      eventConnections.add(reader);
+      const forget = () => eventConnections.delete(reader);
+      void reader.closed.then(forget, forget);
       let closed = false;
       return new Response(new ReadableStream<Uint8Array>({
         start(controller) {
@@ -290,6 +392,7 @@ export async function createChatRecoveryInstance({ withNotify = false, mailCerti
   const resources = cleanup.move();
   const owner = { ...kernelOrigin(workspaceId), caller: { kind: "owner" as const, via: null } };
   return { dataDir, databaseDir, origin: server.url.origin, projectPath, report, modules, provider,
+    eventConnections: () => eventConnections.size,
     runEventReads: () => runEventReads,
     disconnectEvents() {
       const reconnect = Promise.withResolvers<void>();
@@ -316,7 +419,7 @@ export async function createChatRecoveryInstance({ withNotify = false, mailCerti
     },
     async pauseSources() {
       for (const id of [modules.get("notify")!.id, backend.id]) {
-        await steward.service.forWorkspace(workspaceId).modules.disable(id, "Browser fixture temporarily pauses the source");
+        await steward.service.forWorkspace(workspaceId).modules.disable(id, "cli");
       }
     },
     [Symbol.asyncDispose]: () => resources.disposeAsync() };

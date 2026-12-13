@@ -11,6 +11,7 @@ export default defineConfig({
     "settings-timeout.bun.test.ts",
     "integration/initial-installation.browser-test.ts",
     "integration/chat-recovery.browser-test.ts",
+    "integration/chat-interactions.browser-test.ts",
     "integration/tool-apps.browser-test.ts",
     "integration/files-workspace.browser-test.ts",
     "integration/author-upgrade.browser-test.ts",
