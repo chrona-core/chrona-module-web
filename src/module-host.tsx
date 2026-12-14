@@ -27,6 +27,8 @@ export type ModuleHost = {
   openModal?: (request: ModuleModalRequest) => void;
   openModalSlot?: (request: ModuleModalSlotRequest) => void;
   closeModal?: () => void;
+  chatActions?: readonly import("../extension-slots").ChatAction[];
+  offerDraftText?: (text: string) => void;
   renderInline?: (input: InlineInput, fallback: ReactNode) => ReactNode;
 };
 export const ModuleHostContext = createContext<ModuleHost | null>(null);

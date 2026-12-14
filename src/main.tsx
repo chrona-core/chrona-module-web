@@ -1,5 +1,5 @@
 import { feedbackHref } from "./feedback-link";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { AppShell } from "./app-shell";
@@ -147,7 +147,10 @@ function App() {
   const url = new URL(location, window.location.origin), path = url.pathname;
   const [epoch, setEpoch] = useState(authEpoch);
   const [settingsLocation, setSettingsLocation] = useState<string>();
-  const [modal, setModal] = useState<{ origin: string; request: ModuleModalRequest | ModuleModalSlotRequest } | null>(null);
+  const [modal, setModal] = useState<{ origin: string; request: ModuleModalRequest | ModuleModalSlotRequest;
+    action?: { key: string; offer: (text: string) => void } } | null>(null);
+  const currentModal = useRef(modal);
+  currentModal.current = modal;
   const state = useQuery({ queryKey: ["bootstrap"], queryFn: bootstrap, staleTime: Infinity });
   const authenticated = state.data?.authenticated ?? false;
   useEffect(() => {
@@ -186,12 +189,14 @@ function App() {
   const modalInventory = useQuery({
     queryKey: ["system", "pages", { surface: "modal" }],
     queryFn: () => request("/pages?surface=modal") as Promise<Page[]>,
-    enabled: Boolean(activeModal),
+    enabled: Boolean(activeModal) || activePage?.module === "chat",
   });
   const modalPages = modalInventory.isError ? undefined : modalInventory.data;
+  const actionKey = (page: Page) => JSON.stringify([page.moduleId, page.id, page.hash, page.revision]);
   const modalPage = activeModal && ("slot" in activeModal
     ? resolveModalSlot(modalPages, activeModal.slot)
-    : modalPages?.find(page => page.module === activeModal.module && page.id === activeModal.id));
+    : modalPages?.find(page => page.module === activeModal.module && page.id === activeModal.id &&
+        (!modal?.action || actionKey(page) === modal.action.key)));
   const inlineInventory = useQuery({
     queryKey: ["system", "pages", { surface: "inline" }],
     queryFn: () => request("/pages?surface=inline") as Promise<Page[]>,
@@ -204,10 +209,25 @@ function App() {
     openModal: request => setModal({ origin: pageInstance, request }),
     closeModal: () => setModal(null),
     ...(activePage.module === "chat" && {
+      chatActions: (activePage.id === 'main' ? modalPages ?? [] : []).flatMap(page => {
+        const match = page.match;
+        if (match?.slot !== 'chat.commands' && match?.slot !== 'chat.conversation-actions') return [];
+        const key = actionKey(page);
+        return [{ key, module: page.module, title: localizePage(page, locale).title,
+          command: match.slot === 'chat.commands' ? match.command : undefined,
+          conversationAction: match.slot === 'chat.conversation-actions' || !!match.conversationAction,
+          open: (conversationId: string | undefined, offer: (text: string) => void) => setModal({ origin: pageInstance,
+            request: { module: page.module, id: page.id, props: { conversationId } }, action: { key, offer } }),
+          isCurrent: async () => {
+            const result = await modalInventory.refetch();
+            return !result.isError && !!result.data?.some(candidate => actionKey(candidate) === key);
+          },
+        }];
+      }).sort((a, b) => a.module.localeCompare(b.module, 'en') || a.key.localeCompare(b.key, 'en')),
       openModalSlot: request => setModal({ origin: pageInstance, request }),
       renderInline: (input, fallback) => renderInlineSlot(inlinePages, input, fallback, page => registeredDeps(page, request, navigate)),
     }),
-  } : null, [activePage, pageInstance, selected, pageRoot, location, inlinePages]);
+  } : null, [activePage, pageInstance, selected, pageRoot, location, inlinePages, modalPages, locale]);
   const launchers = home && pages.filter(page => !page.match).map(page => {
     const { module, id, title, description, icon } = localizePage(page, locale);
     return { module, id, title, description, icon };
@@ -232,7 +252,14 @@ function App() {
   if (mind && mind !== selected) links.unshift({ href: feedbackHref(mind, selected, url), label: "反馈此页" });
   return <AppShell authenticated={authenticated} path={path} pageTitle={selected?.title} pageActions={activePage && <SystemProviders host={host}><WorkPageSettings key={pageLocation(activePage)} page={activePage} open={pageInstance !== undefined && settingsLocation === pageInstance} setOpen={open => setSettingsLocation(open ? pageInstance : undefined)} /></SystemProviders>} layout={selected?.layout ?? "document"} navigationPages={pages.filter(page => page.match?.slot !== "apps.home")} links={links} logout={async () => { try { await host.auth!("/logout", { method: "POST", body: {} }); } catch (error) { log("logout_failed", error); } }}>{content}{activeModal && <ModuleModalOverlay request={activeModal} title={modalPage && localizePage(modalPage, locale).title} loading={modalInventory.isPending} onClose={() => setModal(null)}>
     {modalPage && <PageView key={`${modalPage.revision}:${JSON.stringify(activeModal.props)}`} page={{ ...modalPage, props: { ...modalPage.props, ...activeModal.props } }}
-      deps={{ ...registeredDeps(modalPage, request, navigate), closeModal: () => setModal(null) }}
+      deps={{ ...registeredDeps(modalPage, request, navigate), closeModal: () => { if (currentModal.current === modal) setModal(null); },
+        ...(modal?.action && { offerDraftText(text: string) {
+          if (currentModal.current !== modal || typeof text !== 'string' || !text.trim() || text.length > 100_000) return;
+          currentModal.current = null;
+          setModal(null);
+          modal.action!.offer(text);
+        } }),
+      }}
       {...("slot" in activeModal && {
         fallback: <ModuleModalFallback copyText={activeModal.fallbackCopyText ?? activeModal.props.path} />,
         loadingFallback: <ModuleModalFallback loading />,

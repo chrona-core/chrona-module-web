@@ -20,12 +20,27 @@ Web 在「应用」页标题下显示「我的应用」和各应用标签，贡�
 
 标签面板沿用登记页面的工具、样式和弹窗接口。Web 在原 `host.props` 中设置 `embedded: true`，并以文档布局显示「应用」宿主页。独立地址 `/p/<module>/<id>` 使用页面自身布局及原始 props。
 
+## Chat 应用操作示例
+
+应用在激活时通过已有的 `web.page-set` 权限登记弹窗。用 `buildChronaPage` 构建页面，例如 [草稿模板示例](../integration/draft-action.fixture.tsx)。命令名不含斜杠，长度 2 至 41，使用小写字母、数字或连字符，以字母开头。
+
+```ts
+await chrona.call({ moduleId: chrona.dependencies.web, tool: 'page-set' }, {
+  ...artifact, id: 'weekly', title: '周报模板', surface: 'modal',
+  match: { slot: 'chat.commands', command: 'weekly', conversationAction: true },
+});
+```
+
+在组件中通过 `useModuleHost()` 访问 `host.props.conversationId`，空白草稿没有会话 ID。仅由 Chat 操作打开的弹窗可以调用 `host.offerDraftText?.(text)` 提议一段非空纯文本，长度上限 100000 个 UTF-16 代码单元。用户在 Chat 中确认后才插入，不能直接发送。菜单操作在原选区插入或替换，命令操作替换命令文字。其他会话、应用版本变更或草稿变化时只能复制。关闭弹窗不会修改草稿。
+
 ## Chat 扩展槽位
 
 扩展通过 `web.page-set` 登记，保留页面的 `id`、`title`、`javascript` 和原有可选字段，再设置下表中的 `surface` 与 `match`。Web 按应用的活动批准版本筛选登记。组件通过 `useModuleHost()` 读取输入，经声明的 `tools` 调用所属应用。
 
 | `surface` | `match` | 组件输入 |
 | --- | --- | --- |
+| `modal` | `{ slot: "chat.commands", command: "weekly", conversationAction: true }` | 输入 `/weekly` 选择，`conversationAction` 可省略，开启后也显示在会话操作菜单 |
+| `modal` | `{ slot: "chat.conversation-actions" }` | 仅在会话操作菜单中展示，目标可以是侧栏中未选中的会话 |
 | `modal` | `{ slot: "chat.file-preview" }` | `host.props` 中的 `path`、`name?`、`providerId?`、`baseDir?`、`run?: { id, runId }`、`startLine?`、`endLine?` |
 | `inline` | `{ slot: "chat.markdown-code", language: "mermaid" }` | `host.props.input` 中的 `slot`、`language`、`source` |
 | `inline` | `{ slot: "chat.tool-result", tool: "m_example_read" }` | `slot`、`tool`、`callId?`、`text`、`error`，工具名匹配执行记录中的完整值 |

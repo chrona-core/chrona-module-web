@@ -38,11 +38,14 @@
     "integration/author-upgrade.browser-test.ts",
     "integration/author-upgrade.fixture.ts",
     "integration/chat-author-extension.browser-test.ts",
+    "integration/chat-interactions.browser-test.ts",
+    "integration/chat-page.fixture.ts",
     "integration/chat-recovery.browser-test.ts",
     "integration/chat-recovery.fixture.ts",
     "integration/chat-research-revision.browser-test.ts",
     "integration/chat-research-revision.fixture.ts",
     "integration/desktop-lifecycle.bun.test.ts",
+    "integration/draft-action.fixture.tsx",
     "integration/external-isolation-gated-write.browser-test.ts",
     "integration/external-isolation-gated-write.fixture.ts",
     "integration/files-workspace.browser-test.ts",
@@ -205,7 +208,7 @@
     },
     {
       "path": "web-runtime.js",
-      "sha256": "a0dae874ccc4e2c04f502bf75844c966f8e04f58b3b781420d2eb531b134eca9",
+      "sha256": "09c826a5f6361234577e1a626bd8eaacd927d915eafbeeea15c6983718922240",
       "executable": false
     },
     {
@@ -275,7 +278,7 @@
     },
     {
       "path": "runtime/main.js",
-      "sha256": "977280a09f0a57406a22098589d5c5f01cf47d8e27eb8198be337293f6fff72e",
+      "sha256": "9aaec4a57408c8466bcd3078e3fec9a89054df6d85a4be2c58fbaf13ef077509",
       "executable": false
     },
     {

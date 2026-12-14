@@ -85,6 +85,23 @@ test("Chat slot registrations require their matching surface and permit multiple
   expect(await f.pages.list(true, "inline")).toMatchObject([{ module: "beta", match: { slot: "chat.composer-footer" } }]);
 });
 
+test('[CHAT-077] chat actions require a modal and a valid command name', async () => {
+  const f = await fixture(false);
+  const caller = { kind: 'module', module: 'alpha', moduleId: 'alpha-id', hash: 'approved' };
+  const match = { slot: 'chat.commands', command: 'weekly', conversationAction: true };
+  for (const surface of ['inline', 'page']) {
+    await expect(f.pages.tool('page-set', { ...input, surface, match }, caller)).rejects.toThrow();
+  }
+  for (const command of ['', '/weekly', 'two words', 'bad/path']) {
+    await expect(f.pages.tool('page-set', { ...input, surface: 'modal', match: { ...match, command } }, caller)).rejects.toThrow();
+  }
+  await f.pages.tool('page-set', { ...input, surface: 'modal', match }, caller);
+  await f.pages.tool('page-set', { ...input, id: 'notes', surface: 'modal', match: { slot: 'chat.conversation-actions' } }, caller);
+  expect(await f.pages.list(true, 'modal')).toHaveLength(2);
+  f.modules[0]!.activeHash = 'next';
+  expect(await f.pages.list(true, 'modal')).toEqual([]);
+});
+
 test("[WEB-064] apps tab registration is strict and the default inventory checks current activity and tools", async () => {
   const f = await fixture(false);
   const caller = { kind: "module", module: "alpha", moduleId: "alpha-id", hash: "approved" };

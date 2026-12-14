@@ -108,6 +108,7 @@
 | WEB-063 | 模块通过页面登记提供 Lucide 图标名 | 用户打开应用入口或将页面固定到导航 | 应用入口与固定入口使用对应的官方 Lucide 图标 | 缺少图标或名称无映射时使用 LayoutGrid | Store `integration/store.browser-test.ts` 核对真实页面图标；Store `scripts/sync-meta.ts` 检查两端映射 | `implemented` |
 | WEB-062 | 活动应用登记默认标题和可选的中英文标题及简介 | 用户打开应用页、搜索或切换语言 | 卡片与固定入口使用当前语言。搜索匹配当前语言的标题和简介，以及模块标识。旧页面登记按字段回退到默认文案 | 拒绝未知语言、空值和超长文案。保留旧版登记供回滚 | `page-inventory.bun.test.ts`、`registered-page-browser.bun.test.ts` | `tested` |
 | WEB-061 | **归档模块遗留浏览器套件清理与 Mind 工作台验收切换**。`memory-local` 已暂停归档，Mind 承担长期记忆与偏好 | 维护并运行 Web 浏览器集成验收套件 | 退役归档 `memory-local` 的设置浏览器套件。在三种视口覆盖真实注册 `/p/mind/main` 的五态、应用连接审阅、交付对账及 Chat `Learning scope` 菜单的指针可达性 | 套件运行无需归档模块。连接授权前零写入。交付 `unknown` 时只核对原回执。`.shell-header` 为 Chat 菜单留出操作空间 | `Browser` `integration/mind-workbench.browser-test.ts`（`[WEB-061]`、`[MIND-041]`、`[MIND-042]`）；`integration/mind-consent.browser-test.ts` 补充英文 Chat 菜单指针测试 | `tested` |
+| WEB-066 | 应用登记 Chat 操作 | 在命令或会话菜单选择来源 | 使用绑定版本的弹窗，只提供目标会话标识，用户确认后允许插入文本 | 失效版本不回填，错误槽位和命令名拒绝登记 | Unit `page-inventory.bun.test.ts`，Browser `integration/chat-interactions.browser-test.ts` CHAT-077 | `tested` |
 
 ---
 

@@ -1,3 +1,4 @@
+import { buildChronaPage } from '../sdk/build-page';
 import type { Page } from "@playwright/test";
 import { expect, test, viewports } from "../browser-test.fixture";
 import { button, chooseModel, composer, openFreshChat, thread } from "./chat-page.fixture";
@@ -236,6 +237,121 @@ test("[CHAT-075] conversation commands open settings, tools, history and a new d
   await composer(page).press('Enter');
   await expect(page).not.toHaveURL(/conversation=/);
   await expect(composer(page)).toHaveValue('');
+  expect(instance.provider.starts).toHaveLength(1);
+});
+
+test('[CHAT-079] quote selection, edit a long draft, search and inspect a turn without sending', async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  await existing(page, instance.origin);
+  await reply(page).evaluate(el => {
+    const selected = document.createRange();
+    selected.setStart(el.firstChild!, 4);
+    selected.setEnd(el.firstChild!, 10);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(selected);
+  });
+  await thread(page).getByRole('button', { name: 'Quote message' }).last().click();
+  await expect(composer(page)).toHaveValue(draft + '\n\n> second\n\n');
+  await action(page, 'Expand editor');
+  const editor = page.getByRole('dialog').locator('textarea');
+  const long = 'long line\n'.repeat(80);
+  await editor.fill(long);
+  await button(page, 'Collapse editor').click();
+  await expect(composer(page)).toHaveValue(long);
+  await action(page, 'Search messages');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('combobox').fill('is complete');
+  await dialog.getByText(siblingText).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(reply(page)).toBeInViewport();
+  await action(page, 'Run history');
+  await expect(dialog.getByRole('button').filter({ hasText: 'Completed' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(composer(page)).toHaveValue(long);
+  expect(instance.provider.starts).toHaveLength(1);
+});
+
+test('[CHAT-078] resource suggestions are scoped to the active context and never auto-send', async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  await openFreshChat(page, instance.origin);
+  const input = composer(page);
+  const menu = page.locator('.chat-command-list');
+  await send(page, prompt);
+  await button(page, 'Cancel question').click();
+  await expect(thread(page).getByText(finalText, { exact: true })).toBeVisible();
+  await input.fill('$wee');
+  await expect(menu.getByText('$weekly-note')).toBeVisible();
+  await input.press('Tab');
+  await expect(input).toHaveValue('/skill:weekly-note ');
+  await input.fill('test@example.com');
+  await expect(menu).toHaveCount(0);
+  await input.fill('Look at @report');
+  await expect(menu.getByText(/report\.txt/)).toBeVisible();
+  await input.press('Enter');
+  await expect(input).toHaveValue('Look at ' + JSON.stringify(instance.report) + ' ');
+  await button(page, 'New tab').click();
+  await input.fill('$wee');
+  await expect(menu).toHaveCount(0);
+  expect(instance.provider.starts).toHaveLength(1);
+});
+
+test('[CHAT-077] actions on a different conversation offer copy only and never change the active draft', async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  const artifact = await buildChronaPage({ entry: import.meta.dir + '/draft-action.fixture.tsx', module: 'file-viewer' });
+  await instance.registerViewerAction({ ...artifact, id: 'note', title: 'Note', surface: 'modal', match: { slot: 'chat.conversation-actions' } });
+  await existing(page, instance.origin);
+  await button(page, 'New tab').click();
+  await composer(page).fill('keep this draft');
+  const original = page.url();
+  await more(page).click();
+  await item(page, 'Note · file-viewer').click();
+  await button(page, 'Use in conversation').click();
+  await expect(page.getByText(/Copy the text you need/)).toBeVisible();
+  await expect(button(page, 'Insert into draft')).toHaveCount(0);
+  await button(page, 'Cancel').click();
+  await expect(page).toHaveURL(original);
+  await expect(composer(page)).toHaveValue('keep this draft');
+  expect(instance.provider.starts).toHaveLength(1);
+});
+
+test('[CHAT-077] app commands and menu offer text only after confirmation and version check', async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  const artifact = await buildChronaPage({ entry: import.meta.dir + '/draft-action.fixture.tsx', module: 'file-viewer' });
+  const definition = { ...artifact, id: 'weekly', title: 'Weekly', surface: 'modal',
+    match: { slot: 'chat.commands', command: 'weekly', conversationAction: true } };
+  await instance.registerViewerAction(definition);
+  await instance.registerViewerAction({ ...definition, id: 'second', title: 'Other model', match: { slot: 'chat.commands', command: 'model' } });
+  await openFreshChat(page, instance.origin);
+  const input = composer(page);
+  await input.fill('/model');
+  await expect(page.locator('.chat-command-list button')).toHaveCount(2);
+  await input.press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Select model' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await input.fill('/weekly');
+  await page.locator('.chat-command-list button').click();
+  await button(page, 'Use in new draft').click();
+  await expect(input).toHaveValue('/weekly');
+  await button(page, 'Insert into draft').click();
+  await expect(input).toHaveValue('Weekly summary');
+  expect(instance.provider.starts).toHaveLength(0);
+  await input.fill(siblingPrompt);
+  await expect(input).toHaveValue(siblingPrompt);
+  await input.press('Enter');
+  await expect(reply(page)).toBeVisible();
+  await input.fill('left right');
+  await input.evaluate(el => (el as HTMLTextAreaElement).setSelectionRange(5, 5));
+  await action(page, 'Weekly · file-viewer');
+  await button(page, 'Use in conversation').click();
+  await button(page, 'Insert into draft').click();
+  await expect(input).toHaveValue('left Weekly summaryright');
+  await more(page).click();
+  await item(page, 'Weekly · file-viewer').click();
+  await button(page, 'Use in conversation').click();
+  await instance.registerViewerAction({ ...definition, title: 'New version' });
+  await button(page, 'Insert into draft').click();
+  await expect(page.getByText(/Copy the text you need/)).toBeVisible();
+  await expect(input).toHaveValue('left Weekly summaryright');
   expect(instance.provider.starts).toHaveLength(1);
 });
 

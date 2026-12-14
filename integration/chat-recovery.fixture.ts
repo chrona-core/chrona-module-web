@@ -241,6 +241,7 @@ async function syntheticProvider(root: string, projectPath: string, stream = fal
             { kind: "result", id: `${operationId}:result`, at, tool: "read", callId: operationId, text: "Read the synthetic report", error: false });
           if (stream) await emit({ kind: "output", value: { sequence: 1, from: 0, text: liveText } });
           const requestId = randomUUID();
+          await emit({ kind: 'resources', value: { version: '1.0', skills: ['skill:weekly-note', 'skill:other'], extensions: 1 } });
           operation.interrupt = () => emit({ kind: "interrupt", requestId });
           const answer = await emit({ kind: "question", requestId, value: { method: "select", title: question, message: "Choose whether to keep the report.", options: ["Keep report", "Discard report"], timeoutMs: 60_000 } });
           operation.interrupt = undefined;
@@ -402,6 +403,10 @@ export async function createChatRecoveryInstance({ withNotify = false, mailCerti
       allowed = reconnect.promise;
       closeEvents?.();
       return reconnect.resolve;
+    },
+    async registerViewerAction(definition: Record<string, unknown>) {
+      return callSync(ports, { ...kernelOrigin(workspaceId), caller: { kind: 'module', module: 'file-viewer', moduleId: viewer.id, hash: viewer.hash } },
+        { moduleId: modules.get('web')!.id, tool: 'page-set' }, definition);
     },
     async registerAsChat(definition: Record<string, unknown>) {
       const chat = modules.get("chat")!;

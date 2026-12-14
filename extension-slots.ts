@@ -9,7 +9,15 @@ export type InlineMatch =
   | { slot: "chat.markdown-table" | AdditiveInlineSlot };
 export type ModalMatch = { slot: "chat.file-preview" };
 export type AppsTabMatch = { slot: "apps.tab" | "apps.home" };
-export type PageMatch = InlineMatch | ModalMatch | AppsTabMatch;
+export type ChatActionMatch =
+  | { slot: "chat.commands"; command: string; conversationAction?: boolean }
+  | { slot: "chat.conversation-actions" };
+export type ChatAction = {
+  key: string; module: string; title: string; command?: string; conversationAction: boolean;
+  open(conversationId: string | undefined, offer: (text: string) => void): void;
+  isCurrent(): Promise<boolean>;
+};
+export type PageMatch = InlineMatch | ModalMatch | AppsTabMatch | ChatActionMatch;
 
 export type MarkdownTableInput = {
   slot: "chat.markdown-table";

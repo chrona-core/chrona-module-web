@@ -23,7 +23,15 @@ export type InlineMatch =
   | { slot: "chat.tool-result"; tool: string }
   | { slot: "chat.markdown-table" | "chat.composer-footer" | "chat.turn-footer" | "chat.model-output-footer" | "chat.floating-actions" };
 export type AppsTabMatch = { slot: "apps.tab" | "apps.home" };
-export type PageMatch = InlineMatch | ModalMatch | AppsTabMatch;
+export type ChatActionMatch =
+  | { slot: "chat.commands"; command: string; conversationAction?: boolean }
+  | { slot: "chat.conversation-actions" };
+export type ChatAction = {
+  key: string; module: string; title: string; command?: string; conversationAction: boolean;
+  open(conversationId: string | undefined, offer: (text: string) => void): void;
+  isCurrent(): Promise<boolean>;
+};
+export type PageMatch = InlineMatch | ModalMatch | AppsTabMatch | ChatActionMatch;
 export type MarkdownTableInput = {
   slot: "chat.markdown-table";
   headers: string[];
@@ -61,6 +69,8 @@ export type ModuleHost = {
   openModal?: (request: ModuleModalRequest) => void;
   openModalSlot?: (request: ModuleModalSlotRequest) => void;
   closeModal?: () => void;
+  chatActions?: readonly ChatAction[];
+  offerDraftText?: (text: string) => void;
   renderInline?: (input: InlineInput, fallback: ReactNode) => ReactNode;
 };
 

@@ -6535,6 +6535,8 @@ function shareVendorImports(javascript, vendors) {
 // pages.ts
 var slug = string2().regex(/^[a-z][a-z0-9-]{0,40}$/);
 var pageMatch = discriminatedUnion("slot", [
+  object({ slot: literal("chat.commands"), command: slug, conversationAction: boolean2().optional() }).strict(),
+  object({ slot: literal("chat.conversation-actions") }).strict(),
   object({ slot: literal("chat.markdown-code"), language: string2().regex(/^[a-z0-9_+-]{1,64}$/) }).strict(),
   object({ slot: literal("chat.tool-result"), tool: string2().regex(/^[a-zA-Z0-9_.:-]{1,200}$/) }).strict(),
   object({ slot: _enum(["chat.markdown-table", ...additiveInlineSlots, "chat.file-preview", "apps.tab", "apps.home"]) }).strict()
@@ -6593,7 +6595,7 @@ function pageErrors(input, runtime) {
   if (!parsed.success)
     return parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
   const { surface, match, javascript, css, vendorCss, vendorJavascript = {} } = parsed.data;
-  const matchSurface = match?.slot === "apps.tab" || match?.slot === "apps.home" ? "page" : match?.slot === "chat.file-preview" ? "modal" : "inline";
+  const matchSurface = match?.slot === "apps.tab" || match?.slot === "apps.home" ? "page" : match?.slot === "chat.file-preview" || match?.slot === "chat.commands" || match?.slot === "chat.conversation-actions" ? "modal" : "inline";
   if (match ? (surface ?? "page") !== matchSurface : surface === "inline") {
     return ["\u7EC4\u4EF6\u5FC5\u987B\u58F0\u660E\u4E0E\u5448\u73B0\u7C7B\u578B\u5BF9\u5E94\u7684\u5339\u914D\u6761\u4EF6"];
   }
@@ -6878,6 +6880,7 @@ async function describeCatalog(options = {}) {
     "Register page-set {id,title,description?,localizations?,icon?,layout,surface?,match?,javascript,css?,vendorCss?,vendorJavascript?,props?,tools?,content?,transfer?} from the active version. Set localizations.en and localizations.zh-CN with optional title and description overrides for launchers. Use the module settings tool for management settings, and verify both themes, both languages, and 1440\xD7900, 1024\xD7768 and 390\xD7844 viewports.",
     "Use match: { slot: 'apps.tab' } with the default or explicit page surface to contribute a tab at /apps?tab=<module>/<id>. The embedded page receives its registered props and host.props.embedded = true and remains available at /p/<module>/<id>.",
     "Use useModuleRoute for standalone subroutes and useModuleTranslation for a module dictionary. Declare transfer: { tool } to upload and read module files via the authenticated page endpoint.",
+    "Register Chat actions as surface:modal with match {slot:'chat.commands',command:'weekly',conversationAction:true} or {slot:'chat.conversation-actions'}. The action may offer plain text for user review with host.offerDraftText.",
     "Use surface:modal with match.slot chat.file-preview for the Chat file preview. Use surface:inline for Chat Markdown code, tool results, Markdown tables, composer footer, turn footer, model output footer and floating actions. See docs/web-executable-components.md for exact slot IDs, payloads and fallback behavior."
   ] };
   if (!options.sdk)
