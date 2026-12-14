@@ -9933,8 +9933,17 @@ async function recentChat(inventory = listPages()) {
   if (!page)
     return [];
   const reply = await applicationCall({ moduleId: page.moduleId, tool: "list" }, {}, { expectedTarget: { moduleId: page.moduleId } });
-  const rows = object({ items: array(object({ id: string2(), title: string2(), updatedAt: string2(), archived: boolean2().optional() })) }).parse(JSON.parse(reply.json)).items;
-  return rows.filter((row) => !row.archived).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 5);
+  const rows = object({ items: array(object({
+    id: string2(),
+    title: string2(),
+    updatedAt: string2(),
+    archived: boolean2().optional(),
+    runState: string2().optional(),
+    queuePaused: boolean2().optional(),
+    needsCheck: boolean2().optional()
+  })) }).parse(JSON.parse(reply.json)).items;
+  const sorted = rows.filter((row) => !row.archived).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return sorted.filter((row, index) => index < 5 || row.runState === "waiting" || row.queuePaused || row.needsCheck);
 }
 async function getSettings() {
   return settingsView2(call);

@@ -124,8 +124,10 @@ async function recentChat(inventory = listPages()) {
   const page = (await inventory).find(page => page.module === "chat" && page.id === "main");
   if (!page) return [];
   const reply = await applicationCall({ moduleId: page.moduleId, tool: "list" }, {}, { expectedTarget: { moduleId: page.moduleId } }) as { json: string };
-  const rows = z.object({ items: z.array(z.object({ id: z.string(), title: z.string(), updatedAt: z.string(), archived: z.boolean().optional() })) }).parse(JSON.parse(reply.json)).items;
-  return rows.filter(row => !row.archived).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 5);
+  const rows = z.object({ items: z.array(z.object({ id: z.string(), title: z.string(), updatedAt: z.string(), archived: z.boolean().optional(),
+    runState: z.string().optional(), queuePaused: z.boolean().optional(), needsCheck: z.boolean().optional() })) }).parse(JSON.parse(reply.json)).items;
+  const sorted = rows.filter(row => !row.archived).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return sorted.filter((row, index) => index < 5 || row.runState === 'waiting' || row.queuePaused || row.needsCheck);
 }
 
 async function getSettings() {

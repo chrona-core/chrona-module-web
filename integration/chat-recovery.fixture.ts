@@ -17,6 +17,7 @@ import { createApprovals } from "../../Chrona/packages/kernel/src/approvals";
 import { moduleContext } from "../../Chrona/packages/kernel/src/modules/module-context";
 import { recordModuleActivation } from "../../Chrona/packages/kernel/src/modules/module-evolution";
 import { recordModuleOutputMismatch } from "../../Chrona/packages/kernel/src/modules/module-diagnostics";
+import { createWorktreeTool, inspectWorkspace, requireChatWorktreeCaller, workspaceArgs, worktreeArgs } from '../../chrona-provider-kit/src/transport/workspace';
 import { createDirectoryBrowser } from "../../chrona-provider-kit/src/transport/directories";
 import { describePreviewPath, streamPreviewFile } from "../../chrona-provider-kit/src/transport/files";
 import { createPreviewBridge } from "../../chrona-provider-kit/src/transport/preview-bridge";
@@ -45,7 +46,8 @@ const registration: AgentProviderRegistration = {
   id: providerId, name: "Browser fixture", protocolVersion: 1,
   capabilities: { conversation: true, completion: false, native: false, images: true, interactions: true, resume: true, liveTranscript: true },
   endpoints: { health: "health", start: "start", status: "status", inject: "inject", abort: "abort", release: "release", transcript: "transcript", inspect: "inspect" },
-  inspections: ["environment", "directories", "models", "preview"].map(query => ({ query, scope: "provider", version: 1 })),
+  inspections: [...["environment", "directories", "models", "preview", "workspace"].map(query => ({ query, scope: "provider" as const, version: 1 })),
+    { query: 'commands', scope: 'run', version: 1 }, { query: 'template', scope: 'run', version: 1 }],
 };
 
 export const liveTracePrompt = "Stream text around tool calls";
@@ -76,6 +78,7 @@ async function syntheticProvider(root: string, projectPath: string, stream = fal
   const finishStream = Promise.withResolvers<void>();
   let transcriptReads = 0;
   const directories = await createDirectoryBrowser(root, [root]);
+  const createTree = createWorktreeTool(join(root, 'worktrees.sqlite'));
   const bridge = createPreviewBridge();
   const antigravity = runPreview ? await createAntigravity(join(root, "antigravity-preview"), async () => { throw new Error("Unexpected ACP call"); }, { command: "", home: root }) : undefined;
   const starts: RuntimeStart[] = [];
@@ -106,12 +109,25 @@ async function syntheticProvider(root: string, projectPath: string, stream = fal
     if (trigger.kind !== "tool") return {};
     const { id, args } = trigger;
     if (id === "health") return { result: { name: registration.name, available: true, complete: false, supportsRunModel: true, sandboxed: false, error: null } };
+    if (id === 'worktree') {
+      requireChatWorktreeCaller(trigger.caller);
+      return { result: await createTree(directories, worktreeArgs.parse(args)) };
+    }
     if (id === "inspect") {
       const query = args.query;
       const alternate = args.providerId === alternateProviderId;
       const input = args.args as { action?: string; path?: string; baseDir?: string; revision?: string; range?: string; includeHidden?: boolean };
       let data: unknown;
-      if (query === "environment") data = { locality: "local", hostId: "local", hostName: "Browser fixture", driver: "fixture", driverLabel: alternate ? "Alternate" : "Fixture",
+      if (query === 'workspace') data = await inspectWorkspace(directories, workspaceArgs.parse(input));
+      else if (query === 'template') {
+        assert.ok(args.operationId);
+        assert.deepEqual(input, { name: 'weekly' });
+        data = { text: 'Weekly summary of $1' };
+      } else if (query === 'commands') {
+        assert.ok(args.operationId);
+        data = { commands: [{ name: 'audit', source: 'extension', description: 'Review the change' },
+          { name: 'weekly', source: 'prompt' }, { name: 'skill:review-note', source: 'skill' }] };
+      } else if (query === "environment") data = { locality: "local", hostId: "local", hostName: "Browser fixture", driver: "fixture", driverLabel: alternate ? "Alternate" : "Fixture",
         defaultCwd: directories.defaultCwd, homeDir: directories.homeDir, directoryPolicy: directories.policy, platform: process.platform };
       else if (query === "directories") data = await directories.list(input.path, input.includeHidden);
       else if (query === "models") {
@@ -249,7 +265,7 @@ async function syntheticProvider(root: string, projectPath: string, stream = fal
           const path = join(projectPath, fileName);
           transcript.push(text("final", `${finalText}\n\n [${fileLabel}](${path})\n\n[${unindentedFileLabel}](${path})`));
         } else {
-          assert.equal(request.prompt, siblingPrompt);
+          assert.ok(request.prompt === siblingPrompt || request.prompt === '/weekly notes');
           transcript.push(text("final", siblingText));
         }
         operation.outcome = { outcome: "finished", sessionId: operationId, error: null, ...(stream ? { stopEvidence: "provider_idle" as const } : {}) };
@@ -333,6 +349,8 @@ export async function createChatRecoveryInstance({ withNotify = false, mailCerti
   const manifest = moduleManifestSchema.parse({ ...testProviderManifest, activated: true, tools: [
     ...testProviderManifest.tools.filter(tool => tool.name !== "complete").map(tool => tool.name === "transcript"
       ? { ...tool, parameters: { ...tool.parameters, properties: { ...tool.parameters.properties, runId: { type: "string" } } } } : tool),
+    { name: 'worktree', description: 'Create a test worktree', visibility: ['modules'], idempotent: true, agentTool: false,
+      parameters: { type: 'object', properties: { providerId: { type: 'string' }, path: { type: 'string' }, base: { type: 'string' }, requestKey: { type: 'string' } } }, output: {} },
     { name: "inspect", description: "Inspect the synthetic workspace", visibility: ["kernel"],
       parameters: { type: "object", properties: { query: { type: "string" }, version: { type: "number" }, args: { type: "object", properties: {}, additionalProperties: true },
         providerId: { type: "string" }, operationId: { type: "string" }, configurationRevision: { type: "string" } } }, output: {} },

@@ -48,20 +48,22 @@ export function TodayPage() {
   const approvals = useQuery<Approval[]>("approvals", {}, 0, !!approvalId);
   const today = useQuery<Today>("today", {}, 0, !approvalId), runs = useQuery<Run[]>("runs", {}, 0, !approvalId),
     runtime = useQuery<NonNullable<Today["health"]>>("runtime", {}, 0, !approvalId);
-  const recent = useQuery<{ id: string; title: string; updatedAt: string }[]>("recent-chat", {}, 0, !approvalId);
+  const recent = useQuery<{ id: string; title: string; updatedAt: string; runState?: string; queuePaused?: boolean; needsCheck?: boolean }[]>("recent-chat", {}, 0, !approvalId);
   const modules = useQuery<{ id: string; name: string }[]>("modules", {}, 0, !approvalId);
   const notify = modules.data?.find(module => module.name === "notify");
   const pages = useQuery<RegisteredPage[]>("pages", {}, 0, !approvalId);
   const mind = pages.data?.find(page => page.module === "mind" && page.id === "main");
-  const resumed = recent.data?.[0];
-  const restConversations = (recent.data ?? []).slice(1);
+  const attention = (recent.data ?? []).filter(item => item.runState === 'waiting' || item.queuePaused || item.needsCheck);
+  const latest = (recent.data ?? []).slice(0, 5);
+  const resumed = latest[0];
+  const restConversations = latest.slice(1);
   const active = runs.data?.filter(run => run.active) ?? [];
   const failed = today.data?.updates.filter(item => item.status === "failed") ?? [];
   const recentUpdates = today.data?.updates.filter(item => item.status !== "failed") ?? [];
   const upcoming = today.data?.upcoming ?? [];
-  const decisionCount = (today.data?.approvals.length ?? 0) + (today.data?.problems.length ?? 0) + failed.length;
+  const decisionCount = attention.length + (today.data?.approvals.length ?? 0) + (today.data?.problems.length ?? 0) + failed.length;
   const providerDown = Boolean(runtime.data && !runtime.data.provider.available);
-  const inboxEmpty = Boolean(today.data && runs.data && runtime.data && !today.error && !runs.error && !runtime.error && !providerDown && decisionCount === 0);
+  const inboxEmpty = Boolean(today.data && runs.data && runtime.data && recent.data && !recent.error && !today.error && !runs.error && !runtime.error && !providerDown && decisionCount === 0);
   const hasUpdatesColumn = Boolean(
     today.data?.notificationsAvailable === false ||
     recentUpdates.length > 0 ||
@@ -99,6 +101,10 @@ export function TodayPage() {
         {providerDown && <p role="alert" className="error">{t("对话服务不可用：")}{runtime.data!.provider.lastError ?? runtime.data!.provider.name}</p>}
         <QueryStatus query={today} />
         <QueryStatus query={runs} />
+        {!!attention.length && <BoundedList items={attention} limit={5} drawerTitle={t('对话待处理')} emptyTitle={t('没有待处理的事项。')}
+          getKey={item => item.id} renderItem={item => <ItemRow icon={<MessageSquare size={15} />}
+            title={item.title || t('未命名对话')} subtitle={t(item.runState === 'waiting' ? '等待回复' : item.needsCheck ? '执行待核对' : '队列已暂停')}
+            href={`/p/chat/main?conversation=${encodeURIComponent(item.id)}`} meta={<Time value={item.updatedAt} />} />} />}
         {today.data?.approvals.map(approval => <ApprovalControl key={approval.id} props={{ approval }} />)}
         {today.data && <TodayProblems problems={today.data.problems} failed={failed} notificationHref={notify ? settingsHref(notify.id) : "/settings"} />}
       </SectionPanel>
@@ -148,7 +154,7 @@ export function TodayPage() {
 
         <SectionPanel
           title={t("最近对话")}
-          count={recent.data?.length || undefined}
+          count={latest.length || undefined}
           flush
           action={<a className="ui-button" data-variant="ghost" data-size="xs" href="/chat">{t("所有对话")}<ArrowUpRight size={13} aria-hidden="true" /></a>}
         >

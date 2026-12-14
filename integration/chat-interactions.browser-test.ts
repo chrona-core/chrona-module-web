@@ -2,7 +2,7 @@ import { buildChronaPage } from '../sdk/build-page';
 import type { Page } from "@playwright/test";
 import { expect, test, viewports } from "../browser-test.fixture";
 import { button, chooseModel, composer, openFreshChat, thread } from "./chat-page.fixture";
-import { createChatRecoveryInstance, picture, tracePrompt, alternateProviderId, markdownPrompt, reportParts, model, siblingPrompt, siblingText, prompt, question, finalText } from "./chat-recovery.fixture";
+import { createChatRecoveryInstance, picture, tracePrompt, stopPrompt, liveText, alternateProviderId, markdownPrompt, reportParts, model, siblingPrompt, siblingText, prompt, question, finalText } from "./chat-recovery.fixture";
 
 const draft = "下一轮的输入 🙂";
 const item = (page: Page, name: string) => page.getByRole("menuitem", { name, exact: true });
@@ -271,6 +271,92 @@ test('[CHAT-079] quote selection, edit a long draft, search and inspect a turn w
   expect(instance.provider.starts).toHaveLength(1);
 });
 
+test('[CHAT-082] Today takes another browser tab to the original pending question', async ({ page, context }) => {
+  await using instance = await createChatRecoveryInstance();
+  await openFreshChat(page, instance.origin);
+  await send(page, prompt);
+  await expect(thread(page).getByText(question)).toBeVisible();
+  const original = new URL(page.url()).searchParams.get('conversation');
+  const other = await context.newPage();
+  try {
+    await other.addInitScript(() => localStorage.setItem('chrona.web.language', 'en'));
+    await other.goto(instance.origin);
+    const notice = other.getByRole('link').filter({ hasText: 'Awaiting reply' }).filter({ hasText: prompt });
+    await expect(notice).toBeVisible();
+    const inbox = await context.newPage();
+    await inbox.addInitScript(() => localStorage.setItem('chrona.web.language', 'en'));
+    await inbox.goto(instance.origin);
+    const pending = inbox.getByRole('link').filter({ hasText: 'Awaiting reply' }).filter({ hasText: prompt });
+    await expect(pending).toBeVisible();
+    await notice.click();
+    await expect(other).toHaveURL(new RegExp('conversation=' + original));
+    await expect(thread(other).getByText(question)).toBeVisible();
+    await button(other, 'Cancel question').click();
+    await expect(thread(page).getByText(finalText, { exact: true })).toBeVisible();
+    await expect(button(page, 'Go to questions (1)')).toHaveCount(0);
+    await expect(pending).toHaveCount(0);
+    await expect(inbox.locator('.today-resume')).toBeVisible();
+    await inbox.close();
+    expect(instance.provider.starts).toHaveLength(1);
+  } finally { await other.close(); }
+});
+
+test('[CHAT-088] preview is editable and a raw command needs a separate idle confirmation', async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  await openFreshChat(page, instance.origin);
+  await send(page, prompt);
+  await expect(thread(page).getByText(question)).toBeVisible();
+  const input = composer(page);
+  await input.fill('/wee');
+  await button(page, 'Preview template').click();
+  await expect(page.getByRole('dialog')).toContainText('Weekly summary of $1');
+  await button(page, 'Insert template text').click();
+  await expect(input).toHaveValue('Weekly summary of $1');
+  expect(instance.provider.injections).toHaveLength(0);
+  await input.fill('/weekly notes');
+  await input.press('Enter');
+  await expect(button(page, 'Send follow-up')).toBeDisabled();
+  await button(page, 'Cancel question').click();
+  await expect(thread(page).getByText(finalText, { exact: true })).toBeVisible();
+  await button(page, 'Send').click();
+  await expect(page.getByRole('dialog')).toContainText('/weekly notes');
+  await button(page, 'Cancel').click();
+  await expect(input).toHaveValue('/weekly notes');
+  expect(instance.provider.starts).toHaveLength(1);
+  await input.press('Enter');
+  await button(page, 'Send command').click();
+  await expect(reply(page)).toBeVisible();
+  expect(instance.provider.starts.map(start => start.prompt)).toEqual([prompt, '/weekly notes']);
+});
+
+test('[CHAT-080] run-scoped suggestions insert text without steering or launching a turn', async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  await openFreshChat(page, instance.origin);
+  await send(page, prompt);
+  const input = composer(page);
+  await expect(thread(page).getByText(question)).toBeVisible();
+  try {
+    await page.locator('.chat-model-button').click();
+    await page.getByRole('dialog').getByText('Second model', { exact: true }).click();
+    const restore = button(page, 'Restore current model and thinking');
+    await restore.click();
+    await expect(restore).toHaveCount(0);
+    await expect(page.locator('.chat-model-button')).toHaveText(model.label);
+    for (const [prefix, name, value] of [['/au', '/audit', '/audit '], ['/wee', '/weekly', '/weekly '], ['$rev', '$review-note', '/skill:review-note ']]) {
+      await input.fill(prefix);
+      await expect(page.locator('.chat-command-list').getByText(name, { exact: true })).toBeVisible();
+      await input.press('Enter');
+      await expect(input).toHaveValue(value);
+      await input.press('Enter');
+      await expect(button(page, 'Send follow-up')).toBeDisabled();
+      expect(instance.provider.injections).toHaveLength(0);
+    }
+  } finally { await button(page, 'Cancel question').click(); }
+  await expect(reply(page).or(thread(page).getByText(finalText, { exact: true }))).toBeVisible();
+  await expect(input).toHaveValue('/skill:review-note ');
+  expect(instance.provider.starts).toHaveLength(1);
+});
+
 test('[CHAT-078] resource suggestions are scoped to the active context and never auto-send', async ({ page }) => {
   await using instance = await createChatRecoveryInstance();
   await openFreshChat(page, instance.origin);
@@ -353,6 +439,207 @@ test('[CHAT-077] app commands and menu offer text only after confirmation and ve
   await expect(page.getByText(/Copy the text you need/)).toBeVisible();
   await expect(input).toHaveValue('left Weekly summaryright');
   expect(instance.provider.starts).toHaveLength(1);
+});
+
+test('[CHAT-086] [CHAT-087] real Git review and isolated execution keep source changes separate', async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  const git = (...args: string[]) => {
+    const result = Bun.spawnSync(['git', '-c', 'core.hooksPath=/dev/null', '-c', 'user.name=Fixture', '-c', 'user.email=test@example.invalid', ...args],
+      { cwd: instance.projectPath, env: { PATH: process.env.PATH, HOME: instance.dataDir, GIT_CONFIG_NOSYSTEM: '1' } });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    return result.stdout.toString().trim();
+  };
+  git('init', '-q');
+  await Bun.write(instance.projectPath + '/src/sample file.txt', 'original\n');
+  git('add', 'src', 'report.txt');
+  const base = git('commit-tree', git('write-tree'), '-m', 'Test baseline');
+  git('update-ref', 'HEAD', base);
+  await Bun.write(instance.report, 'source-only edit\n');
+  await openFreshChat(page, instance.origin);
+  await button(page, 'Choose working directory').click();
+  await page.getByRole('option', { name: /browser-project/ }).click();
+  await button(page, 'Select “browser-project”').click();
+  await chooseModel(page);
+  const original = page.url();
+  const dialog = page.getByRole('dialog');
+  await composer(page).fill('Read @');
+  await page.locator('.chat-command-list button').filter({ hasText: 'Reference workspace file' }).click();
+  await dialog.getByRole('option', { name: 'src', exact: true }).click();
+  await dialog.getByRole('option', { name: 'sample file.txt' }).click();
+  await expect(composer(page)).toHaveValue('Read "src/sample file.txt" ');
+  await action(page, 'Review workspace changes');
+  await expect(dialog).toContainText('+source-only edit');
+  await expect(dialog).toContainText(base);
+  await button(page, 'Create isolated worktree').click();
+  await button(page, 'Cancel').click();
+  expect(git('worktree', 'list', '--porcelain').match(/^worktree /gm)).toHaveLength(1);
+  await button(page, 'Create isolated worktree').click();
+  const keys: string[] = [];
+  await page.route('**/api/web/call', async route => {
+    const { target, args } = route.request().postDataJSON();
+    if (target !== 'chat.worktree') return route.continue();
+    keys.push(args.requestKey);
+    if (keys.length !== 1) return route.continue();
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    await route.abort('failed');
+  });
+  await button(page, 'Confirm worktree creation').click();
+  await expect(dialog.getByRole('button', { name: 'Check original request' })).toBeEnabled();
+  await page.reload();
+  await expect(composer(page)).toHaveValue('Read "src/sample file.txt" ');
+  await action(page, 'Review workspace changes');
+  await dialog.getByRole('button', { name: 'Check original request' }).click();
+  await button(page, 'Open isolated conversation').click();
+  expect(keys).toEqual([keys[0], keys[0]]);
+  expect(git('worktree', 'list', '--porcelain').match(/^worktree /gm)).toHaveLength(2);
+  await expect(page).not.toHaveURL(original);
+  await expect(page.getByText(/Isolated worktree/)).toBeVisible();
+  expect(instance.provider.starts).toHaveLength(0);
+  await send(page);
+  await expect(reply(page)).toBeVisible();
+  const cwd = instance.provider.starts[0]!.cwd;
+  expect(cwd).not.toBe(instance.projectPath);
+  expect(git('worktree', 'list', '--porcelain')).toContain('worktree ' + cwd);
+  expect(await Bun.file(cwd + '/report.txt').text()).not.toContain('source-only edit');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await Bun.write(cwd + '/report.txt', 'isolated edit\n');
+  await page.reload();
+  await action(page, 'Review workspace changes');
+  await expect(dialog).toContainText('+isolated edit');
+  await expect(dialog).not.toContainText('source-only edit');
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await Bun.write(cwd + '/report.txt', 'next diff\n');
+  await button(page, 'Refresh diff').click();
+  await expect(dialog).toContainText('+next diff');
+  expect(await Bun.file(instance.report).text()).toBe('source-only edit\n');
+});
+
+test('[CHAT-083] phone switches independent drafts and reopens a closed tab', async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  await openFreshChat(page, instance.origin);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await composer(page).fill('phone A');
+  await button(page, 'Switch tabs (1)').click();
+  await button(page, 'New tab').click();
+  await composer(page).fill('phone B');
+  await button(page, 'Switch tabs (2)').click();
+  await page.getByText('New draft 1', { exact: true }).click();
+  await expect(composer(page)).toHaveValue('phone A');
+  await button(page, 'Switch tabs (2)').click();
+  await button(page, 'Close tab New draft 2').click();
+  await button(page, 'Reopen closed tab').click();
+  await expect(composer(page)).toHaveValue('phone B');
+  expect(instance.provider.starts).toHaveLength(0);
+});
+
+test('[CHAT-084] right question and left send keep separate targets across resize', async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openFreshChat(page, instance.origin);
+  await send(page, prompt);
+  await expect(thread(page).getByText(question)).toBeVisible();
+  await composer(page).fill('keep right');
+  await button(page, 'New tab').click();
+  await chooseModel(page);
+  await composer(page).fill(siblingPrompt);
+  await button(page, 'Open ' + prompt + ' on the right').click();
+  const right = page.locator('.chat-layout[data-side=true]');
+  const left = page.locator('.chat-layout[data-side=false]');
+  await expect(right.locator('.composer-input textarea')).toHaveValue('keep right');
+  await left.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(left.getByText(siblingText, { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await right.getByRole('button', { name: 'Cancel question', exact: true }).click();
+  await expect(right.getByText(finalText, { exact: true })).toBeVisible();
+  await expect(right.locator('.composer-input textarea')).toHaveValue('keep right');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(right).toHaveCount(0);
+  await expect(composer(page)).toHaveValue('');
+  expect(instance.provider.starts).toHaveLength(2);
+});
+
+test('[CHAT-084] stopping one pane leaves the other question actionable', async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  await openFreshChat(page, instance.origin);
+  const { lateOutput, aborts } = instance.provider.stop;
+  const { finishStream } = instance.provider.stream;
+  try {
+    await send(page, prompt);
+    await expect(thread(page).getByText(question)).toBeVisible();
+    await button(page, 'New tab').click();
+    await chooseModel(page);
+    await send(page, stopPrompt);
+    await expect(thread(page).getByText(liveText)).toBeVisible();
+    await button(page, 'Open ' + prompt + ' on the right').click();
+    const left = page.locator('.chat-layout[data-side=false]');
+    const right = page.locator('.chat-layout[data-side=true]');
+    await left.getByRole('button', { name: 'Stop run' }).click();
+    await expect.poll(() => aborts.length).toBe(1);
+    await expect(right.getByRole('button', { name: 'Cancel question' })).toBeEnabled();
+    await expect(left.getByRole('button', { name: 'Send follow-up' })).toBeDisabled();
+    lateOutput.resolve();
+    await expect.poll(instance.provider.stop.lateDelivered).toBe(true);
+    await expect(left.getByRole('button', { name: 'Check original request' })).toBeEnabled();
+    finishStream.resolve();
+    await expect(left.getByRole('button', { name: 'Stop run' })).toHaveCount(0, { timeout: 12000 });
+    await left.getByRole('button', { name: 'Check original request' }).click();
+    await expect(left.getByText('Stopped', { exact: true }).first()).toBeVisible();
+    await right.getByRole('button', { name: 'Cancel question' }).click();
+    await expect(right.getByText(finalText, { exact: true })).toBeVisible();
+    expect(aborts).toHaveLength(1);
+  } finally { lateOutput.resolve(); finishStream.resolve(); }
+});
+
+test('[CHAT-085] shared workspace warning follows the selected directory', async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  await openFreshChat(page, instance.origin);
+  async function bind() {
+    await button(page, 'Choose working directory').click();
+    await page.getByRole('option', { name: /browser-project/ }).click();
+    await button(page, 'Select “browser-project”').click();
+  }
+  await bind();
+  await chooseModel(page);
+  await send(page, prompt);
+  await expect(thread(page).getByText(question)).toBeVisible();
+  await button(page, 'New tab').click();
+  await bind();
+  await expect(page.getByText(/Changes may conflict/)).toBeVisible();
+  await page.locator('.chat-tab-title').filter({ hasText: prompt }).click();
+  await button(page, 'Cancel question').click();
+  await expect(thread(page).getByText(finalText, { exact: true })).toBeVisible();
+  await page.locator('.chat-tab-title').filter({ hasText: 'New draft' }).click();
+  await expect(page.getByText(/Changes may conflict/)).toHaveCount(0);
+});
+
+test('[CHAT-085] handoff creates an independent reviewed draft without sending', async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  await existing(page, instance.origin);
+  await action(page, 'Review and hand off');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('textbox', { name: 'Handoff summary' })).toHaveValue(siblingText);
+  await dialog.getByRole('textbox', { name: 'Handoff summary' }).fill('Reviewed only');
+  await dialog.getByText('Second model', { exact: true }).click();
+  await dialog.getByRole('button', { name: 'Choose working directory' }).click();
+  await dialog.getByRole('option', { name: /browser-project/ }).click();
+  await dialog.getByRole('button', { name: 'Select “browser-project”' }).click();
+  await expect(dialog.getByText(instance.projectPath, { exact: false })).toBeVisible();
+  await button(page, 'Create handoff draft').click();
+  await expect(page.getByText(/Chrona app tools start disabled/)).toBeVisible();
+  await expect(button(page, 'Choose working directory')).toContainText(instance.projectPath);
+  await expect(composer(page)).toHaveValue('Reviewed only');
+  await expect(page.locator('.chat-model-button')).toHaveText('Second model');
+  await page.locator('.chat-tab-title').filter({ hasText: siblingPrompt }).click();
+  await expect(composer(page)).toHaveValue(draft);
+  expect(instance.provider.starts).toHaveLength(1);
+  await page.locator('.chat-tab-title').filter({ hasText: 'New draft' }).click();
+  await expect(composer(page)).toHaveValue('Reviewed only');
+  const creation = page.waitForRequest(request => request.url().endsWith('/api/web/call') && request.postDataJSON().target === 'chat.create');
+  await send(page, siblingPrompt);
+  expect((await creation).postDataJSON().args).toMatchObject({ emptyTools: true, workspace: { path: instance.projectPath } });
+  await expect(reply(page)).toBeVisible();
+  expect(instance.provider.starts).toHaveLength(2);
 });
 
 test('[CHAT-076] desktop tabs preserve independent unsent drafts through reload and reopen', async ({ page }) => {

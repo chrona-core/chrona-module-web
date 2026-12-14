@@ -402,6 +402,40 @@ test.describe("[CHAT-020] attachment lifecycle", () => {
   });
 });
 
+test('[CHAT-081] queued message starts once after completion without an open Chat page', async ({ page }) => {
+  await using instance = await createChatRecoveryInstance({ stream: true });
+  const stream = instance.provider.stream;
+  try {
+    await openFreshChat(page, instance.origin);
+    await sendText(page, streamPrompt);
+    await stream.initialOutput.promise;
+    await expect(thread(page).getByText(streamText(75), { exact: true })).toBeVisible();
+    const original = page.url();
+    await composer(page).fill('initial queue text');
+    await button(page, 'Queue for next turn').click();
+    await expect(composer(page)).toHaveValue('');
+    await button(page, 'Pause queue').click();
+    await expect(button(page, 'Resume queue')).toBeVisible();
+    await button(page, 'Edit queued message').click();
+    await page.locator('.chat-queue textarea').fill(siblingPrompt);
+    await button(page, 'Save').click();
+    await expect(page.locator('.chat-queue-text')).toContainText(siblingPrompt);
+    await button(page, 'Resume queue').click();
+    await expect(button(page, 'Pause queue')).toBeVisible();
+    await composer(page).fill(draft);
+    await page.goto('about:blank');
+    expect(instance.provider.starts).toHaveLength(1);
+    stream.appendOffline.resolve();
+    stream.finishStream.resolve();
+    await expect.poll(() => instance.provider.starts.map(item => item.prompt), { timeout: 15000 }).toEqual([streamPrompt, siblingPrompt]);
+    await page.goto(original);
+    await expect(thread(page).getByText(siblingText, { exact: true })).toBeVisible();
+    await expect(composer(page)).toHaveValue(draft);
+    await expect(page.locator('.chat-queue')).toHaveCount(0);
+    expect(instance.provider.starts).toHaveLength(2);
+  } finally { stream.appendOffline.resolve(); stream.finishStream.resolve(); }
+});
+
 test("[CHAT-023] two supplements reach the same live Run before the first receipt returns", async ({ page }) => {
   await using instance = await createChatRecoveryInstance();
   await openFreshChat(page, instance.origin);
