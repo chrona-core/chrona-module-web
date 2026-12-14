@@ -76,6 +76,7 @@
   .ui-module-modal-path { overflow-wrap: anywhere; }
   .ui-dialog { position: fixed; z-index: 31; inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: min(32rem, calc(100% - 28px)); max-height: calc(100dvh - 32px); overflow: auto; border: 1px solid var(--border-strong); border-radius: 12px; padding: 18px 20px; background: var(--bg-elevated); color: var(--fg); box-shadow: var(--float-shadow); }
   .ui-dialog > h2 { margin-block: 0 12px; font-size: 16px; }
+  .ui-alert-dialog { overflow-wrap: anywhere; }
   .ui-dialog-actions { justify-content: flex-end; margin-block-start: 16px; }
   .ui-sheet-backdrop { z-index: 20; }
   .ui-alert-backdrop { z-index: 40; }

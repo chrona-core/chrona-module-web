@@ -8,6 +8,7 @@ export default defineConfig({
     "registered-page-browser.bun.test.ts",
     "react-pages-browser.bun.test.ts",
     "inline-settings.browser-test.ts",
+    "settings-row-actions.browser-test.ts",
     "settings-timeout.bun.test.ts",
     "integration/initial-installation.browser-test.ts",
     "integration/chat-recovery.browser-test.ts",

@@ -9,6 +9,10 @@
 
 `/apps` 打开应用工作页，`/modules/:id?tab=settings` 打开模块设置。模块在清单中声明仅对 `owner` 可见的 `settings` 工具。工具接受 `{ action: "read" }`，返回 `{ version: 1, sections, values }`，并通过 `write`、`upsert-item`、`delete-item` 和 `item-action` 处理所支持的操作。声明在模块清单中的凭据由 Web 聚合展示配置状态。凭据写入经 `/api/web/secrets/:name`，设置工具参数只携带非敏感配置。
 
+集合可选 `rowActions: [{ id, label, confirm? }]`。行数据可提供 `_actions: string[]`，仅显示其中已声明的新增操作 ID。省略 `_actions` 时显示全部新增操作，空数组时不显示新增操作。原有 `rowAction` 继续独立显示。
+
+填写 `confirm` 的操作在调用前显示确认文案和 `itemTitleField` 对应的目标名称，取消时不调用应用。Web 通过 `{ action: "item-action", collection, itemKey, actionId }` 请求所属应用，应用负责核对目标、操作和权限。新增操作返回 `{ ok: true, message }` 后 Web 会重新读取设置。`ok: false` 时显示应用返回的原因。
+
 以下为旧设置页面实现及部署的历史记录。
 
 ## 所有权

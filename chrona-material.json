@@ -203,12 +203,12 @@
     },
     {
       "path": "style.css",
-      "sha256": "a7f46b3b5dd3e7e5181f0d398c186111bb26ed07f41bbb60960195a15c9cc9d2",
+      "sha256": "e4c9620d78e6dd79c7ef5eae223b38dc12a1b877e474c79733e2fa208128198a",
       "executable": false
     },
     {
       "path": "web-runtime.js",
-      "sha256": "e957e80c64a82e5ce8acf9908794bbd970789be83b3fb8075eb9881200b27391",
+      "sha256": "bd6afb9cbf6cafd153c5c776fd45d3d4720bf09afcaa32340a300b0747838e94",
       "executable": false
     },
     {
@@ -278,7 +278,7 @@
     },
     {
       "path": "runtime/main.js",
-      "sha256": "fdb61e0c94b312346ad4e31fd657be7945140cf1c1c2b35785113d799b34d465",
+      "sha256": "c1433657489703616440000686c106addc71c1374a0995c20053afb56bfa4fe1",
       "executable": false
     },
     {

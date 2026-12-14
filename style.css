@@ -125,6 +125,7 @@
   .ui-module-modal-path { overflow-wrap: anywhere; }
   .ui-dialog { position: fixed; z-index: 31; inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: min(32rem, calc(100% - 28px)); max-height: calc(100dvh - 32px); overflow: auto; border: 1px solid var(--border-strong); border-radius: 12px; padding: 18px 20px; background: var(--bg-elevated); color: var(--fg); box-shadow: var(--float-shadow); }
   .ui-dialog > h2 { margin-block: 0 12px; font-size: 16px; }
+  .ui-alert-dialog { overflow-wrap: anywhere; }
   .ui-dialog-actions { justify-content: flex-end; margin-block-start: 16px; }
   .ui-sheet-backdrop { z-index: 20; }
   .ui-alert-backdrop { z-index: 40; }
@@ -396,6 +397,14 @@
 .ui-setting-control { display: grid; gap: 8px; min-inline-size: 0; justify-items: stretch; }
 .ui-checkbox-input { inline-size: 18px; block-size: 18px; justify-self: start; accent-color: var(--accent); cursor: pointer; }
 .ui-bordered-list { border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-surface); overflow: hidden; }
+.declarative-settings-item-actions .ui-item-row { display: flex; flex-wrap: wrap; }
+.declarative-settings-item-actions .ui-item-main { flex: 1 1 12rem; }
+.declarative-settings-item-actions .ui-item-title { white-space: normal; overflow-wrap: anywhere; }
+.declarative-settings-item-actions .ui-item-trailing { max-inline-size: 100%; }
+.declarative-settings-item-actions .ui-button { white-space: normal; overflow-wrap: anywhere; text-align: center; }
+@media (pointer: coarse) {
+  .declarative-settings-item-actions .ui-button { min-block-size: 44px; min-inline-size: 44px; }
+}
 .declarative-settings-form { display: grid; gap: 0; margin: 0; }
 .declarative-settings-footer { display: flex; justify-content: flex-end; padding: 10px 14px; border-block-start: 1px solid var(--border-subtle); background: light-dark(var(--bg-header), transparent); }
 .mono { font-family: var(--font-mono); }

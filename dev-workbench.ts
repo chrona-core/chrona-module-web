@@ -63,6 +63,27 @@ const tools = [
   { target: { moduleId: mindApp.id, tool: "list" }, label: "mind.list", moduleId: mindApp.id, inputSchema: { type: "object" } },
 ];
 let workbenchSettings = { compact: false };
+let hostAction = "update";
+let hostStatus = "Update available";
+const hostCollection = {
+  key: "hosts", kind: "collection", label: "主机", itemKey: "slug", itemTitleField: "name",
+  fields: [{ key: "name", kind: "string", label: "Name" }],
+  rowAction: { id: "test", label: "测试连接" },
+  rowActions: [
+    { id: "update", label: "Update host", confirm: "Request a host update?" },
+    { id: "cancel", label: "Cancel update" },
+    { id: "rollback", label: "Roll back", confirm: "Request a host rollback?" },
+  ],
+};
+const hostSettings = () => ({
+  version: 1,
+  sections: [{ id: "remote", title: "远端主机", fields: [hostCollection, { ...hostCollection, key: "empty", label: "Spare hosts" }] }],
+  values: { hosts: [
+    { slug: "primary", name: "Build host", _actions: [hostAction, "undeclared"], _status: { label: hostStatus } },
+    { slug: "fallback", name: `${"east-region-build-host-".repeat(5)}01.test` },
+    { slug: "offline", name: "Offline host", _actions: [] },
+  ], empty: [] },
+});
 const list = (items: unknown[] = []) => ({ items, nextCursor: null });
 let handler: (request: Request) => Promise<Response>;
 let tool: (event: unknown) => Promise<unknown>;
@@ -85,7 +106,7 @@ const fixture = {
     paths: { module: base, data, content: join(temporary, "content") },
     dependencies: { notify: "notify-id", remind: "remind-id" },
     serve: (callback: typeof handler) => { handler = callback; },
-    async call(address: string | { moduleId: string; tool: string }, input?: { approval?: string; moduleId?: string; target?: { moduleId: string; tool: string }; action?: string; values?: { compact: boolean } }) {
+    async call(address: string | { moduleId: string; tool: string }, input?: { approval?: string; moduleId?: string; target?: { moduleId: string; tool: string }; action?: string; values?: { compact: boolean }; collection?: string; itemKey?: string; actionId?: string }) {
       const target = typeof address === "string" ? address : `${address.moduleId}.${address.tool}`;
       if (state === "slow") await Bun.sleep(350);
       if (state === "error" && target === "activity.runtime") throw new ModelError("unavailable", "Fixture runtime unavailable");
@@ -128,6 +149,20 @@ const fixture = {
         case "chat-id.list": return { json: JSON.stringify({ items: state === "empty" ? [] : highDensityConversations }) };
         case "mind-id.list": return { json: '{"value":"Mind overview ready."}' };
         case "workbench-id.settings":
+          if (state === "row-actions") {
+            if (input?.action === "read") return hostSettings();
+            if (input?.action !== "item-action" || input.collection !== "hosts" || input.itemKey !== "primary") throw new ModelError("invalid", "Unexpected host settings request");
+            if (input.actionId === "test") {
+              hostStatus = "Host unreachable";
+              return { ok: false, message: "Connection failed" };
+            }
+            if (input.actionId !== hostAction) throw new ModelError("invalid", "Action unavailable for host");
+            if (hostAction === "rollback") return { ok: false, message: "Rollback unavailable" };
+            const updating = hostAction === "update";
+            hostAction = updating ? "cancel" : "rollback";
+            hostStatus = updating ? "Update pending" : "Update canceled";
+            return { ok: true, message: updating ? "Update requested" : "Update canceled" };
+          }
           if (input?.action === "write" && input.values) workbenchSettings = input.values;
           return { version: 1, sections: [{ id: "display", title: "Workbench display", fields: [{ key: "compact", kind: "boolean", label: "Compact workbench" }] }], values: workbenchSettings };
         case "workbench-id.list": return { json: JSON.stringify({
@@ -315,7 +350,7 @@ export default function ChatSlotsFixture() {
   </>;
 }`;
 
-if (apps.length) {
+if (apps.length && state !== "row-actions") {
   for (const [owner, id, title, layout, icon, description, sourceCode] of [
     [workbenchApp, "guide", "Project guide", "document", "folder", "零 CSS 列表管理黄金样板（吸顶筛选 + ⋯ 行操作菜单）", listArchetypeSource, undefined],
     [workbenchApp, "main", "Work queue", "workspace", "wrench", "零 CSS 分栏工作台黄金样板（紧凑会话与 Diff 对比）", workspaceArchetypeSource, undefined],

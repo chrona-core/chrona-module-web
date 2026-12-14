@@ -183,14 +183,19 @@ export function DeclarativeSettingsForm({ id, view, declared, refresh }: { id: s
               <div><h3>{t(field.label)}</h3>{field.description && <p className="muted">{t(field.description)}</p>}</div>
               <Button type="button" size="sm" disabled={action.pending} onClick={() => openEditor(field)}>{t(field.addLabel ?? "添加")}</Button>
             </div>
-            {items.length ? <ul className="ui-item-list ui-bordered-list">{items.map(item => {
+            {items.length ? <ul className={`ui-item-list ui-bordered-list${field.rowActions?.length ? " declarative-settings-item-actions" : ""}`}>{items.map(item => {
               const itemKey = String(item[field.itemKey]);
+              const itemTitle = String(item[field.itemTitleField] ?? itemKey);
+              const { rowAction } = field;
+              const availableActions = item._actions;
+              const rowActions = field.rowActions?.filter(({ id }) => availableActions === undefined || (Array.isArray(availableActions) && availableActions.includes(id)));
+              const invoke = async (actionId: string) => await command({ action: "item-action", collection: field.key, actionId, itemKey }) as { ok: boolean; message: string };
               const oauth = oauthBinding(field);
               const status = item._status as { label?: string; detail?: string; tone?: string } | undefined;
               const badgeTone = status?.tone === "success" || status?.tone === "warning" || status?.tone === "danger" || status?.tone === "info" ? status.tone : "neutral";
               return <li key={itemKey}>
                 <ItemRow
-                  title={String(item[field.itemTitleField] ?? itemKey)}
+                  title={itemTitle}
                   subtitle={field.itemSubtitleField ? String(item[field.itemSubtitleField] ?? "") : undefined}
                   badge={status?.label ? <span title={status.detail}><Badge variant={badgeTone}>{t(status.label)}</Badge></span> : undefined}
                   primaryAction={<div className="row">
@@ -198,10 +203,17 @@ export function DeclarativeSettingsForm({ id, view, declared, refresh }: { id: s
                       setAuthorization(await action.call("authorize", { id: oauth.secretName, value: { provider: oauth.provider, scopes: oauth.scopes.join(" "), account: oauthAccount(item, itemKey) } }) as { url: string; redirectUri: string });
                     })}>{t(oauth.authorizeLabel ?? "授权")}</Button>}
                     {oauth && matches(oauth.when, item) && item._oauthReady === false && <small className="muted">{t("请先保存 OAuth 客户端 ID。")}</small>}
-                    {field.rowAction && <Button type="button" size="xs" variant="outline" disabled={action.pending} onClick={() => run(async () => {
-                      const result = await command({ action: "item-action", collection: field.key, actionId: field.rowAction!.id, itemKey }) as { message: string };
-                      setMessage(result.message);
-                    })}>{t(field.rowAction.label)}</Button>}
+                    {rowAction && <Button type="button" size="xs" variant="outline" disabled={action.pending} onClick={() => run(async () => {
+                      setMessage((await invoke(rowAction.id)).message);
+                    })}>{t(rowAction.label)}</Button>}
+                    {rowActions?.map(rowAction => <Button key={rowAction.id} type="button" size="xs" variant="outline" disabled={action.pending} onClick={async () => {
+                      if (rowAction.confirm && !await confirm({ title: t(rowAction.confirm), message: itemTitle })) return;
+                      run(async () => {
+                        const result = await invoke(rowAction.id);
+                        if (!result.ok) throw new Error(result.message);
+                        setMessage(result.message);
+                      });
+                    }}>{t(rowAction.label)}</Button>)}
                     <Button type="button" size="xs" variant="outline" disabled={action.pending} onClick={() => openEditor(field, item)}>{t("编辑")}</Button>
                     <Button type="button" size="xs" variant="ghost" disabled={action.pending} onClick={async () => {
                       if (!await confirm({ title: t("删除 {{value1}}？", { value1: itemKey }), danger: true })) return;

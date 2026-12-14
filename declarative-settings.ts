@@ -12,13 +12,15 @@ const scalar = z.discriminatedUnion("kind", [
   z.object({ ...common, kind: z.literal("boolean"), defaultValue: z.boolean().optional() }),
   z.object({ ...common, kind: z.literal("select"), options: z.array(z.object({ value: z.string(), label: z.string(), description: z.string().optional() })), allowCustom: z.boolean().optional(), required: z.boolean().optional(), placeholder: z.string().optional() }),
 ]);
+const rowAction = z.object({ id: key, label: z.string() });
 const collection = z.object({
   ...common, kind: z.literal("collection"), itemKey: key, itemTitleField: key, itemSubtitleField: key.optional(),
   addLabel: z.string().optional(), emptyText: z.string().optional(), fields: z.array(scalar),
   validate: z.boolean().optional(),
   secretBinding: z.object({ secretName: key, fieldFromItemKey: z.literal(true), inputLabel: z.string(), inputDescription: z.string().optional(), requiredOnCreate: z.boolean().optional(), when: condition.optional() }).optional(),
   oauthBinding: z.object({ secretName: key, provider: z.enum(["google", "microsoft"]), scopes: z.array(z.string().min(1)).min(1), accountFromItemKey: z.literal(true), authorizeLabel: z.string().optional(), when: condition.optional() }).optional(),
-  rowAction: z.object({ id: key, label: z.string() }).optional(),
+  rowAction: rowAction.optional(),
+  rowActions: z.array(rowAction.extend({ confirm: z.string().optional() })).optional(),
 });
 const credentialField = z.object({ name: key, label: key, description: z.string().optional(), saved: z.boolean(), optional: z.boolean().optional(), plain: z.boolean().optional() });
 export const settingsView = z.object({

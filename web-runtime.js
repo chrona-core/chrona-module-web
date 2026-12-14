@@ -4361,6 +4361,7 @@ var scalar = discriminatedUnion("kind", [
   object({ ...common, kind: literal("boolean"), defaultValue: boolean2().optional() }),
   object({ ...common, kind: literal("select"), options: array(object({ value: string2(), label: string2(), description: string2().optional() })), allowCustom: boolean2().optional(), required: boolean2().optional(), placeholder: string2().optional() })
 ]);
+var rowAction = object({ id: key, label: string2() });
 var collection = object({
   ...common,
   kind: literal("collection"),
@@ -4373,7 +4374,8 @@ var collection = object({
   validate: boolean2().optional(),
   secretBinding: object({ secretName: key, fieldFromItemKey: literal(true), inputLabel: string2(), inputDescription: string2().optional(), requiredOnCreate: boolean2().optional(), when: condition.optional() }).optional(),
   oauthBinding: object({ secretName: key, provider: _enum(["google", "microsoft"]), scopes: array(string2().min(1)).min(1), accountFromItemKey: literal(true), authorizeLabel: string2().optional(), when: condition.optional() }).optional(),
-  rowAction: object({ id: key, label: string2() }).optional()
+  rowAction: rowAction.optional(),
+  rowActions: array(rowAction.extend({ confirm: string2().optional() })).optional()
 });
 var credentialField = object({ name: key, label: key, description: string2().optional(), saved: boolean2(), optional: boolean2().optional(), plain: boolean2().optional() });
 var settingsView = object({
