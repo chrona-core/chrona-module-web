@@ -299,7 +299,11 @@ test('[CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069]
         const column = document.querySelector('.chat-thread')!.getBoundingClientRect();
         return { scrollerTop: scroller.top, sameRow: Math.abs(title.top + title.height / 2 - (actions.top + actions.height / 2)) <= 12, noOverlap: title.right <= actions.left, columnWidth: column.width, titleWidth: title.width };
       });
-      assert(headerGeo.scrollerTop <= (width < 768 ? 80 : 50), `compact workspace header (${headerGeo.scrollerTop})`);
+      const tabBar = page.locator('.chat-tabs');
+      assert.equal(await tabBar.count(), width >= 1024 ? 1 : 0);
+      const tabHeight = width >= 1024 ? await tabBar.evaluate(el => el.getBoundingClientRect().height) : 0;
+      assert(tabHeight <= 40, `compact tab strip (${tabHeight})`);
+      assert(headerGeo.scrollerTop - tabHeight <= (width < 768 ? 80 : 50), `compact workspace header (${headerGeo.scrollerTop - tabHeight})`);
       assert(headerGeo.sameRow && headerGeo.noOverlap, `header title and shell actions share single row without overlap at ${width}×${height}`);
       assert(headerGeo.titleWidth >= 80, `task actions leave room for the conversation title at ${width}×${height}`);
       if (width === 1440) assert(headerGeo.columnWidth > 840, `wide adaptive chat column (${headerGeo.columnWidth} > 840)`);

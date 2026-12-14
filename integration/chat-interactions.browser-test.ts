@@ -239,6 +239,112 @@ test("[CHAT-075] conversation commands open settings, tools, history and a new d
   expect(instance.provider.starts).toHaveLength(1);
 });
 
+test('[CHAT-076] desktop tabs preserve independent unsent drafts through reload and reopen', async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  await openFreshChat(page, instance.origin);
+  const tabs = page.getByRole('navigation', { name: 'Open conversations' });
+  await composer(page).fill('Alpha draft');
+  await button(page, 'New tab').click();
+  await expect(composer(page)).toHaveValue('');
+  await composer(page).fill('Beta draft');
+  await composer(page).evaluate(el => (el as HTMLTextAreaElement).setSelectionRange(3, 3));
+  await page.reload();
+  await expect(composer(page)).toHaveValue('Beta draft');
+  await expect.poll(() => composer(page).evaluate(el => (el as HTMLTextAreaElement).selectionStart)).toBe(3);
+  await tabs.getByText('New draft 1', { exact: true }).click();
+  await expect(composer(page)).toHaveValue('Alpha draft');
+  await button(page, 'Close tab New draft 1').click();
+  await expect(composer(page)).toHaveValue('Beta draft');
+  await button(page, 'Reopen closed tab').click();
+  await expect(composer(page)).toHaveValue('Alpha draft');
+  expect(instance.provider.starts).toHaveLength(0);
+});
+
+test('[CHAT-076] ten tabs share one editor and closing others respects pinned drafts', async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  await openFreshChat(page, instance.origin);
+  const tabs = page.locator('.chat-tab');
+  await composer(page).fill('pinned draft');
+  await button(page, 'Pin tab').click();
+  for (let index = 1; index < 10; index++) {
+    await button(page, 'New tab').click();
+    await expect(tabs).toHaveCount(index + 1);
+  }
+  await expect(composer(page)).toHaveCount(1);
+  await composer(page).fill('working draft');
+  await button(page, 'Tab actions').click();
+  await item(page, 'Close other tabs').click();
+  await expect(tabs).toHaveCount(2);
+  await tabs.last().dragTo(tabs.first());
+  await expect(tabs.first().locator('[aria-current="page"]')).toHaveCount(1);
+  await tabs.last().locator('.chat-tab-title').click();
+  await expect(composer(page)).toHaveValue('pinned draft');
+  await tabs.first().locator('.chat-tab-title').click();
+  await expect(composer(page)).toHaveValue('working draft');
+  expect(instance.provider.starts).toHaveLength(0);
+});
+
+test('[CHAT-076] late creation does not reopen a closed draft or steal focus', async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  await openFreshChat(page, instance.origin);
+  const release = Promise.withResolvers<void>();
+  let held = false;
+  await page.route('**/api/web/call', async route => {
+    if (route.request().postDataJSON().target === 'chat.create') {
+      held = true;
+      await release.promise;
+    }
+    await route.continue();
+  });
+  try {
+    await send(page);
+    await expect.poll(() => held).toBe(true);
+    await button(page, 'Close tab New draft 1').click();
+    await composer(page).fill(draft);
+  } finally { release.resolve(); }
+  await expect(more(page)).toBeVisible();
+  await expect(composer(page)).toHaveValue(draft);
+  await expect(page.locator('.chat-tab')).toHaveCount(1);
+  await button(page, 'Reopen closed tab').click();
+  await expect(reply(page)).toBeVisible();
+  expect(instance.provider.starts).toHaveLength(1);
+});
+
+test('[CHAT-076] creating two conversations in reverse order keeps the right tab and run', async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  await openFreshChat(page, instance.origin);
+  const release = Promise.withResolvers<void>();
+  let held = false;
+  await page.route('**/api/web/call', async route => {
+    if (!held && route.request().postDataJSON().target === 'chat.create') {
+      held = true;
+      await release.promise;
+    }
+    await route.continue();
+  });
+  const tabs = page.getByRole('navigation', { name: 'Open conversations' });
+  try {
+    await send(page, siblingPrompt);
+    await expect.poll(() => held).toBe(true);
+    await button(page, 'New tab').click();
+    await chooseModel(page);
+    await send(page, prompt);
+    await expect(thread(page).getByText(question)).toBeVisible();
+    await composer(page).fill(draft);
+  } finally { release.resolve(); }
+  await expect(tabs.getByText(siblingPrompt, { exact: true })).toBeVisible();
+  await expect(composer(page)).toHaveValue(draft);
+  await button(page, 'Close tab ' + prompt).click();
+  await expect(reply(page)).toBeVisible();
+  await expect(composer(page)).toHaveValue('');
+  await button(page, 'Reopen closed tab').click();
+  await expect(thread(page).getByText(question)).toBeVisible();
+  await expect(composer(page)).toHaveValue(draft);
+  await button(page, 'Cancel question').click();
+  await expect(thread(page).getByText(finalText, { exact: true })).toBeVisible();
+  expect(instance.provider.starts).toHaveLength(2);
+});
+
 test("[CHAT-015] cancel delete, then delete and reload without reviving the chat", async ({ page }) => {
   await using instance = await createChatRecoveryInstance();
   await existing(page, instance.origin);
