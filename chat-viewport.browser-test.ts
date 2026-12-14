@@ -170,7 +170,7 @@ test('[CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069]
     }
     if (path === '/api/web/call') {
       const { target, args } = await request.json();
-      if (target === 'chat.list') return Response.json({ items: rows.map(row => row.id === 'long'
+      if (target === 'chat.list') return Response.json({ items: rows.filter(row => !args?.query || row.title.toLowerCase().includes(args.query)).map(row => row.id === 'long'
         ? { ...row, runState: backgroundStatus === 'completed' ? undefined : backgroundStatus } : row) });
       if (target === 'chat.read') {
         if (args.id === 'delegated' || args.id === 'orphan') return Response.json({ ...conversation, id: args.id, title: 'Verify child', messages: [],
@@ -444,6 +444,14 @@ test('[CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069]
           await page.keyboard.press('Escape');
           await dialog.waitFor({ state: 'hidden' });
         }
+        await welcomeDraft.fill('/');
+        const commands = page.locator('.chat-command-list');
+        await commands.waitFor();
+        assert(await commands.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Command list fits at ' + width);
+        await welcomeDraft.fill(en ? '/model' : '/模型');
+        await commands.getByText('/model', { exact: true }).waitFor();
+        await welcomeDraft.press('Escape');
+        await commands.waitFor({ state: 'hidden' });
         await welcomeDraft.fill('W'.repeat(400));
         assert(await page.locator('.chat-welcome .renderer-composer').evaluate(composer => {
           const bounds = composer.getBoundingClientRect();
@@ -476,8 +484,9 @@ test('[CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069]
         if (en && theme === 'light') {
           const search = page.locator(`${sidebar} .chat-search-box input`);
           await search.fill('Sidebar conversation 39');
-          await recent.getByText('Sidebar conversation 39', { exact: true }).waitFor();
-          assert.equal(await recent.locator('li').count(), 1);
+          const results = page.locator(`${sidebar} [data-group="results"]`);
+          await results.getByText('Sidebar conversation 39', { exact: true }).waitFor();
+          assert.equal(await results.locator('li').count(), 1);
           await search.clear();
           await recent.getByRole('button', { name: 'Show more conversations' }).click();
           assert.equal(await recent.locator('li').count(), 40);
@@ -561,7 +570,12 @@ test('[CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069]
     // Verify ModelPicker scroll-to-selected and single-form Conversation Settings on existing conversation
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(new URL('/chat?conversation=long&lang=zh-CN&theme=dark', server.url).href);
-    await page.waitForSelector('.chat-model-button', { state: "attached" });
+    await page.waitForSelector('.chat-thinking-button:enabled');
+    const commandInput = page.locator('.chat-composer textarea');
+    await commandInput.fill('/thinking');
+    await commandInput.press('Enter');
+    await page.getByRole('menuitem', { name: 'low' }).waitFor();
+    await page.keyboard.press('Escape');
     await page.click('.chat-model-button');
     await page.waitForSelector('.ui-picker-item[data-selected]', { state: "visible" });
     assert(await page.evaluate(() => {

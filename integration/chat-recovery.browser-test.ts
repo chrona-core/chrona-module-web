@@ -418,10 +418,18 @@ test("[CHAT-023] two supplements reach the same live Run before the first receip
     if (first) await release.promise;
     await route.fulfill({ response });
   });
+  await composer(page).evaluate(input => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File(['test'], 'image.png', { type: 'image/png' }));
+    clipboardData.setData('text/plain', 'preserve this text');
+    if (!input.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }))) throw new Error('Mixed paste was suppressed');
+  });
+  await expect(page.getByText(/Images can’t be added during a run/)).toBeVisible();
   const text = "  Keep both lines\nunchanged  ";
   try {
     for (const count of [1, 2]) {
-      await sendText(page, text);
+      await composer(page).fill(text);
+      await button(page, 'Send follow-up').click();
       await expect(composer(page)).toHaveValue("");
       await expect.poll(() => instance.provider.injections.length).toBe(count);
     }
@@ -1130,6 +1138,10 @@ test.describe("[CHAT-024] stop lifecycle", () => {
           await stop.click();
           await expect.poll(() => keys.length).toBe(1);
           await expect(stop).toBeDisabled();
+          await expect(button(page, 'Send follow-up')).toBeDisabled();
+          await composer(page).press('Enter');
+          await expect(composer(page)).toHaveValue(draft);
+          expect(instance.provider.injections).toHaveLength(0);
           await stop.evaluate(el => (el as HTMLButtonElement).click());
           await expect(stopped).toHaveCount(0);
           expect(aborts).toHaveLength(0);

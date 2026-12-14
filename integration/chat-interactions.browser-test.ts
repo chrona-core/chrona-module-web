@@ -86,7 +86,17 @@ test("[CHAT-013] [CHAT-014] [CHAT-057] rename, search, pin and archive a convers
   await button(page, "Save").click();
   await expect(more(page, title)).toBeVisible();
   const search = page.getByRole("textbox", { name: "Search conversations" });
+  await search.fill(siblingText);
+  await expect(sidebar(page).locator('[data-group="results"]')).toContainText(title);
+  const filter = page.getByRole('combobox', { name: 'Filter conversations' });
+  await filter.click();
+  await page.getByRole('option', { name: 'Needs your reply' }).click();
+  await expect(sidebar(page).getByText('No matching conversations')).toBeVisible();
+  await filter.click();
+  await page.getByRole('option', { name: 'Conversations', exact: true }).click();
+  await expect(more(page, title)).toBeVisible();
   await search.fill("not a matching title");
+  await expect(sidebar(page).getByText('No matching conversations')).toBeVisible();
   await expect(more(page, title)).toHaveCount(0);
   await search.fill("project 搜索");
   await expect(more(page, title)).toBeVisible();
@@ -107,6 +117,126 @@ test("[CHAT-013] [CHAT-014] [CHAT-057] rename, search, pin and archive a convers
   await sidebar(page).getByText(title, { exact: true }).click();
   await expect(reply(page)).toHaveCount(1);
   await expect(composer(page)).toHaveValue(draft);
+});
+
+test("[CHAT-074] paged results ignore a late query and preserve the selected draft", async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  await existing(page, instance.origin);
+  const search = page.getByRole('textbox', { name: 'Search conversations' });
+  const results = sidebar(page).locator('[data-group="results"]');
+  const release = Promise.withResolvers<void>();
+  let held = false;
+  const staleDelivered = Promise.withResolvers<void>();
+  await page.route('**/api/web/call', async route => {
+    const { target, args } = route.request().postDataJSON();
+    if (target !== 'chat.list' || !args.query) return route.continue();
+    const stale = args.query === 'old';
+    if (stale) { held = true; await release.promise; }
+    const title = stale ? 'Stale row' : args.cursor === 'page2' ? 'Second result' : 'First result';
+    const items = [{ id: title, title, archived: false }];
+    await route.fulfill({ json: { json: JSON.stringify({ items, nextCursor: args.cursor || stale ? null : 'page2' }) } });
+    if (stale) staleDelivered.resolve();
+  });
+  try {
+    await search.fill('old');
+    await expect.poll(() => held).toBe(true);
+    await search.fill('current');
+    await expect(results).toContainText('First result');
+    await button(page, 'Show more conversations').click();
+    await expect(results).toContainText('Second result');
+  } finally { release.resolve(); }
+  await staleDelivered.promise;
+  await expect(results.locator('li')).toHaveCount(2);
+  await expect(results).not.toContainText('Stale row');
+  await search.clear();
+  await expect(more(page)).toBeVisible();
+  await expect(composer(page)).toHaveValue(draft);
+});
+
+test("[CHAT-074] waiting filter tracks an active question in another tab", async ({ page, context }) => {
+  await using instance = await createChatRecoveryInstance();
+  await openFreshChat(page, instance.origin);
+  const other = await context.newPage();
+  try {
+    await other.setViewportSize({ width: 1440, height: 900 });
+    await other.goto(page.url());
+    await other.getByRole('combobox', { name: 'Filter conversations' }).click();
+    await other.getByRole('option', { name: 'Needs your reply' }).click();
+    await expect(sidebar(other).getByText('No matching conversations')).toBeVisible();
+    await send(page, prompt);
+    await button(page, 'Go to questions (1)').click();
+    await expect(page.getByRole('radio').first()).toBeFocused();
+    await expect(sidebar(other).getByText(prompt, { exact: true })).toBeVisible();
+    await button(page, 'Cancel question').click();
+    await expect(thread(page).getByText(finalText, { exact: true })).toBeVisible();
+    await expect(sidebar(other).getByText('No matching conversations')).toBeVisible();
+  } finally { await other.close(); }
+});
+
+test("[CHAT-075] local commands respect composition, paths and draft editing without a run", async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  await openFreshChat(page, instance.origin);
+  const input = composer(page);
+  const menu = page.getByRole('group', { name: 'Command list' });
+  const executionRequests: string[] = [];
+  await page.route('**/api/web/call', async route => {
+    const { target } = route.request().postDataJSON();
+    if (target !== 'chat.create' && target !== 'chat.execute') return route.continue();
+    executionRequests.push(target);
+    await route.abort();
+  });
+  for (const literal of ['/home/saya', '/model\nkeep this text', '/unknown']) {
+    await input.fill(literal);
+    await expect(menu).toHaveCount(0);
+  }
+  await input.fill('/help');
+  await input.press('Enter');
+  await expect(menu.getByRole('button')).toHaveCount(8);
+  await input.press('ArrowDown');
+  await input.press('Tab');
+  await expect(input).toHaveValue('/new');
+  await input.fill('/mo');
+  await expect(menu).toBeVisible();
+  await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+  await expect(input).toHaveValue('/mo');
+  await input.press('Tab');
+  await expect(input).toHaveValue('/model');
+  await input.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(input).toHaveValue('/model');
+  await input.evaluate(el => {
+    const textarea = el as HTMLTextAreaElement;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, '/mo');
+    textarea.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  });
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await input.fill('/status');
+  await menu.getByRole('button').click();
+  await expect(page.getByRole('button', { name: 'Dismiss status' })).toBeVisible();
+  await expect(input).toHaveValue('');
+  expect(executionRequests).toEqual([]);
+  expect(instance.provider.starts).toHaveLength(0);
+});
+
+test("[CHAT-075] conversation commands open settings, tools, history and a new draft", async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  await existing(page, instance.origin);
+  for (const command of ['settings', 'tools', 'history']) {
+    await composer(page).fill('/' + command);
+    await composer(page).press('Enter');
+    const dialog = page.getByRole('dialog', { name: command === 'history' ? 'Run history' : 'Conversation settings' });
+    await expect(dialog).toBeVisible();
+    if (command === 'tools') await expect(dialog.locator('#chat-tool-search')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+  }
+  await composer(page).fill('/new');
+  await composer(page).press('Enter');
+  await expect(page).not.toHaveURL(/conversation=/);
+  await expect(composer(page)).toHaveValue('');
+  expect(instance.provider.starts).toHaveLength(1);
 });
 
 test("[CHAT-015] cancel delete, then delete and reload without reviving the chat", async ({ page }) => {
