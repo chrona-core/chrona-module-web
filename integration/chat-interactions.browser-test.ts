@@ -68,7 +68,8 @@ for (const stream of [false, true]) {
       await expect(done).toHaveCount(1);
       await expect(stop).toHaveCount(0);
       await expect(composer(page)).toHaveValue(draft);
-      await copy("Copy this output", reportParts.join(""));
+      await copy("Copy message", reportParts.join(""));
+      await expect(button(page, "Copy by section")).toHaveCount(0);
       await page.reload();
       await expect(done).toHaveCount(1);
       await expect(code).toHaveText("const value = 42;");
@@ -668,7 +669,8 @@ test('[CHAT-076] ten tabs share one editor and closing others respects pinned dr
   await openFreshChat(page, instance.origin);
   const tabs = page.locator('.chat-tab');
   await composer(page).fill('pinned draft');
-  await button(page, 'Pin tab').click();
+  await button(page, 'Tab actions').click();
+  await item(page, 'Pin tab').click();
   for (let index = 1; index < 10; index++) {
     await button(page, 'New tab').click();
     await expect(tabs).toHaveCount(index + 1);

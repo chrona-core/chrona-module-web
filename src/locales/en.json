@@ -134,7 +134,7 @@
   "时间未知": "Time unknown",
   "收起": "Collapse",
   "表格": "Table",
-  "展开全部行": "Show all rows",
+  "展开剩余 {{rows}} 行": "Show {{rows}} more rows",
   "收起表格": "Show fewer rows",
   "导航与账户": "Navigation and account",
   "展开全文": "Show full text",

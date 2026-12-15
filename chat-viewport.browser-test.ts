@@ -43,7 +43,7 @@ test('[CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069]
       await registration.close();
     }
   })();
-  let inlineMode: 'inactive' | 'active' | 'broken' | 'conflict' = 'inactive';
+  let inlineMode: 'review' | 'inactive' | 'active' | 'broken' | 'conflict' = 'inactive';
   let inlineHasNewMessage = false;
   let backgroundStatus: 'running' | 'waiting' | 'completed' = 'waiting';
   let backgroundStartedAt = new Date(Date.now() - 15_000).toISOString();
@@ -67,7 +67,7 @@ test('[CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069]
   const usage = { scope: 'run', cost: 0, input: 40, output: 2, total: 42, cacheRead: 0, cacheWrite: 0 };
   let savedDraftPatch: Record<string, unknown> | null = null;
   const binding = { locality: 'local', hostId: 'local', hostName: 'Local', path: `/work/projects/${'very-long-folder-name/'.repeat(5)}checkout`, projectId: 'demo' };
-  const table = ['| Name | Result |', '| --- | --- |', ...Array.from({ length: 10 }, (_, i) => `| Table row ${i + 1} | Pass |`)].join('\n');
+  const table = ['| Name | Result |', '| --- | --- |', ...Array.from({ length: 16 }, (_, i) => `| Table row ${i + 1} | Pass |`)].join('\n');
   const conversation = {
     id: 'long', archived: false, pinned: false, title: 'Long conversation', updatedAt: '2026-01-01T00:00:00Z', revision: 0, draft: '',
     settings: { providerId: 'pi', model: 'openai/gpt-late', thinking: '', tools: [{ moduleId: 'files-id', tool: 'read' }] }, attachments: [], operations: [], deliveries: [], active: null,
@@ -128,10 +128,15 @@ test('[CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069]
       const css = await Bun.file(join(chat, 'ui.css')).text();
       return new Response(`@layer module-custom { @scope ([data-chrona-app="chat"][data-chrona-revision="1"]) { ${css} } }`, { headers: { 'content-type': 'text/css' } });
     }
+    if (path.startsWith('/api/web/pages/review/')) return new Response(
+      'import {useModuleHost} from "@chrona/web-ui"; export default function Review(){ const {input} = useModuleHost().props; return input.rows ? "Table: " + input.rows.length : "Section: " + input.outputId; }', { headers: { 'Content-Type': 'text/javascript' } });
     if (path === '/api/web/pages') {
       if (request.url.endsWith('surface=modal')) return Response.json([filePage]);
       if (!request.url.endsWith('surface=inline')) return Response.json([registered]);
       if (inlineMode === 'inactive') return Response.json([]);
+      if (inlineMode === 'review') return Response.json(['chat.markdown-table', 'chat.model-output-footer'].map(slot => ({
+        ...registered, module: 'review', moduleId: 'review', id: slot.slice(5), surface: 'inline', match: { slot }, hasStyle: false,
+      })));
       if (inlineMode === 'broken') return Response.json([{ ...renderers[0], revision: 'broken' }]);
       if (inlineMode === 'conflict') return Response.json([renderers[0], { ...renderers[0], id: 'duplicate' }]);
       return Response.json(renderers);
@@ -177,6 +182,16 @@ test('[CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069]
           delegation: { parentConversationId: args.id === 'orphan' ? 'missing-parent' : 'long' } });
         if (args.id === 'missing-parent') return Response.json({ message: 'Conversation not found' }, { status: 404 });
         if (args.id === 'stream') return Response.json(streamConversation());
+        if (args.id === 'review') return Response.json({ ...conversation, id: 'review', title: 'Workspace review', messages: [
+          { id: 'review-turn', role: 'assistant', text: '', run: { runId: 'review', ended: true, transcript: [
+            { kind: 'text', messageId: 'intro', text: 'Checking the workspace.' },
+            ...[1, 2, 3, 4, 5].flatMap(i => [
+              { kind: 'tool', tool: 'read', messageId: i === 1 ? 'intro' : 'batch', callId: String(i), args: JSON.stringify({ path: 'sample-' + i }) },
+              { kind: 'result', tool: 'read', callId: String(i), text: i === 5 ? 'Unavailable' : 'OK', error: i === 5 },
+            ]),
+            { kind: 'text', messageId: 'report', text: 'Review results.\n\n' + table.split('\n').slice(0, 14).join('\n') + '\n\n```ts\nconst passed = 4;\n```\n\nReview complete.' },
+          ] } },
+        ] });
         if (args.id === 'inline') return Response.json({ ...conversation, id: 'inline', revision: Number(inlineHasNewMessage), messages: [
           { id: 'diagram', role: 'assistant', run: { ended: true, transcript: [
             { kind: 'text', text: `\`\`\`mermaid\n${diagram}\n\`\`\`` },
@@ -231,6 +246,25 @@ test('[CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069]
         return { vertical: root.scrollHeight - root.clientHeight, horizontal: root.scrollWidth - root.clientWidth, scrollY: window.scrollY, composerVisible: composer.height > 0 && composer.bottom <= (nav.height ? nav.top : root.clientHeight) };
       }), { vertical: 0, horizontal: 0, scrollY: 0, composerVisible: true }, label);
     }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const review = new URL('/chat?conversation=review', server.url).href;
+    await page.goto(review);
+    const result = page.locator('.chat-thread');
+    await result.getByText('Review complete.').waitFor();
+    await page.locator('.chat-tab[data-current="true"]').getByText('Workspace review').waitFor();
+    assert.equal(await result.locator('tbody tr').count(), 12);
+    assert.equal(await result.locator('.markdown-table-preview button').count(), 0);
+    assert.equal(await result.locator('.chat-model-output-footer:visible').count(), 0);
+    const first = result.locator('.chat-trace').first();
+    await first.scrollIntoViewIfNeeded();
+    const gap = await first.evaluate(el => el.parentElement!.querySelector('.chat-tool-group')!.getBoundingClientRect().top - el.getBoundingClientRect().bottom);
+    assert(gap >= 0 && gap <= 12, 'adjacent tools without an extension: ' + gap);
+    await page.screenshot({ path: testInfo.outputPath('review.png') });
+    inlineMode = 'review';
+    await page.reload();
+    await result.getByText('Table: 12').waitFor();
+    await result.getByText('Section: intro').waitFor();
+    await result.getByText('Section: report').waitFor();
     const inlineUrl = new URL('/chat?conversation=inline', server.url).href;
     inlineMode = 'active';
     await page.goto(inlineUrl);
@@ -324,8 +358,14 @@ test('[CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069]
       await toolGroup.locator('pre').waitFor({ state: 'visible' });
       const preview = page.locator('.chat-thread .markdown-table-preview');
       assert.equal(await preview.locator('tbody tr').count(), 8);
-      await preview.locator('button').click();
-      assert.equal(await preview.locator('tbody tr').count(), 10);
+      const expand = preview.getByRole('button', { name: /展开剩余 8 行|Show 8 more rows/ });
+      await expand.scrollIntoViewIfNeeded();
+      assert.equal(await page.locator('.chat-scroller .scroll-new-content').count(), 0, 'reading existing tools does not signal a new reply');
+      await page.screenshot({ path: testInfo.outputPath('table-' + width + '.png') });
+      await expand.press('Enter');
+      assert.equal(await preview.locator('tbody tr').count(), 16);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.equal(await page.locator('.chat-scroller .scroll-new-content').count(), 0, 'table expansion is not a new reply');
       assert(await preview.locator('.markdown-table-scroll').evaluate(node => node.scrollHeight <= node.clientHeight + 1));
       await preview.locator('button').click();
       assert.equal(await preview.locator('tbody tr').count(), 8);

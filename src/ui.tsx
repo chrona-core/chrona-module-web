@@ -11,7 +11,7 @@ import { defaultComponents, defaultRehypePlugins, Streamdown } from "streamdown"
 import { Children, cloneElement, createContext, isValidElement, useContext, useId, useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { CodeBlock } from "./steward-ui";
 import { useTranslation } from "./locale";
-import { ControlInput } from "./controls";
+import { Button, ControlInput } from "./controls";
 import type { MarkdownTableInput } from "../extension-slots";
 
 export { Button, Disclosure, Textarea } from "./controls";
@@ -128,27 +128,31 @@ function cellText(node: MarkdownElement["children"][number]): string {
   return node.children.map(cellText).join("");
 }
 const markdownTablePreviewRows = 8;
+const markdownTableFullRows = 12;
 
 function MarkdownTablePreview(props: MarkdownTableProps) {
   const t = useTranslation();
   const id = useId();
   const [expanded, setExpanded] = useState(false);
-  let rowCount = 0;
-  const children = Children.map(props.children, child => {
+  const rowCount = props.node ? tableElements(props.node, "tbody").reduce((count, body) => count + tableElements(body, "tr").length, 0) : 0;
+  const collapsible = rowCount > markdownTableFullRows;
+  let remaining = markdownTablePreviewRows;
+  const children = expanded || !collapsible ? props.children : Children.map(props.children, child => {
     if (!isValidElement<{ children?: ReactNode }>(child) || child.type !== defaultComponents.tbody) return child;
     const rows = Children.toArray(child.props.children);
-    const firstRow = rowCount;
-    rowCount += rows.length;
-    return expanded ? child : cloneElement(child, {}, rows.slice(0, Math.max(0, markdownTablePreviewRows - firstRow)));
+    const visible = rows.slice(0, remaining);
+    remaining -= visible.length;
+    return cloneElement(child, {}, visible);
   });
   return <div className="markdown-table-preview">
     <div id={id} className="markdown-table-scroll" tabIndex={0} role="region" aria-label={t("表格")}>
       <table data-streamdown="table" className={props.className}>{children}</table>
     </div>
-    {rowCount > markdownTablePreviewRows && <button className="ui-button" data-variant="ghost" data-size="xs" type="button"
+    {collapsible && <Button variant="outline" size="sm" type="button"
       aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}>
-      {t(expanded ? "收起表格" : "展开全部行")}
-    </button>}
+      <ChevronDown size={16} aria-hidden="true" />
+      {expanded ? t("收起表格") : t("展开剩余 {{rows}} 行", { rows: rowCount - markdownTablePreviewRows })}
+    </Button>}
   </div>;
 }
 

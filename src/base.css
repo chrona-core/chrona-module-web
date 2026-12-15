@@ -132,7 +132,9 @@
   .markdown { line-height: 1.7; font-size: 15px; }
   .markdown-table-preview { margin-block: 12px; min-inline-size: 0; }
   .markdown-table-scroll { max-inline-size: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
-  .markdown-table-preview > button { margin-block-start: 4px; }
+  .markdown-table-preview:has(> button) .markdown-table-scroll { border-end-start-radius: 0; border-end-end-radius: 0; }
+  .markdown-table-preview > button { inline-size: 100%; margin-block-start: -1px; border-start-start-radius: 0; border-start-end-radius: 0; background: var(--bg-subtle); color: var(--accent); }
+  .markdown-table-preview > button[aria-expanded="true"] svg { transform: rotate(180deg); }
   .markdown [data-streamdown="table"] { inline-size: 100%; border-collapse: collapse; }
   .markdown [data-streamdown="table-header"] { background: var(--bg-subtle); border-block-end: 1px solid var(--border-strong); }
   .markdown [data-streamdown="table-header"] th { font-weight: 650; }

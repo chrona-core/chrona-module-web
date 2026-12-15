@@ -7,13 +7,32 @@ import { piTranscript } from "../../chrona-provider-kit/src/drivers/pi/adapter/p
 import type { Conversation } from "../../chrona-module-chat/view-types";
 import { expect, test, viewports } from "../browser-test.fixture";
 import {
-  changedContents, createChatRecoveryInstance, fileLabel, fileName, finalText, liveText, model, originalContents,
+  changedContents, createChatRecoveryInstance, delayedPrompt, fileLabel, fileName, finalText, liveText, model, originalContents,
   alternateProviderId, password, picture, prompt, providerId, question, setupKey, siblingPrompt, siblingText, streamPrompt, streamText, stopPrompt, failurePrompt, liveTracePrompt, tracePrompt, unindentedFileLabel,
 } from "./chat-recovery.fixture";
 
 const project = "E02 sample project";
 const draft = "Draft saved while the first answer is pending";
 
+
+test('[CHAT-050] acknowledged send shows a waiting indicator until first output', async ({ page }, testInfo) => {
+  await using instance = await createChatRecoveryInstance({ stream: true });
+  await openFreshChat(page, instance.origin);
+  const waiting = thread(page).getByRole('status').filter({ hasText: 'Preparing a reply…' });
+  try {
+    await composer(page).fill(delayedPrompt);
+    await button(page, 'Send').click();
+    await expect(waiting).toBeInViewport();
+    await expect(thread(page).getByText('Sending…')).toHaveCount(0);
+    await expect(button(page, 'Stop run')).toBeEnabled();
+    await expect(waiting.locator('.ui-spinner')).toBeVisible();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(waiting.locator('.ui-spinner')).toHaveCSS('animation-name', 'none');
+    await page.screenshot({ path: testInfo.outputPath('waiting.png') });
+  } finally { instance.provider.stream.finishStream.resolve(); }
+  await expect(thread(page).getByText(siblingText)).toBeVisible();
+  await expect(waiting).toHaveCount(0);
+});
 
 for (const target of ["chat.create", "chat.execute"]) {
   test(`[CHAT-050] editing during ${target} keeps the next draft and starts only one Run`, async ({ page }) => {
@@ -34,6 +53,8 @@ for (const target of ["chat.create", "chat.execute"]) {
       await composer(page).press("Enter");
       await expect.poll(() => requests).toBe(1);
       await expect(thread(page).getByText(siblingPrompt, { exact: true })).toHaveCount(1);
+      await expect(thread(page).getByRole('status').filter({ hasText: 'Sending…' })).toBeVisible();
+      await expect(thread(page).getByText(siblingText, { exact: true })).toHaveCount(0);
       await composer(page).fill(draft);
       await expect(button(page, "Send")).toBeDisabled();
       await expect(composer(page)).toHaveValue(draft);
@@ -536,7 +557,11 @@ test.describe("[CHAT-052] tool display", () => {
     await expect(timeline).toHaveText([tracePrompt, "Reasoning", /read.*first\.ts/, "Now checking the directory.", /bash.*ls src/, siblingText]);
     await rows(page).first().click();
     await expect(thread(page).getByText("Choose the first file", { exact: true })).toBeVisible();
-    await expect(thread(page).getByRole("button", { name: "Copy this output", exact: true })).toHaveCount(1);
+    await expect(thread(page).locator('.chat-model-output-footer button')).toHaveCount(0);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: instance.origin });
+    await button(page, 'Copy by section').click();
+    await page.getByRole('menuitem', { name: /Now checking the directory/ }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Now checking the directory.');
   });
 
   for (const [stream, remote] of [[false, false], [true, false], [true, true]] as const) {

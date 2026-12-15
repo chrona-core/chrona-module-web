@@ -28,6 +28,7 @@ export const prompt = "Inspect the attached sample";
 export const siblingPrompt = "Work in the second conversation";
 export const liveText = "I inspected the sample.";
 export const finalText = "The first conversation is complete.";
+export const delayedPrompt = 'Wait before replying';
 export const siblingText = "The second conversation is complete.";
 export const question = "Keep the result?";
 export const fileLabel = "Project report";
@@ -183,6 +184,9 @@ async function syntheticProvider(root: string, projectPath: string, stream = fal
             : { outcome: "failed", sessionId: operationId, error: "Pi run aborted" };
           await emit({ kind: "settled", operationId, outcome: operation.outcome });
           return;
+        } else if (request.prompt === delayedPrompt) {
+          await finishStream.promise;
+          transcript.push(text('final', siblingText));
         } else if (request.prompt === markdownPrompt) {
           const gates = [updateTool, nextTool, finishStream];
           let body = "";

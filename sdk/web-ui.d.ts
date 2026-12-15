@@ -406,6 +406,8 @@ export type PanelProps = { tone?: "default" | "question" | "muted" };
 export declare function Panel(props: PanelProps & { children?: ReactNode }): ReactNode;
 export type ScrollAreaProps = {
   label?: string; follow?: boolean;
+  /** When supplied, only changes to this key signal new content while scrolled up. */
+  contentKey?: string;
   initialScrollTop?: number;
   onLeave?: (scrollTop: number | undefined) => void;
 };

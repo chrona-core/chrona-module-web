@@ -24,9 +24,13 @@ test("code renderer receives the parsed language and source without changing inl
   expect(html).toMatch(/<code[^>]*>inline<\/code>/);
 });
 
-test("[WEB-052] Markdown previews the first eight rows and offers to expand the table", () => {
-  const rows = Array.from({ length: 10 }, (_, index) => `| Row ${index + 1} |`);
-  const html = renderToStaticMarkup(<Markdown content={["| Name |", "| --- |", ...rows].join("\n")} />);
+test("[WEB-052] short tables need no extra action, long tables preview eight rows", () => {
+  const rows = Array.from({ length: 13 }, (_, index) => `| Row ${index + 1} |`);
+  const table = (size: number) => renderToStaticMarkup(<Markdown content={["| Name |", "| --- |", ...rows.slice(0, size)].join("\n")} />);
+  expect(table(12)).toContain("Row 12");
+  expect(table(12)).not.toContain("<button");
+  const html = table(13);
+  expect(html).toMatch(/展开剩余 5 行|Show 5 more rows/);
   expect(html.match(/<tr\b/g)).toHaveLength(9);
   expect(html).toContain("Row 8");
   expect(html).not.toContain("Row 9");

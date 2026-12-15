@@ -100,6 +100,8 @@ export function Panel({ children, ...props }: Props<PanelProps>) {
 
 export type ScrollAreaProps = {
   label?: string; follow?: boolean;
+  /** When supplied, only changes to this key signal new content while scrolled up. */
+  contentKey?: string;
   initialScrollTop?: number;
   onLeave?: (scrollTop: number | undefined) => void;
 };
@@ -114,6 +116,11 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
     leave.current?.(pinned ? undefined : top);
   }, []);
   const [unread, setUnread] = useState(false);
+  const key = useRef(props.contentKey);
+  useLayoutEffect(() => {
+    if (props.follow && !saved.current.pinned && key.current !== undefined && props.contentKey !== key.current) setUnread(true);
+    key.current = props.contentKey;
+  }, [props.contentKey, props.follow]);
   useLayoutEffect(() => {
     const view = viewport.current!, body = content.current!;
     const update = () => {
@@ -123,7 +130,7 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
       const height = body.scrollHeight;
       const target = props.follow && previous.pinned ? view.scrollHeight - view.clientHeight : previous.top;
       if (view.scrollTop !== target) view.scrollTop = target;
-      if (props.follow && !previous.pinned && previous.height && height !== previous.height) setUnread(true);
+      if (key.current === undefined && props.follow && !previous.pinned && previous.height && height !== previous.height) setUnread(true);
       previous.top = view.scrollTop;
       previous.height = height;
     };
