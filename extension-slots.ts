@@ -6,7 +6,7 @@ type AdditiveInlineSlot = typeof additiveInlineSlots[number];
 export type InlineMatch =
   | { slot: "chat.markdown-code"; language: string }
   | { slot: "chat.tool-result"; tool: string }
-  | { slot: "chat.markdown-table" | AdditiveInlineSlot };
+  | { slot: "chat.markdown-table" | AdditiveInlineSlot | "workspace.sidebar" };
 export type ModalMatch = { slot: "chat.file-preview" };
 export type AppsTabMatch = { slot: "apps.tab" | "apps.home" };
 export type ChatActionMatch =
@@ -24,6 +24,9 @@ export type MarkdownTableInput = {
   headers: string[];
   rows: string[][];
   alignments: ("left" | "center" | "right" | null)[];
+};
+export type SidebarOptions = {
+  conversationId?: string; contextId?: string; drawer?: boolean; onClose(): void;
 };
 export type InlineInput =
   | { slot: "chat.markdown-code"; language: string; source: string }

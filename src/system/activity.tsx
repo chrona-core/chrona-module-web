@@ -5,7 +5,7 @@ import { useTranslation } from "../locale";
 import { Button as ShadcnButton } from "../controls";
 import { useEffect, useState } from "react";
 import { PageHeader, PageShell, SectionPanel, Time } from "../ui";
-import { Badge, ItemRow } from "../steward-ui";
+import { ItemRow } from "../steward-ui";
 import { useQuery, QueryStatus } from "./query";
 import { useAction } from "./action";
 export type ActivityItem = {
@@ -42,7 +42,7 @@ function ActivityLog({ module }: { module: string }) {
   }, [query.data]);
   return <>
     {module && <p>{t("活动 · {{value1}}", { value1: module })} · <a href="/activity">{t("看全部应用")}</a></p>}
-      <SectionPanel title={t("活动记录")} count={page?.items.length ? <Badge>{page.items.length}</Badge> : undefined} flush>
+      <SectionPanel title={t("活动记录")} count={page?.items.length || undefined} flush>
         <QueryStatus query={query} />
         {page ? <ActivityList items={page.items} module={module} /> : null}
         {page?.before ? (
@@ -69,12 +69,11 @@ function ActivityLog({ module }: { module: string }) {
 export function Activity({ module = "", system = false }: { module?: string; system?: boolean }) {
   const t = useTranslation();
   return <PageShell width="standard">
-    <PageHeader level={1} title={t("系统与活动")} />
-    <Tabs.Root value={system ? "system" : "activity"} onValueChange={next => { void navigate(next === "system" ? "/activity?tab=system" : "/activity"); }}>
-      <Tabs.List className="ui-tabs" aria-label={t("系统与活动")}>
+    <Tabs.Root className="activity-directory" value={system ? "system" : "activity"} onValueChange={next => { void navigate(next === "system" ? "/activity?tab=system" : "/activity"); }}>
+      <PageHeader level={1} title={t("系统与活动")} tabs={<Tabs.List className="ui-tabs" aria-label={t("系统与活动")}>
         <Tabs.Tab value="activity">{t("活动记录")}</Tabs.Tab>
         <Tabs.Tab value="system">{t("内核接口")}</Tabs.Tab>
-      </Tabs.List>
+      </Tabs.List>} />
       <Tabs.Panel value="activity"><ActivityLog key={module} module={module} /></Tabs.Panel>
       <Tabs.Panel value="system"><SystemAppsPage /></Tabs.Panel>
     </Tabs.Root>

@@ -3,7 +3,7 @@ import type { OnboardingProgress } from "../../onboarding";
 import { useLocale, useTranslation } from "../locale";
 import { navigate } from "../router";
 import { Button, Input, PageHeader, PageShell, SectionPanel, StatusBanner } from "../ui";
-import { Alert, ItemRow } from "../steward-ui";
+import { Alert, Badge, ItemRow } from "../steward-ui";
 import { useAction } from "./action";
 import { Approval } from "./components";
 import { ProviderSettings } from "./provider-settings";
@@ -74,8 +74,8 @@ function Wizard({ initial }: { initial: OnboardingProgress }) {
   const selecting = step === "select";
   const activated = requested.filter(item => item?.status === "installed").length;
   const back = () => void action.act(() => save({ ...progress, step: "select" }));
-  return <PageShell width="standard">
-    <PageHeader level={1} title={t("开始使用 Chat")}
+  return <PageShell width="narrow">
+    <PageHeader level={1} title={t("开始使用 Chat")} badge={<Badge>{selecting ? 1 : 2} / 3</Badge>}
       actions={<Button type="button" disabled={action.pending} onClick={() => void action.act(skip)}>{t("稍后设置")}</Button>} />
     {action.error && <Alert>{action.error}</Alert>}
     <QueryStatus query={catalog} />

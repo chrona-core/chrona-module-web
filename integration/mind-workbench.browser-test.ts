@@ -166,7 +166,7 @@ for (const viewport of viewports) {
         await expect(button(new RegExp(original))).toHaveCount(0);
         const conversation = await fixture.tool<Conversation>("chat.create", { requestKey: "workbench-chat", providerId, emptyTools: true });
         await page.goto(fixture.chatPage(conversation.id));
-        await button("更多操作").click();
+        await button("对话操作").click();
         await page.getByRole("menuitem", { name: "学习范围", exact: true }).click();
         const scope = page.getByRole("form", { name: "Mind 学习范围设置" });
         await expect(scope).toBeVisible();
@@ -360,7 +360,10 @@ for (const viewport of viewports) {
         await expect(completed).toHaveCount(0);
         await expect(page).toHaveURL(new RegExp(`item=${reportId}`));
         const reopened = await detail(reportId);
-        expect(reopened).toMatchObject({ id: reportId, goal, revision: accepted.revision + 1 });
+        // The scheduler may already have claimed the reopened pursuit before this read.
+        const revision = accepted.revision + 1 + Number(Boolean(reopened.currentActor));
+        expect(reopened).toMatchObject({ id: reportId, goal, revision });
+        if (reopened.currentActor) expect(reopened.currentActor.claimedRevision).toBe(revision);
         expect(reopened.status).not.toBe("done");
         expect(writes().filter(call => call.target === "mind.feedback").map(payload)).toEqual([
           expect.objectContaining({ targetKind: "pursuit", targetId: reportId, expectedRevision: accepted.revision, value: "restart" }),

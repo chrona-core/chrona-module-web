@@ -6,7 +6,7 @@ import { useLocale, useTranslation } from "../locale";
 import { navigate } from "../router";
 import { AlertTriangle, ArrowUpRight, Cpu, Wrench } from "lucide-react";
 import type { App } from "./detail-types";
-import { appsTabValue, localizePage, pageHref, pageIcon, type RegisteredPage } from "./registered-pages";
+import { appLauncher, appsTabValue, localizePage, pageHref, pageIcon, settingsHref, type RegisteredPage } from "./registered-pages";
 import { runtimeText } from "./text";
 import { useQuery, QueryStatus } from "./query";
 
@@ -46,8 +46,10 @@ export function AppsPage({ tab, home }: { tab?: AppsTab; home?: ReactNode }) {
     return () => resize.disconnect();
   }, [tab?.value, contributions.length, locale]);
   const launchers = localizedPages.filter(page => !page.match
-    && inCategory(page.moduleId) && matches(page.title, page.module, page.description));
-  const installed = apps.data?.filter(app => inCategory(app.id) && matches(app.name, app.id, app.description)) ?? [];
+    && inCategory(page.moduleId) && matches(page.title, page.module, page.moduleId, page.description));
+  const installed = (apps.data ?? []).filter(app => inCategory(app.id)).map(app => ({
+    ...app, launcher: appLauncher(pages.data, app, locale),
+  })).filter(app => matches(app.name, app.id, app.description, app.launcher?.title, app.launcher?.description));
   const attention = (app: App) => Boolean(app.activeHash && app.status !== "paused"
     && ["unavailable", "unknown", "backoff"].includes(app.health.runtime?.state ?? ""));
   const flagged = installed.filter(attention);
@@ -56,16 +58,20 @@ export function AppsPage({ tab, home }: { tab?: AppsTab; home?: ReactNode }) {
     { value: "apps", label: t("应用与服务") },
     { value: "providers", label: t("执行提供方") },
   ];
-  const renderAppRow = (app: App) => {
+  const renderAppRow = (app: typeof installed[number]) => {
+    const { launcher } = app;
+    const Icon = launcher ? pageIcon(launcher.icon) : Cpu;
     const state = !app.activeHash ? t("尚未启用") : app.status === "paused" ? t("已暂停") : runtimeText(app.health);
     const tone = attention(app) ? "warning" : app.status === "paused" || !app.activeHash ? "neutral" : "success";
     return <ItemRow
-      icon={<Cpu size={15} />}
-      title={app.name}
-      subtitle={app.description ?? undefined}
+      icon={<Icon size={15} />}
+      title={launcher?.title ?? app.name}
+      subtitle={[launcher && launcher.title !== app.name && app.name, launcher?.description ?? app.description].filter(Boolean).join(" · ")}
       badge={<Badge variant={tone}>{state}</Badge>}
       href={`/modules/${encodeURIComponent(app.id)}`}
-      primaryAction={<a className="ui-button" data-size="xs" data-variant="ghost" href={`/modules/${encodeURIComponent(app.id)}`}>{t("查看应用")}<ArrowUpRight size={14} aria-hidden="true" /></a>}
+      primaryAction={launcher && <a className="ui-button" data-size="xs" data-variant="outline" href={pageHref(launcher)}>{t("打开")}<ArrowUpRight size={14} aria-hidden="true" /></a>}
+      menuLabel={t("管理{{value1}}", { value1: app.name })}
+      menuItems={[{ label: t("应用设置"), href: settingsHref(app.id) }]}
     />;
   };
   const filters = <FilterBar searchValue={search} onSearchChange={setSearch}
@@ -73,10 +79,10 @@ export function AppsPage({ tab, home }: { tab?: AppsTab; home?: ReactNode }) {
     onReset={term || category !== "all" ? () => { setSearch(""); setCategory("all"); } : undefined}>
     <Select label={t("模块类别")} value={category} onChange={setCategory} options={categories} />
   </FilterBar>;
-  const directory = <div className="grid gap-[16px]">
+  const directory = <div className="grid gap-[12px]">
     {hasTabs && filters}
     {category !== "all" && <QueryStatus query={providers} />}
-    <SectionPanel title={t("应用页面")} flush>
+    <SectionPanel title={t("应用页面")} count={pages.data && launchers.length} flush>
       <QueryStatus query={pages} />
       {launchers.length ? <ul className="apps-catalog-grid">{launchers.map(page => {
         const Icon = pageIcon(page.icon);
@@ -95,7 +101,7 @@ export function AppsPage({ tab, home }: { tab?: AppsTab; home?: ReactNode }) {
       <QueryStatus query={apps} />
       {flagged.length > 0 && <StatusBanner tone="warning" icon={<AlertTriangle size={16} aria-hidden="true" />}
         title={t("需要处理的应用（{{value1}}）", { value1: flagged.length })} />}
-      {installed.length ? <ul className="ui-item-list">{[...flagged, ...installed.filter(app => !attention(app))].map(app => <li key={app.id}>{renderAppRow(app)}</li>)}</ul>
+      {installed.length ? <ul className="ui-item-list apps-installed">{[...flagged, ...installed.filter(app => !attention(app))].map(app => <li key={app.id}>{renderAppRow(app)}</li>)}</ul>
         : apps.data && <div className="ui-bounded-footer">{t("没有匹配的应用。")}</div>}
     </SectionPanel>
   </div>;

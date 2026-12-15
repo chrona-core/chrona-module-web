@@ -79,7 +79,7 @@ for (const viewport of viewports) {
       await button(page, "Send").click();
     };
     const editScope = async (change: "allow" | "exclude") => {
-      await button(page, "More actions").click();
+      await button(page, "Conversation actions").click();
       await page.getByRole("menuitem", { name: "Learning scope", exact: true }).click();
       const form = page.getByRole("form", { name: "Mind learning scope settings" });
       await expect(form).toBeVisible();

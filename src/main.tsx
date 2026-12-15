@@ -6,7 +6,7 @@ import { AppShell } from "./app-shell";
 import { SystemProviders, SystemView } from "./pages";
 import { ModuleSettingsPanel, useModuleSettings } from "./system/declarative-settings";
 import { Settings2 } from "lucide-react";
-import { PageView, renderInlineSlot } from "./application-pages";
+import { PageView, renderInlineSlot, WorkspaceSidebar } from "./application-pages";
 import { registeredDeps, registeredRoute, type Deps, type Page } from "./registered-page";
 import { emitModuleEvent, WebRequestError, type ModuleModalRequest, type ModuleModalSlotRequest } from "./module-host";
 import { resolveModalSlot } from "../extension-slots";
@@ -200,12 +200,16 @@ function App() {
   const inlineInventory = useQuery({
     queryKey: ["system", "pages", { surface: "inline" }],
     queryFn: () => request("/pages?surface=inline") as Promise<Page[]>,
-    enabled: activePage?.module === "chat",
+    enabled: activePage?.layout === "workspace" || activePage?.module === "chat",
   });
   const inlinePages = inlineInventory.isError ? undefined : inlineInventory.data;
+  const sidebars = useMemo(() => inlinePages?.filter(page => page.match?.slot === "workspace.sidebar" && page.moduleId !== activePage?.moduleId)
+    .map(page => localizePage(page, locale)).sort((a, b) => a.module.localeCompare(b.module) || a.id.localeCompare(b.id)), [inlinePages, activePage, locale]);
   const deps = useMemo<Deps | null>(() => activePage && pageInstance ? { ...registeredDeps(activePage, request, navigate),
     ...(selected && { route: registeredRoute(new URL(location, window.location.origin), pageRoot, navigate) }),
     openSettings: () => setSettingsLocation(pageInstance),
+    renderSidebar: activePage.layout === "workspace" && sidebars?.length ? options =>
+      <WorkspaceSidebar {...options} panels={sidebars} pages={pages} deps={page => registeredDeps(page, request, navigate)} /> : undefined,
     openModal: request => setModal({ origin: pageInstance, request }),
     closeModal: () => setModal(null),
     ...(activePage.module === "chat" && {
@@ -227,7 +231,7 @@ function App() {
       openModalSlot: request => setModal({ origin: pageInstance, request }),
       renderInline: (input, fallback) => renderInlineSlot(inlinePages, input, fallback, page => registeredDeps(page, request, navigate)),
     }),
-  } : null, [activePage, pageInstance, selected, pageRoot, location, inlinePages, modalPages, locale]);
+  } : null, [activePage, pageInstance, selected, pageRoot, location, inlinePages, modalPages, locale, sidebars, pages]);
   const launchers = home && pages.filter(page => !page.match).map(page => {
     const { module, id, title, description, icon } = localizePage(page, locale);
     return { module, id, title, description, icon };

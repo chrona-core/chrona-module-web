@@ -120,7 +120,7 @@ const fixture = {
           return { status: app.status };
         }
         case "modules.tools":
-          if (!input?.target) return list(tools);
+          if (!input?.target) return list(tools.map(tool => ({ ...tool, visibility: ["owner"] })));
           if (input.target.moduleId !== workbenchApp.id || input.target.tool !== "settings") throw new ModelError("not_found", "No settings tool");
           return { admission: { visibility: ["owner"] }, inputSchema: tools[0]!.inputSchema, source: { hash: workbenchApp.activeHash } };
         case "modules.overview": return { app: apps[0], permissions: { module: "workbench", secrets: [] } };

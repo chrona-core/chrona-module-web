@@ -22,6 +22,11 @@ export const pageIcon = (icon?: string) => launcherIcons.get(icon ?? "") ?? Layo
 
 /** Metadata returned by Web's page registry; ownership is the recorded module identity. */
 export type RegisteredPage = LocalizedPageText & { module: string; moduleId: string; id: string; revision?: string; icon?: string; match?: PageMatch };
+export function appLauncher(pages: RegisteredPage[] | undefined, app: PageOwner, locale: Locale) {
+  const entries = pagesForApp(pages, app).filter(page => !page.match);
+  const primary = entries.length === 1 ? entries[0] : entries.find(page => page.id === "main");
+  return primary && localizePage(primary, locale);
+}
 export const appsTabValue = (page: Pick<RegisteredPage, "module" | "id">) => `${page.module}/${page.id}`;
 export type PageOwner = { id: string; name: string; status: string; activeHash?: string | null };
 export const settingsHref = (moduleId: string) => `/modules/${encodeURIComponent(moduleId)}?tab=settings`;

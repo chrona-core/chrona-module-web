@@ -1,4 +1,9 @@
-import { useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowUpRight, X } from "lucide-react";
+import { Button, Select, Sheet } from "./ui";
+import { useTranslation } from "./locale";
+import { pageHref } from "./system/registered-pages";
+import type { SidebarOptions } from "../extension-slots";
 import { LoadedPage, ModuleErrorBoundary, pageKey } from "./module-loader";
 import { ModuleHostProvider } from "./module-host";
 import { OverlayContainer } from "./overlay-container";
@@ -15,6 +20,34 @@ export function PageView({ page, deps, fallback, loadingFallback = fallback }: {
       </ModuleErrorBoundary></ModuleHostProvider>
     </OverlayContainer.Provider>
   </div>;
+}
+
+export function WorkspaceSidebar({ panels, pages, deps, drawer, onClose, conversationId, contextId }: SidebarOptions & {
+  panels: Page[]; pages: Page[]; deps(page: Page): Deps;
+}) {
+  const t = useTranslation();
+  const [selected, select] = useState(() => pageKey(panels[0]!));
+  const panel = panels.find(page => pageKey(page) === selected);
+  useEffect(() => { if (!panel) onClose(); }, [panel, onClose]);
+  if (!panel) return null;
+  const home = pages.find(page => page.moduleId === panel.moduleId && page.id === "main");
+  const input = { slot: "workspace.sidebar", conversationId, contextId };
+  const body = <>
+    <div className="workspace-panel-actions">
+      <Select hideLabel label={t("切换扩展")} value={selected} onChange={select} options={panels.map(page => ({
+        value: pageKey(page), label: panels.some(other => other !== page && other.title === page.title) ? page.title + " · " + page.module + "/" + page.id : page.title,
+      }))} />
+      {home && <Button variant="ghost" size="icon-sm" aria-label={t("打开完整应用")} title={t("打开完整应用")} onClick={() => deps(panel).navigate(pageHref(home))}><ArrowUpRight size={16} /></Button>}
+      {!drawer && <Button variant="ghost" size="icon-sm" aria-label={t("关闭扩展面板")} onClick={onClose}><X size={16} /></Button>}
+    </div>
+    <div className="workspace-panel-body">
+      <PageView key={JSON.stringify([selected, conversationId, contextId])} page={{ ...panel, props: { ...panel.props, input } }} deps={deps(panel)} />
+    </div>
+  </>;
+  return drawer ? <Sheet open title={t("扩展面板")} closeLabel={t("关闭扩展面板")} onClose={onClose}>{body}</Sheet> :
+    <aside className="workspace-panel" aria-label={t("扩展面板")} onKeyDown={event => {
+      if (event.key === "Escape" && !event.defaultPrevented) { event.stopPropagation(); onClose(); }
+    }}>{body}</aside>;
 }
 
 export function renderInlineSlot(pages: Page[] | undefined, input: InlineInput, fallback: ReactNode, deps: (page: Page) => Deps) {

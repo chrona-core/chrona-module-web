@@ -64,7 +64,7 @@ test("[WEB-062] preserves legacy registrations and validates localized launcher 
   expect(await readFile(previous, "utf8")).toBe(original);
 });
 
-test("Chat slot registrations require their matching surface and permit multiple inline contributors", async () => {
+test("[WEB-070] Workspace and Chat slot registrations require their matching surface and permit multiple inline contributors", async () => {
   const f = await fixture(false);
   const caller = { kind: "module", module: "alpha", moduleId: "alpha-id", hash: "approved" };
   const match = { slot: "chat.file-preview" };
@@ -73,13 +73,14 @@ test("Chat slot registrations require their matching surface and permit multiple
   await expect(f.pages.tool("page-set", { ...input, surface: "modal", match: { ...match, tool: "read" } }, caller)).rejects.toThrow();
   const modal = await f.pages.tool("page-set", { ...input, surface: "modal", match }, caller);
   expect(await f.pages.list(true, "modal", "chat.file-preview")).toMatchObject([{ ...modal, match }]);
-  const slots = ["chat.markdown-table", "chat.composer-footer", "chat.turn-footer", "chat.model-output-footer", "chat.floating-actions"];
+  const slots = ["workspace.sidebar", "chat.markdown-table", "chat.composer-footer", "chat.turn-footer", "chat.model-output-footer", "chat.floating-actions"];
   for (const slot of slots) {
-    await f.pages.tool("page-set", { ...input, id: slot.slice(5), surface: "inline", match: { slot } }, caller);
+    await f.pages.tool("page-set", { ...input, id: slot.split(".")[1], surface: "inline", match: { slot } }, caller);
   }
   await f.pages.tool("page-set", { ...input, surface: "inline", match: { slot: "chat.composer-footer" } },
     { ...caller, module: "beta", moduleId: "beta-id" });
-  expect(await f.pages.list(true, "inline")).toHaveLength(6);
+  expect(await f.pages.list(true, "inline")).toHaveLength(7);
+  expect(await f.pages.list(true, "inline", "workspace.sidebar")).toMatchObject([{ module: "alpha", id: "sidebar" }]);
   f.modules[0]!.activeHash = "next";
   expect(await f.pages.list(true, "modal", "chat.file-preview")).toEqual([]);
   expect(await f.pages.list(true, "inline")).toMatchObject([{ module: "beta", match: { slot: "chat.composer-footer" } }]);

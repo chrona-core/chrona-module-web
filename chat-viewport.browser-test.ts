@@ -30,7 +30,7 @@ const fileViewer = join(root, '../chrona-module-file-viewer/dist');
 const filePage = { module: 'file-viewer', moduleId: 'file-viewer', id: 'preview', title: 'File preview', layout: 'document', surface: 'modal', match: { slot: 'chat.file-preview' }, revision: '1', hash: 'fixture', hasVendorJavascript: true, tools: [], keyed: [], props: {} };
 const mermaid = join(root, '../chrona-module-mermaid/dist');
 const diagram = 'graph TD\n  A[Start] --> B[Finish]';
-test('[CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069] Chat preserves viewport, task and conversation behavior', async ({ page }, testInfo) => {
+test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069] Chat preserves viewport, task and conversation behavior', async ({ page }, testInfo) => {
   const registration = await createRegistrationTest(join(mermaid, '../index.ts'));
   const renderers = await (async () => {
     try {
@@ -43,8 +43,23 @@ test('[CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069]
       await registration.close();
     }
   })();
+  const panels = await Promise.all(['files', 'remind', 'token-usage'].map(async name => {
+    const module = await createRegistrationTest(join(root, '../chrona-module-' + name, 'index.ts'));
+    try {
+      await module.activate();
+      const [entry] = await module.pages.list(true, 'inline', 'workspace.sidebar');
+      assert(entry && entry.id === 'sidebar');
+      assert.deepEqual(entry.tools, [name === 'token-usage' ? 'overview' : 'list']);
+      const bundle = await module.pages.get(name, 'sidebar');
+      assert(bundle);
+      return { entry, bundle };
+    } finally { await module.close(); }
+  }));
   let inlineMode: 'review' | 'inactive' | 'active' | 'broken' | 'conflict' = 'inactive';
   let inlineHasNewMessage = false;
+  let inlineContext: string | null = 'current';
+  const nextUsage = Promise.withResolvers<void>();
+  const usageRequests: string[] = [];
   let backgroundStatus: 'running' | 'waiting' | 'completed' = 'waiting';
   let backgroundStartedAt = new Date(Date.now() - 15_000).toISOString();
   let parentContinues = false;
@@ -128,6 +143,9 @@ test('[CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069]
       const css = await Bun.file(join(chat, 'ui.css')).text();
       return new Response(`@layer module-custom { @scope ([data-chrona-app="chat"][data-chrona-revision="1"]) { ${css} } }`, { headers: { 'content-type': 'text/css' } });
     }
+    const panel = panels.find(({ entry }) => path.startsWith('/api/web/pages/' + entry.module + '/sidebar/'));
+    if (panel && path.endsWith('/source')) return new Response(panel.bundle.javascript, { headers: { 'Content-Type': 'text/javascript' } });
+    if (panel && path.endsWith('/style')) return new Response(panel.bundle.css, { headers: { 'Content-Type': 'text/css' } });
     if (path.startsWith('/api/web/pages/review/')) return new Response(
       'import {useModuleHost} from "@chrona/web-ui"; export default function Review(){ const {input} = useModuleHost().props; return input.rows ? "Table: " + input.rows.length : "Section: " + input.outputId; }', { headers: { 'Content-Type': 'text/javascript' } });
     if (path === '/api/web/pages') {
@@ -139,7 +157,7 @@ test('[CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069]
       })));
       if (inlineMode === 'broken') return Response.json([{ ...renderers[0], revision: 'broken' }]);
       if (inlineMode === 'conflict') return Response.json([renderers[0], { ...renderers[0], id: 'duplicate' }]);
-      return Response.json(renderers);
+      return Response.json([...renderers, ...panels.map(panel => panel.entry)]);
     }
     if (path === '/api/web/file-preview' && request.method === 'POST') {
       const args = await request.json();
@@ -175,6 +193,13 @@ test('[CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069]
     }
     if (path === '/api/web/call') {
       const { target, args } = await request.json();
+      if (target === 'files.list') return Response.json({ entries: args.dir ? [{ kind: 'file', path: 'notes/example.md', name: 'example.md' }] : [{ kind: 'directory', path: 'notes', name: 'notes' }] });
+      if (target === 'remind.list') return Response.json({ reminders: [{ key: 'one', text: 'Check sidebar', status: 'active' }] });
+      if (target === 'token-usage.overview') {
+        usageRequests.push(args.sessionId);
+        if (args.sessionId === 'next') await nextUsage.promise;
+        return Response.json({ summary: { total: args.sessionId === 'current' ? 321 : 999, input: 300, output: 21, unknown: 0 } });
+      }
       if (target === 'chat.list') return Response.json({ items: rows.filter(row => !args?.query || row.title.toLowerCase().includes(args.query)).map(row => row.id === 'long'
         ? { ...row, runState: backgroundStatus === 'completed' ? undefined : backgroundStatus } : row) });
       if (target === 'chat.read') {
@@ -192,7 +217,8 @@ test('[CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069]
             { kind: 'text', messageId: 'report', text: 'Review results.\n\n' + table.split('\n').slice(0, 14).join('\n') + '\n\n```ts\nconst passed = 4;\n```\n\nReview complete.' },
           ] } },
         ] });
-        if (args.id === 'inline') return Response.json({ ...conversation, id: 'inline', revision: Number(inlineHasNewMessage), messages: [
+        if (args.id === 'inline') return Response.json({ ...conversation, id: 'inline', context: inlineContext ? { contextId: inlineContext, providerId: 'pi' } : null,
+          revision: inlineContext === 'current' ? Number(inlineHasNewMessage) : inlineContext ? 2 : 3, messages: [
           { id: 'diagram', role: 'assistant', run: { ended: true, transcript: [
             { kind: 'text', text: `\`\`\`mermaid\n${diagram}\n\`\`\`` },
             { kind: 'tool', tool: 'm_mermaid_preview', callId: 'diagram' },
@@ -260,6 +286,16 @@ test('[CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069]
     const gap = await first.evaluate(el => el.parentElement!.querySelector('.chat-tool-group')!.getBoundingClientRect().top - el.getBoundingClientRect().bottom);
     assert(gap >= 0 && gap <= 12, 'adjacent tools without an extension: ' + gap);
     await page.screenshot({ path: testInfo.outputPath('review.png') });
+    await page.setViewportSize({ width: 1280, height: 633 });
+    await assertFits('short desktop with tool calls and table');
+    const rail = await page.locator('.shell-rail').boundingBox();
+    const sidebar = await page.locator('.workspace-sidebar').boundingBox();
+    const thread = await result.boundingBox();
+    const composer = await page.locator('.chat-composer').boundingBox();
+    assert(rail && rail.width === 56 && sidebar && sidebar.width >= 224 && sidebar.width <= 280);
+    assert(thread && composer && thread.width <= 864 && Math.abs(thread.x - composer.x) <= 1);
+    await page.screenshot({ path: testInfo.outputPath('short-desktop.png') });
+    await page.setViewportSize({ width: 1440, height: 900 });
     inlineMode = 'review';
     await page.reload();
     await result.getByText('Table: 12').waitFor();
@@ -296,11 +332,50 @@ test('[CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069]
       sourceOpen: document.querySelector('.mermaid-view pre')?.textContent?.includes('graph TD'),
     })), { ...original, sameImage: true, zoom: true, sourceOpen: true });
     await image.dispose();
+    const togglePanel = page.getByRole('button', { name: 'Extensions', exact: true });
+    const panelBody = page.locator('.workspace-panel-body');
+    const switchPanel = async (name: string) => {
+      await page.getByRole('combobox', { name: 'Switch extension' }).click();
+      await page.getByRole('option', { name, exact: true }).click();
+    };
+    await togglePanel.click();
+    await panelBody.getByText('notes', { exact: true }).click();
+    await panelBody.getByText('example.md').waitFor();
+    await page.screenshot({ path: testInfo.outputPath('sidebar-files.png') });
+    await switchPanel('Reminders');
+    await panelBody.getByText('Check sidebar').waitFor();
+    await switchPanel('Token usage');
+    await panelBody.getByText('321', { exact: true }).waitFor();
+    await page.screenshot({ path: testInfo.outputPath('sidebar-usage.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('dialog', { name: 'Extensions' }).getByText('321', { exact: true }).waitFor();
+    inlineContext = 'next';
+    publish('inline');
+    await panelBody.getByText('Loading usage…').waitFor({ timeout: 8000 });
+    assert.equal(await panelBody.getByText('321').count(), 0);
+    inlineContext = null;
+    publish('inline');
+    await panelBody.getByText('No execution context yet').waitFor({ timeout: 8000 });
+    const delayed = page.waitForResponse(response => response.url().endsWith('/api/web/call') && response.request().postDataJSON().args?.sessionId === 'next');
+    nextUsage.resolve();
+    await delayed;
+    assert(usageRequests.includes('next') && usageRequests.every(id => id === 'current' || id === 'next'));
+    assert.equal(await panelBody.getByText('999').count(), 0);
+    await switchPanel('Reminders');
+    await panelBody.getByText('Check sidebar').waitFor();
+    await page.screenshot({ path: testInfo.outputPath('sidebar-phone.png') });
+    await page.keyboard.press('Escape');
+    await panelBody.waitFor({ state: 'detached' });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await togglePanel.click();
+    await panelBody.waitFor();
     inlineMode = 'inactive';
     for (const stream of eventStreams) stream.enqueue(encoder.encode('data: {"type":"system.invalidate","scopes":["pages"]}\n\n'));
     await page.waitForFunction(() => !document.querySelector('.mermaid-view') && document.querySelector('.chat-thread pre')?.textContent?.includes('graph TD')).catch(async error => {
       throw new Error(`Inline disable did not restore source: ${await page.$$eval('.chat-thread pre, .mermaid-view', nodes => nodes.map(node => node.textContent?.slice(0, 45)).join('|'))}`, { cause: error });
     });
+    await panelBody.waitFor({ state: 'detached' });
+    assert.equal(await togglePanel.count(), 0);
     for (const mode of ['broken', 'conflict'] as const) {
       inlineMode = mode;
       await Promise.all([
@@ -312,6 +387,32 @@ test('[CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069]
       assert.equal(await page.$('.mermaid-view'), null, mode);
     }
     console.log('Chat inline Mermaid rendering, zoom and fallback passed.');
+    // [WEB-070] [CHAT-084] Inspecting a task takes precedence over the extension.
+    inlineMode = 'active';
+    await page.goto(new URL('/chat?conversation=long', server.url).href);
+    await togglePanel.click();
+    await panelBody.waitFor();
+    await page.locator('.chat-subagent-card').getByRole('button', { name: /Dependency scan/ }).click();
+    await page.locator('.chat-task-inspector').waitFor();
+    await panelBody.waitFor({ state: 'detached' });
+    assert.equal(await togglePanel.count(), 0);
+    await page.keyboard.press('Escape');
+    await page.locator('.chat-task-inspector').waitFor({ state: 'detached' });
+    await togglePanel.waitFor();
+    assert.equal(await panelBody.count(), 0);
+    await page.locator('.chat-tab[data-current="true"] .chat-tab-title').dblclick();
+    await page.getByRole('button', { name: 'New tab', exact: true }).click();
+    await page.getByRole('button', { name: 'Open Long conversation on the right' }).click();
+    for (const side of ['false', 'true']) {
+      const trigger = page.locator('.chat-layout[data-side="' + side + '"]').getByRole('button', { name: 'Extensions', exact: true });
+      await trigger.click();
+      await page.getByRole('dialog', { name: 'Extensions' }).locator('.workspace-panel-body').waitFor();
+      assert.equal(await page.locator('.workspace-panel').count(), 0);
+      if (side === 'true') await page.screenshot({ path: testInfo.outputPath('split-extensions.png') });
+      await page.keyboard.press('Escape');
+      await panelBody.waitFor({ state: 'detached' });
+      assert.equal(await page.locator('.chat-panes .chat-layout').count(), 2);
+    }
     inlineMode = 'inactive';
     for (const { width, height } of viewports) {
       await page.setViewportSize({ width, height });

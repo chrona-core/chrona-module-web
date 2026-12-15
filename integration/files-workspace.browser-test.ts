@@ -4,7 +4,7 @@ import { moduleInstallResultSchema } from "../../Chrona/packages/contracts/src/s
 import { expect, test, viewports } from "../browser-test.fixture";
 import { createInitialInstallationInstance } from "./initial-installation.fixture";
 
-test("[FILES-010] [FILES-011] [FILES-012] Files browses, edits and moves documents to the trash", async ({ page }) => {
+test("[WEB-072] [FILES-010] [FILES-011] [FILES-012] Files browses, edits and moves documents to the trash", async ({ page }, info) => {
   test.skip(process.platform === "win32", "The CLI fixture uses POSIX signals");
   test.setTimeout(120_000);
   const instance = await createInitialInstallationInstance("chrona-files-browser-");
@@ -94,7 +94,13 @@ test("[FILES-010] [FILES-011] [FILES-012] Files browses, edits and moves documen
     await open("Retry");
     await expect(page.getByText("Select a file from the sidebar to view its content.")).toBeVisible();
     await expect(buttons(".trash")).toHaveCount(0);
+    const filter = page.getByRole('searchbox', { name: 'Filter this directory' });
+    await filter.fill('missing');
+    await expect(page.getByText('No matching entries.')).toBeVisible();
+    await filter.fill('FOLD');
+    await expect(buttons(file)).toHaveCount(0);
     await open("folder");
+    await expect(filter).toHaveValue('');
     await open("sub");
     await expect(page.getByText("This directory is empty.")).toBeVisible();
     await expect(page.getByText("Only part of this directory is shown.")).toBeVisible();
@@ -117,6 +123,8 @@ test("[FILES-010] [FILES-011] [FILES-012] Files browses, edits and moves documen
     for (const viewport of viewports) {
       await page.setViewportSize(viewport);
       await expect(page.getByRole("heading", { name: "Original heading" })).toBeVisible();
+      await expect(page.locator('.files-directory [aria-current="page"]')).toHaveText(file);
+      await page.screenshot({ path: info.outputPath('files-' + viewport.width + '.png') });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
     }
     await page.setViewportSize(viewports[0]);

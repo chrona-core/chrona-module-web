@@ -1,19 +1,19 @@
 @layer tokens {
   :root {
     color-scheme: light dark;
-    --bg-canvas: light-dark(#ebefed, #0e1110);
-    --bg-rail: light-dark(#f3f6f4, #121615);
-    --bg-surface: light-dark(#ffffff, #171c1b);
-    --bg-header: light-dark(#f6f8f7, #151a19);
-    --bg-subtle: light-dark(#e2e8e5, #212826);
-    --bg-elevated: light-dark(#ffffff, #232b28);
-    --fg-default: light-dark(#111715, #eef4f2);
-    --fg-muted: light-dark(#4f5e59, #98a8a2);
-    --border-subtle: light-dark(#cdd6d2, #2c3633);
-    --border-strong: light-dark(#aebbb5, #3f4d48);
-    --accent: light-dark(#135c4c, #6cd4b8);
-    --accent-hover: light-dark(#0e483b, #85dec6);
-    --accent-soft: light-dark(#dcebe5, #1b362f);
+    --bg-canvas: light-dark(#f5f6fa, #11131c);
+    --bg-rail: light-dark(#f7f8fc, #171a25);
+    --bg-surface: light-dark(#ffffff, #1b1e2a);
+    --bg-header: light-dark(#fafafe, #191c27);
+    --bg-subtle: light-dark(#edeff6, #272b3c);
+    --bg-elevated: light-dark(#ffffff, #25293a);
+    --fg-default: light-dark(#202339, #f0f1fa);
+    --fg-muted: light-dark(#5b6278, #aeb5cb);
+    --border-subtle: light-dark(#dce0eb, #34394d);
+    --border-strong: light-dark(#b9bfd1, #50576f);
+    --accent: light-dark(#5748c5, #bdb5ff);
+    --accent-hover: light-dark(#41349f, #d8d3ff);
+    --accent-soft: light-dark(#efedff, #333058);
     --on-accent: #fff;
     --state-warning-fg: light-dark(#6d4206, #f2c67c);
     --state-warning-bg: light-dark(#faecd2, #322815);
@@ -27,8 +27,8 @@
     --state-danger-fg: light-dark(#9e2637, #f47b88);
     --state-danger-bg: light-dark(#fbe6ea, #3a2127);
     --state-danger-border: light-dark(#e5b2bb, #6f3d47);
-    --primary-fill: light-dark(#135c4c, #1b725e);
-    --primary-hover: light-dark(#0e483b, #21806a);
+    --primary-fill: light-dark(#5748c5, #6454ce);
+    --primary-hover: light-dark(#41349f, #7060db);
     --danger-fill: light-dark(#a22b3c, #b83242);
     --danger-on: #fff;
     --scrim: oklch(0.18 0.02 165 / .54);

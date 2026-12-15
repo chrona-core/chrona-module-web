@@ -96,9 +96,10 @@ globalThis.setInterval = (callback, delay, ...args) => interval(callback, delay 
       : await moduleCall(call, "timers.cancel", { id: timerId });
     return { result: { ...saved, timer } };
   });
-  const channel = testModuleProcess(async ({ trigger, now: firedAt }, call) => {
+  const channel = testModuleProcess(async ({ trigger, now: firedAt, bindings }, call) => {
     if (trigger.kind === "activated") {
-      assert.deepEqual(await moduleCall(call, "notify.channel", { channel: channelName, tool: "deliver", ready: true, at: firedAt }), { ready: true });
+      const { callbackId } = await moduleCall<{ callbackId: string }>(call, "module-callback.mount", { recipientId: bindings!.notify, tool: "deliver" });
+      assert.deepEqual(await moduleCall(call, "notify.channel", { callbackId, channel: channelName, tool: "deliver", ready: true, at: firedAt }), { ready: true });
       return {};
     }
     assert.equal(trigger.kind, "tool");
@@ -112,13 +113,13 @@ globalThis.setInterval = (callback, delay, ...args) => interval(callback, delay 
     tools: ["start", "threshold", "pause", "resume", "stop"].map(name => ({ name, description: `Control the synthetic fare watch (${name})`, visibility: ["owner"],
       parameters: { type: "object", properties: { session: string, threshold: { type: "number" } } }, output: {} })),
   });
-  const channelManifest = moduleManifestSchema.parse({ name: channelName, entry: "index.ts", activated: true, keepAlive: true, uses: ["notify.channel"],
+  const channelManifest = moduleManifestSchema.parse({ name: channelName, entry: "index.ts", activated: true, keepAlive: true, uses: ["notify.channel", "module-callback.mount"],
     tools: [{ name: "deliver", description: "Deliver to the isolated notification receiver", visibility: ["modules"],
       parameters: { type: "object", properties: { key: string, title: string, body: string, format: string, link: string,
         recipient: string, approval: string, scoped: { type: "boolean" } }, required: ["key", "title", "body"] },
       output: { type: "object", properties: { outcome: { const: "accepted" }, receiptRef: string }, required: ["outcome", "receiptRef"] } }],
   });
-  instance = await createJourneyInstance({ releases: ["notify"], notifyCallback: `${channelName}.deliver`, now, peers: [{ manifest: watchManifest, peer: watch }, { manifest: channelManifest, peer: channel }],
+  instance = await createJourneyInstance({ releases: ["notify"], now, peers: [{ manifest: watchManifest, peer: watch }, { manifest: channelManifest, peer: channel }],
     startModule(native, input) {
       if (input.identity.name !== "notify") return native(input);
       const sdk = join(input.dataDir, "../../node_modules/chrona");

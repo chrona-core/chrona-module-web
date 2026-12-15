@@ -21,7 +21,7 @@ export type ModalMatch = { slot: "chat.file-preview" };
 export type InlineMatch =
   | { slot: "chat.markdown-code"; language: string }
   | { slot: "chat.tool-result"; tool: string }
-  | { slot: "chat.markdown-table" | "chat.composer-footer" | "chat.turn-footer" | "chat.model-output-footer" | "chat.floating-actions" };
+  | { slot: "chat.markdown-table" | "chat.composer-footer" | "chat.turn-footer" | "chat.model-output-footer" | "chat.floating-actions" | "workspace.sidebar" };
 export type AppsTabMatch = { slot: "apps.tab" | "apps.home" };
 export type ChatActionMatch =
   | { slot: "chat.commands"; command: string; conversationAction?: boolean }
@@ -37,6 +37,9 @@ export type MarkdownTableInput = {
   headers: string[];
   rows: string[][];
   alignments: ("left" | "center" | "right" | null)[];
+};
+export type SidebarOptions = {
+  conversationId?: string; contextId?: string; drawer?: boolean; onClose(): void;
 };
 export type InlineInput =
   | { slot: "chat.markdown-code"; language: string; source: string }
@@ -71,6 +74,7 @@ export type ModuleHost = {
   closeModal?: () => void;
   chatActions?: readonly ChatAction[];
   offerDraftText?: (text: string) => void;
+  renderSidebar?: (options: SidebarOptions) => ReactNode;
   renderInline?: (input: InlineInput, fallback: ReactNode) => ReactNode;
 };
 

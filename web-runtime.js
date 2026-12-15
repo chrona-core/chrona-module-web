@@ -6541,7 +6541,7 @@ var pageMatch = discriminatedUnion("slot", [
   object({ slot: literal("chat.conversation-actions") }).strict(),
   object({ slot: literal("chat.markdown-code"), language: string2().regex(/^[a-z0-9_+-]{1,64}$/) }).strict(),
   object({ slot: literal("chat.tool-result"), tool: string2().regex(/^[a-zA-Z0-9_.:-]{1,200}$/) }).strict(),
-  object({ slot: _enum(["chat.markdown-table", ...additiveInlineSlots, "chat.file-preview", "apps.tab", "apps.home"]) }).strict()
+  object({ slot: _enum(["chat.markdown-table", ...additiveInlineSlots, "workspace.sidebar", "chat.file-preview", "apps.tab", "apps.home"]) }).strict()
 ]);
 var pageTitle = string2().trim().min(1).max(80);
 var pageDescription = string2().trim().min(1).max(160);
@@ -6880,6 +6880,7 @@ async function describeCatalog(options = {}) {
     "author.template variant:page supplies complete locked sources and workspace shims (.chrona/, bunfig.toml, tsconfig.json) and writes dist/page.js and optional dist/page.css with bun run build.",
     "Keep list rows compact (ItemRow: max 1 inline primary button + RowActionMenu \u22EF for secondary/destructive actions), cap feeds with BoundedList, and collapse healthy/empty states to a single-line StatusBanner.",
     "Register page-set {id,title,description?,localizations?,icon?,layout,surface?,match?,javascript,css?,vendorCss?,vendorJavascript?,props?,tools?,content?,transfer?} from the active version. Set localizations.en and localizations.zh-CN with optional title and description overrides for launchers. Use the module settings tool for management settings, and verify both themes, both languages, and 1440\xD7900, 1024\xD7768 and 390\xD7844 viewports.",
+    "Register surface:inline with match.slot workspace.sidebar for an optional workspace panel. Read host.props.input for the selected context.",
     "Use match: { slot: 'apps.tab' } with the default or explicit page surface to contribute a tab at /apps?tab=<module>/<id>. The embedded page receives its registered props and host.props.embedded = true and remains available at /p/<module>/<id>.",
     "Use useModuleRoute for standalone subroutes and useModuleTranslation for a module dictionary. Declare transfer: { tool } to upload and read module files via the authenticated page endpoint.",
     "Register Chat actions as surface:modal with match {slot:'chat.commands',command:'weekly',conversationAction:true} or {slot:'chat.conversation-actions'}. The action may offer plain text for user review with host.offerDraftText.",

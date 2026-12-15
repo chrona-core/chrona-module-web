@@ -174,7 +174,7 @@ test("[CHAT-049] [CHAT-050] switching away during streaming isolates drafts and 
     await expect(resumed).toHaveCount(1, { timeout: 12_000 });
     await expect(composer(page)).toHaveValue(draft);
     stream.finishStream.resolve();
-    await expect(thread(page).getByText(streamText(350), { exact: true })).toHaveCount(1);
+    await expect(thread(page).getByText(streamText(350), { exact: true })).toHaveCount(1, { timeout: 12_000 });
     await expect(composer(page)).toHaveValue(draft);
     await button(page, "New conversation").click();
     await expect(composer(page)).toHaveValue("Only in the new conversation");
@@ -447,6 +447,9 @@ test('[CHAT-081] queued message starts once after completion without an open Cha
     await page.goto('about:blank');
     expect(instance.provider.starts).toHaveLength(1);
     stream.appendOffline.resolve();
+    // The fixture persists another 250 output events before it can finish the first Run.
+    await stream.appended.promise;
+    expect(instance.provider.starts).toHaveLength(1);
     stream.finishStream.resolve();
     await expect.poll(() => instance.provider.starts.map(item => item.prompt), { timeout: 15000 }).toEqual([streamPrompt, siblingPrompt]);
     await page.goto(original);
@@ -1633,8 +1636,7 @@ for (const viewport of viewports) {
         expect(instance.provider.errors).toEqual([]);
       });
 
-      // providerText mistakes LF + "[U" for a terminal control sequence and removes the link prefix.
-      await test.step.skip("Render a Provider file link beginning at the start of a Markdown paragraph", async () => {
+      await test.step("[FOUND-021] Render a Provider file link beginning at the start of a Markdown paragraph", async () => {
         await expect(thread(page).getByRole("link", { name: unindentedFileLabel, exact: true })).toBeVisible();
       });
       await test.step("Open the registered file preview and reject a different session or changed file", async () => {

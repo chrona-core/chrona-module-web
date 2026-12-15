@@ -1,11 +1,11 @@
-import { useTranslation } from "../locale";
+import { useLocale, useTranslation } from "../locale";
 import { useState } from "react";
 import { ArrowUpRight, KeyRound, Settings2 } from "lucide-react";
-import { Button, PageHeader, PageShell, SectionPanel } from "../ui";
+import { Button, FilterBar, PageHeader, PageShell, SectionPanel } from "../ui";
 import { Badge, ItemRow } from "../steward-ui";
 import type { SettingsView } from "./types";
 import {
-  settingsHref,
+  appLauncher, pageIcon, settingsHref, type RegisteredPage,
   type PageOwner,
 } from "./registered-pages";
 import { UpdateSettings } from "./update-settings";
@@ -19,6 +19,12 @@ export function Settings() {
   const t = useTranslation();
   const view = useQuery<SettingsView>("settings"),
     apps = useQuery<PageOwner[]>("modules", {}, 5);
+  const locale = useLocale();
+  const pages = useQuery<RegisteredPage[]>("pages");
+  const [search, setSearch] = useState("");
+  const term = search.trim().toLocaleLowerCase();
+  const matches = apps.data?.map(app => ({ ...app, launcher: appLauncher(pages.data, app, locale) }))
+    .filter(app => [app.name, app.id, app.launcher?.title].some(value => value?.toLocaleLowerCase().includes(term)));
   const [auditOpen, setAuditOpen] = useState(false);
   const credentials = useQuery<{ name: string; configured: boolean; modules: string[] }[]>("credentials", {}, 0, auditOpen);
   const [password, setPassword] = useState(false);
@@ -34,6 +40,8 @@ export function Settings() {
       />
       {password && <LoginPasswordSettings onClose={() => setPassword(false)} />}
 
+      <div className="settings-columns">
+      <div className="ui-stack">
       <SectionPanel
         title={t("模型与用量")}
         subtitle={t("内核额度")}
@@ -85,22 +93,27 @@ export function Settings() {
           </li>)}</ul>}
         </>}
       </details>
-      <SectionPanel title={t("应用设置")} subtitle={t("打开已安装模块的管理页。")} count={apps.data?.length || undefined} flush>
+      </div>
+      <SectionPanel title={t("应用设置")} count={matches?.length} flush>
+        <FilterBar searchLabel={t("搜索应用")} searchPlaceholder={t("搜索应用")} searchValue={search} onSearchChange={setSearch} />
         <QueryStatus query={apps} />
-        {apps.data ? (apps.data.length ? <ul className="ui-item-list">
-          {apps.data.map(app => {
+        {matches ? (matches.length ? <ul className="ui-item-list">
+          {matches.map(app => {
+            const Icon = app.launcher ? pageIcon(app.launcher.icon) : Settings2;
             return <li key={app.id}>
               <ItemRow
-                icon={<Settings2 size={15} />}
-                title={app.name}
+                icon={<Icon size={15} />}
+                title={app.launcher?.title ?? app.name}
+                subtitle={app.launcher && app.launcher.title !== app.name ? app.name : undefined}
                 href={settingsHref(app.id)}
                 menuLabel={t("管理{{value1}}", { value1: app.name })}
                 menuItems={[{ label: t("查看应用"), href: `/modules/${encodeURIComponent(app.id)}` }]}
               />
             </li>;
           })}
-        </ul> : <div className="ui-bounded-footer"><span>{t("还没有安装应用。")}</span></div>) : null}
+        </ul> : <div className="ui-bounded-footer"><span>{t(term ? "没有匹配的应用。" : "还没有安装应用。")}</span></div>) : null}
       </SectionPanel>
+      </div>
     </PageShell>
   );
 }

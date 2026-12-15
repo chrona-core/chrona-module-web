@@ -77,6 +77,8 @@ for (const viewport of viewports) {
       await page.getByLabel("New password", { exact: true }).fill("synthetic-e04-reminder-password");
       await page.getByLabel("Confirm new password", { exact: true }).fill("synthetic-e04-reminder-password");
       await button("Set password and sign in").click();
+      await expect(page).toHaveURL(`${instance.origin}/onboarding`);
+      await page.goto(nativePage);
       await expect(page.getByRole("heading", { name: "My reminders" })).toBeVisible();
       const nativeRegistration = await registration("remind", "main");
       expect(nativeRegistration).toMatchObject({ module: "remind", moduleId: remind.id, hash: remind.hash, layout: "document", tools: ["list"] });

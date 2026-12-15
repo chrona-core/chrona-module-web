@@ -33,6 +33,7 @@
   .ui-picker-check [data-checked] { background: var(--accent-soft); color: var(--accent); }
   .provider-driver-list, .provider-models-disclosure ul { list-style: none; padding: 0; margin: 0; }
   .provider-driver, .provider-models-disclosure li { padding-block: .75rem; border-block-end: 1px solid var(--line); min-inline-size: 0; overflow-wrap: anywhere; }
+  .provider-driver { padding: 10px 14px; }
   .provider-driver:last-child, .provider-models-disclosure li:last-child { border-block-end: 0; }
   .provider-driver[data-selected] { border-inline-start: 2px solid var(--accent); padding-inline-start: .75rem; }
   .provider-driver-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: .75rem; }
@@ -48,7 +49,7 @@
 .chrona-app-surface[data-chrona-surface="inline"]:empty { display: none; }
 .chrona-app-surface[data-layout="workspace"] .renderer-workspace { height: 100%; }
 .chrona-app-surface[data-layout="workspace"] .workspace-toolbar { padding-inline-end: 12rem; background: var(--bg-surface); }
-.renderer-workspace { display: grid; grid-template-columns: 284px minmax(0, 1fr); grid-template-rows: 48px minmax(0, 1fr); height: 100dvh; min-height: 0; min-width: 0; overflow: hidden; background: var(--card); }
+.renderer-workspace { display: grid; grid-template-columns: clamp(224px, 21%, 280px) minmax(0, 1fr); grid-template-rows: 48px minmax(0, 1fr); height: 100dvh; min-height: 0; min-width: 0; overflow: hidden; background: var(--card); }
 .chrona-page-shell {
   container: chrona-page / inline-size;
   display: grid;
@@ -199,8 +200,12 @@
 .workspace-breadcrumb { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-panes { display: contents; }
 .workspace-sidebar, .workspace-main { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; overflow-wrap: anywhere; }
-.workspace-sidebar { grid-column: 1; grid-row: 1 / span 2; gap: 10px; background: var(--bg-rail); border-right: 1px solid var(--line); padding: 14px 12px; }
+.workspace-sidebar { grid-column: 1; grid-row: 1 / span 2; gap: 10px; background: var(--bg-rail); border-inline-end: 1px solid var(--line); padding: 12px 10px; }
 .workspace-sidebar[hidden] { display: none; }
+.workspace-panel { display: flex; flex-direction: column; flex: 0 0 clamp(280px, 24vw, 340px); min-inline-size: 0; border-inline-start: 1px solid var(--line); background: var(--bg-surface); }
+.workspace-panel-actions { display: flex; align-items: center; gap: 4px; padding: 8px; border-block-end: 1px solid var(--line); }
+.workspace-panel-actions > :first-child { flex: 1; min-inline-size: 0; }
+.workspace-panel-body { flex: 1; min-block-size: 0; overflow: auto; overscroll-behavior: contain; padding: 10px; overflow-wrap: anywhere; }
 .workspace-main { grid-column: 2; grid-row: 2; background: var(--card); }
 .sidebar-closed .workspace-toolbar, .sidebar-closed .workspace-main { grid-column: 1; }
 .workspace-main > :not(.renderer-scroll-shell) { flex-shrink: 0; }
@@ -321,7 +326,6 @@
 .renderer-workspace .panel-question .renderer-action-option { font-size: 13px; border-color: var(--border-strong); }
 .renderer-workspace .panel-question .option-label { font-size: 13.5px; }
 @media (min-width: 768px) and (max-width: 1050px) {
-  .renderer-workspace { grid-template-columns: 236px minmax(0, 1fr); }
   .renderer-workspace .renderer-workspace-header, .renderer-workspace .renderer-composer-wrap, .renderer-workspace .workspace-main > .renderer-scroll-shell > .renderer-scroll-area > .renderer-scroll-content { padding-left: 20px; padding-right: 20px; }
   .renderer-workspace .renderer-view-tabs { width: calc(100% - 40px); }
   .workspace-toolbar { padding: 0 16px; }

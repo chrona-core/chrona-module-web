@@ -70,7 +70,7 @@ export async function createReminderNotificationsInstance() {
         }));
         await symlink(resolve(remindDependencies), join(remindRelease, "node_modules"), "dir");
       }
-      await instance.prepareReleases({ notify, remind: remindRelease, [channelName]: channel }, `${channelName}.deliver`);
+      await instance.prepareReleases({ notify, remind: remindRelease, [channelName]: channel });
       await advanceClock(Date.now());
       await installClock(instance.root, clock);
       const web = await install(instance, "web");
@@ -126,7 +126,7 @@ async function writeChannelMaterial(directory: string, remind: string, receiverU
   const object = (properties: object, required: string[]) => ({ type: "object", properties, required });
   const module = {
     name: channelName, entry: "index.ts", activated: true, keepAlive: true,
-    uses: ["web.page-set", "notify.channel", ...tools.map(tool => `remind.${tool.name}`)],
+    uses: ["web.page-set", "notify.channel", "module-callback.mount", ...tools.map(tool => `remind.${tool.name}`)],
     tools: [...tools, { name: "deliver", description: "Deliver to the isolated E04 receiver", visibility: ["modules"],
       parameters: object({ key: string, title: string, body: string, format: string, link: string, recipient: string,
         approval: string, scoped: { type: "boolean" } }, ["key", "title", "body"]),
@@ -135,10 +135,11 @@ async function writeChannelMaterial(directory: string, remind: string, receiverU
   await mkdir(directory);
   const sources = {
     "module.json": JSON.stringify(module),
-    "index.ts": `import { applicationCall, ModelError, on } from "chrona";
+    "index.ts": `import { applicationCall, chrona, ModelError, on } from "chrona";
 import { readFileSync } from "node:fs";
 on("activated", async event => {
-  const registered = await applicationCall("notify.channel", { channel: ${JSON.stringify(channelName)}, tool: "deliver", ready: true, at: event.now });
+  const { callbackId } = await applicationCall("module-callback.mount", { recipientId: chrona.dependencies.notify, tool: "deliver" });
+  const registered = await applicationCall("notify.channel", { callbackId, channel: ${JSON.stringify(channelName)}, tool: "deliver", ready: true, at: event.now });
   if (registered?.ready !== true) throw new Error("Channel registration failed: " + JSON.stringify(registered));
   await applicationCall("web.page-set", { id: ${JSON.stringify(reminderPage)}, title: "Reminder test controls", layout: "document",
     tools: ["create", "list", "cancel"], javascript: readFileSync(new URL("./page.js", import.meta.url), "utf8") });

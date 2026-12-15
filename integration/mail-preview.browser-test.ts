@@ -5,7 +5,7 @@ import { imapHost, imapPassword, imapUser, largeMessageUid, originalAttachment, 
 import { expect, test, viewports } from "../browser-test.fixture";
 import { createChatRecoveryInstance, password, setupKey } from "./chat-recovery.fixture";
 
-test("[MAIL-003] [MAIL-012] [MAIL-023] Mail opens a sandboxed preview from the registered inbox", async ({ page }) => {
+test("[WEB-072] [MAIL-003] [MAIL-012] [MAIL-023] Mail opens a sandboxed preview from the registered inbox", async ({ page }, info) => {
   test.skip(process.platform === "win32", "The fixture uses the POSIX env launcher");
   const directory = await mkdtemp(join(tmpdir(), "chrona-mail-browser-"));
   await using cleanup = new AsyncDisposableStack();
@@ -79,6 +79,8 @@ test("[MAIL-003] [MAIL-012] [MAIL-023] Mail opens a sandboxed preview from the r
   for (const viewport of viewports) {
     await page.setViewportSize(viewport);
     await expect(preview).toBeVisible();
+    await expect(page.locator('.mail-list')).toBeVisible({ visible: viewport.width >= 1024 });
+    await page.screenshot({ path: info.outputPath('mail-' + viewport.width + '.png') });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
   }
   expect(imap.commands.filter(({ name, args }) => name === "UID FETCH" && /BODY\.PEEK\[2(?:\.MIME)?\]/i.test(args))).toEqual([]);

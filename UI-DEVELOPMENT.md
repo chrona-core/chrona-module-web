@@ -22,6 +22,8 @@
 
 ## 共享界面
 
+- Author 页面模板默认生成紧凑列表。将生成的 `src/pages.ts` 中 `layout` 改为 `workspace` 可启用 `src/Workspace.tsx` 的列表与详情。`SplitWorkspace` 只管理应用导航，Web 保留全局导航。详情和列表分别滚动，手机选择后可返回。
+- 工作台按需使用 `useModuleHost().renderSidebar?.({ drawer, onClose })`，无扩展时隐藏入口。根据容器宽度决定是否使用抽屉。提供摘要时单独以 `surface: "inline"`、`match: { slot: "workspace.sidebar" }` 和最少只读工具登记。模板通过 `provideSidebar` 显式启用，使用其他工作台验收。
 - 文档用 `PageShell`、`PageHeader` 和 `SectionCard`。工作区用 `SplitWorkspace`、`WorkspaceHeader`、`ScrollArea` 和 `Composer`。由应用提供 `WorkspaceHeader.statusTone` 和 `Composer.onSubmit`。
 - 使用共享的 Base UI 选择框、菜单、展开区和浮层。浮层继承所属模块的容器和布局样式。抽屉、对话框、警示确认、弹出菜单及通知依次叠放。使用 `useUnsavedChanges` 保护未保存草稿。
 - 使用 `tokens.css` 中的语义色。主操作使用 `primary`，破坏性确认使用 `danger`，取消和拒绝使用 `outline` 或 `ghost`。

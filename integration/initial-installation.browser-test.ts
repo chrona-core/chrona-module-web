@@ -59,7 +59,7 @@ test("[CLI-009] [WEB-002] a link issued by offline Setup expires, can be reissue
     await expect(page.getByText("chrona setup --login-link", { exact: true })).toBeVisible();
     const stopped = await expired.server.stop();
     expect(stopped.code, stopped.stderr).toBe(0);
-    expect(stopped.stdout).toContain("chrona setup --login-link");
+    expect(stopped.stdout).toContain("链接 15 分钟内有效");
     const valid = await issue();
     expect(valid.token === expired.token).toBe(false);
     await page.goto("about:blank");
@@ -89,13 +89,11 @@ test("[CLI-009] [STORE-004] interactive Setup omits retired modules from the ins
   try {
     await instance.prepareReleases({ chat: resolve(import.meta.dir, "../../chrona-module-chat"), store: resolve(import.meta.dir, "../../chrona-module-store") });
     await instance.prepareSetup();
-    const approve = "输入 y 批准本轮全部";
-    const server = instance.startInteractiveSetup([["选择 [1]", "1"], [approve, "y"], [approve, "y"]]);
+    const server = instance.startInteractiveSetup([["将安装 Web 与应用商店以启动浏览器向导 [Y/n]", "y"]]);
     const issued = await server.setupLink;
     if (!issued) throw new Error((await server.result).output);
     const link = new URL(issued);
-    expect(link.pathname).toBe("/settings/providers");
-    expect(link.searchParams.get("onboarding")).toBe("1");
+    expect(link.pathname).toBe("/onboarding");
     await page.goto(issued);
     await page.getByLabel("New password", { exact: true }).fill("synthetic-retirement-password");
     await page.getByLabel("Confirm new password", { exact: true }).fill("synthetic-retirement-password");
@@ -104,7 +102,7 @@ test("[CLI-009] [STORE-004] interactive Setup omits retired modules from the ins
     await expect.poll(async () => (await page.request.get(`${api}/auth/status`)).json()).toMatchObject({ authenticated: true });
     const modules = await page.request.get(`${api}/modules`);
     expect(modules.ok()).toBe(true);
-    expect((await modules.json() as Module[]).map(row => [row.name, row.status]).sort()).toEqual([["chat", "active"], ["store", "active"], ["web", "active"]]);
+    expect((await modules.json() as Module[]).map(row => [row.name, row.status]).sort()).toEqual([["store", "active"], ["web", "active"]]);
     const catalog = await page.request.get(`${api}/onboarding/catalog`);
     expect(catalog.ok()).toBe(true);
     const { items } = await catalog.json() as { items: { name: string }[] };
@@ -149,21 +147,16 @@ test("[WEB-066] [STORE-017] [DIRECT-001] [DIRECT-002] first sign-in configures a
     await instance.prepareSetup();
     const releaseHash = async (name: string) => moduleMaterialDigest(await snapshotModuleMaterial(join(instance.root, "external"), name, { verifyTree: true }));
     const [webHash, storeHash] = await Promise.all([releaseHash("web"), releaseHash("store")]);
-    const setup = instance.startInteractiveSetup([["选择 [1]", "2"], ["输入 y 批准本轮全部", "y"]]);
+    const setup = instance.startInteractiveSetup([["将安装 Web 与应用商店以启动浏览器向导 [Y/n]", "y"]]);
     const issued = await setup.setupLink;
     if (!issued) throw new Error((await setup.result).output);
     const link = new URL(issued);
-    expect(link.pathname).toBe("/");
+    expect(link.pathname).toBe("/onboarding");
     const stopped = await setup.stop();
     expect(stopped.code, stopped.output).toBe(0);
-    const webOnly = await instance.admin<Module[]>("modules");
-    expect(webOnly.map(({ name, status, activeHash }) => ({ name, status, activeHash }))).toEqual([{ name: "web", status: "active", activeHash: webHash }]);
-
-    const pending = moduleInstallResultSchema.parse(await instance.admin("install", "store"));
-    expect(pending).toMatchObject({ status: "pending_approval", hash: storeHash, approvalId: expect.any(String) });
-    await instance.admin("approve", pending.approvalId!);
-    const store = moduleInstallResultSchema.parse(await instance.admin("install", "store", "--request-key", pending.requestKey));
-    expect(store).toMatchObject({ status: "installed", hash: storeHash, moduleId: pending.moduleId });
+    const installed = await instance.admin<Module[]>("modules");
+    expect(installed.map(({ name, status, activeHash }) => ({ name, status, activeHash })).sort((a, b) => a.name.localeCompare(b.name)))
+      .toEqual([{ name: "store", status: "active", activeHash: storeHash }, { name: "web", status: "active", activeHash: webHash }]);
     const db = new Database(join(instance.dataDir, "chrona.db"), { readonly: true });
     try {
       const receipts = db.query<{ package: string; hash: string; status: string }, []>(`SELECT i.package, i.hash, i.status
@@ -188,9 +181,11 @@ test("[WEB-066] [STORE-017] [DIRECT-001] [DIRECT-002] first sign-in configures a
       .toEqual([{ name: "store", status: "active", activeHash: storeHash }, { name: "web", status: "active", activeHash: webHash }]);
     await page.goto(`${instance.origin}/onboarding`);
     await expect(page.getByRole("heading", { name: "1. Choose how to connect to a model" })).toBeVisible();
+    await expect(page.locator('.chrona-page-title-group .ui-badge')).toHaveText('1 / 3');
 
     for (const provider of ["Antigravity", "Codex", "Direct", "Pi", "Remote"]) await expect(page.getByText(provider, { exact: true })).toBeVisible();
     await expect(page.getByText("Requires an OpenAI-compatible endpoint, API key, and model ID.")).toBeVisible();
+    await page.screenshot({ path: info.outputPath('onboarding.png') });
     await page.getByRole("button", { name: "Set up later" }).click();
     await page.waitForURL("**/apps");
     await page.goto(`${instance.origin}/onboarding`);
@@ -281,11 +276,9 @@ test("[WEB-066] [STORE-017] [DIRECT-001] [DIRECT-002] first sign-in configures a
     await page.getByRole("button", { name: "发送", exact: true }).click();
     await expect(page.getByText('A reply from', { exact: true })).toBeVisible({ timeout: 20_000 });
     await page.locator('.chat-composer textarea').fill('A second turn');
-    const injected = page.waitForResponse(response => response.url().endsWith('/api/web/call') &&
-      response.request().postDataJSON()?.args?.kind === 'message');
-    await page.getByRole('button', { name: '发送', exact: true }).click();
-    await injected;
-    await expect(page.locator('.chat-composer').getByText('A second turn', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '排到下一轮', exact: true }).click();
+    await expect(page.locator('.chat-queue-text')).toContainText('A second turn');
+    expect(requests).toHaveLength(2);
     releaseStream.resolve();
     await expect(page.getByText('A second reply from the direct provider.', { exact: true })).toBeVisible({ timeout: 20_000 });
     const thread = page.locator('.chat-thread');

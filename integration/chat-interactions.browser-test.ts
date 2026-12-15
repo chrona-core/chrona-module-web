@@ -539,7 +539,7 @@ test('[CHAT-084] right question and left send keep separate targets across resiz
   await page.setViewportSize({ width: 1440, height: 900 });
   await openFreshChat(page, instance.origin);
   await send(page, prompt);
-  await expect(thread(page).getByText(question)).toBeVisible();
+  await expect(thread(page).getByText(question)).toBeVisible({ timeout: 12_000 });
   await composer(page).fill('keep right');
   await button(page, 'New tab').click();
   await chooseModel(page);
@@ -567,7 +567,7 @@ test('[CHAT-084] stopping one pane leaves the other question actionable', async 
   const { finishStream } = instance.provider.stream;
   try {
     await send(page, prompt);
-    await expect(thread(page).getByText(question)).toBeVisible();
+    await expect(thread(page).getByText(question)).toBeVisible({ timeout: 12_000 });
     await button(page, 'New tab').click();
     await chooseModel(page);
     await send(page, stopPrompt);

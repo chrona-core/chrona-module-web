@@ -57,7 +57,7 @@ test("[WEB-032] [WEB-045] registered modules render in the shell, contain asset 
   }
 });
 
-test("[WEB-062] launcher text, search and pinned titles follow the selected language", async ({ page, workbenchOrigin }) => {
+test("[WEB-071] [WEB-062] launcher text, search and pinned titles follow the selected language", async ({ page, workbenchOrigin }) => {
   await page.addInitScript(() => localStorage.setItem("chrona.web.language", "en"));
   await page.goto(`${workbenchOrigin}/apps`);
   await page.locator('input[name="password"]').fill("workbench-password");
@@ -66,6 +66,14 @@ test("[WEB-062] launcher text, search and pinned titles follow the selected lang
   const shortcut = page.locator(".shell-pinned a[href='/p/workbench/guide']");
   const search = page.getByRole("searchbox");
   await expect(card).toContainText("Browse the example project.");
+  const installed = page.locator('.ui-item-row:has(a[href="/modules/workbench-id"])');
+  await expect(installed.locator('.ui-item-title')).toHaveText('Work queue');
+  await expect(installed.locator('a[href="/p/workbench/main"]')).toBeVisible();
+  await expect(page.locator('.ui-item-row:has(a[href="/modules/mail-id"]) a[href^="/p/"]')).toHaveCount(0);
+  await search.fill('workbench-id');
+  await expect(card).toBeVisible();
+  await expect(installed).toBeVisible();
+  await search.clear();
   await card.locator("..").getByRole("button", { name: "Pin to navigation" }).click();
   await expect(shortcut).toHaveAccessibleName("Project guide");
   await search.fill("example project");
@@ -76,6 +84,12 @@ test("[WEB-062] launcher text, search and pinned titles follow the selected lang
   await expect(card).toHaveCount(0);
   await search.fill("示例项目");
   await expect(card).toContainText("浏览示例项目。");
+  await page.goto(workbenchOrigin + '/settings');
+  const row = page.locator('.settings-columns a[href="/modules/workbench-id?tab=settings"]');
+  await expect(row.locator('.ui-item-title')).toHaveText('Work queue');
+  await page.getByRole('searchbox').fill('workbench-id');
+  await expect(row).toBeVisible();
+  await expect(page.locator('.settings-columns a[href="/modules/mail-id?tab=settings"]')).toHaveCount(0);
 });
 
 test.describe("registered apps tabs", () => {
@@ -287,10 +301,11 @@ test("[WEB-037] browser invalidates the announced owner query domains through a 
   await refresh("settings", ["providers"], ["recent-chat"]);
 });
 
-test("[WEB-041] [WEB-046] [WEB-048] [WEB-056] registered workbench geometry, navigation and settings across three viewports", async ({ page, workbenchOrigin }) => {
+test("[WEB-041] [WEB-046] [WEB-048] [WEB-056] registered workbench geometry, navigation and settings across three viewports", async ({ page, workbenchOrigin }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${workbenchOrigin}/`, { waitUntil: "domcontentloaded" });
-  await page.waitForSelector('input[name="password"]', { state: "attached" });
+  await page.waitForSelector('input[name="password"]', { state: "visible" });
+  await page.screenshot({ path: info.outputPath('login.png') });
   await page.locator('input[name="password"]').fill("workbench-password");
   await page.click('form button[type="submit"]');
   await page.waitForSelector(".today-page", { state: "attached" });
@@ -314,6 +329,12 @@ test("[WEB-041] [WEB-046] [WEB-048] [WEB-056] registered workbench geometry, nav
       }, route);
       await page.waitForURL(new URL(route, workbenchOrigin).href);
       await page.locator(content).first().waitFor({ state: "visible" });
+      if (route === '/settings') {
+        await page.locator('.settings-columns a[href="/modules/workbench-id?tab=settings"]').waitFor();
+        const stacked = await page.locator('.settings-columns').evaluate(el => el.children[1]!.getBoundingClientRect().top > el.children[0]!.getBoundingClientRect().top + 10);
+        if (width !== 1024) expect(stacked).toBe(width < 768);
+      }
+      if (!route.startsWith('/p/')) await page.screenshot({ path: info.outputPath((route.slice(1) || 'today') + '-' + width + '.png') });
       const metrics = await page.evaluate(() => {
         const overflow = document.documentElement.scrollWidth - window.innerWidth;
         const tinyFonts = [...document.querySelectorAll("h1,h2,h3,p,span,a,button,label,time")]
@@ -358,6 +379,10 @@ test("[WEB-041] [WEB-046] [WEB-048] [WEB-056] registered workbench geometry, nav
       const titles = await page.$$eval('main section h3', nodes => nodes.map(node => node.textContent));
       expect(titles).toContain(lang === 'en' ? 'App pages' : '应用页面');
       expect(titles).toContain(lang === 'en' ? 'Installed apps' : '已安装应用');
+      await expect(page.getByRole('combobox', { name: lang === 'en' ? 'Category' : '模块类别' })).toBeVisible();
+      const name = page.locator('.apps-installed a[href="/modules/workbench-id"] .ui-item-title');
+      await expect(name).toHaveText('Work queue');
+      expect(await name.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       const pin = '.apps-catalog-card:has(a[href="/p/workbench/main"]) .apps-pin-toggle';
       await page.click(pin);
@@ -378,6 +403,7 @@ test("[WEB-041] [WEB-046] [WEB-048] [WEB-056] registered workbench geometry, nav
       });
       expect(await page.$('main a[href="/modules/mail-id"]')).toBeNull();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (width === 1440 && lang === 'zh-CN' && mode === 'light') await page.screenshot({ path: info.outputPath('activity.png') });
       await page.focus('[role="tab"]:nth-child(2)');
       await page.keyboard.press('Enter');
       await page.waitForSelector('main a[href="/modules/system/agent"]', { state: "attached", timeout: 5000 }).catch(async error => {

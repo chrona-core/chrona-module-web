@@ -93,8 +93,8 @@ export function ProviderSettings({ selected, onboarding = false, selectedModules
     await action.call("module-settings-write", { id: chat.id, input: { action: "write", values: { defaultProvider: value } } });
     providers.retry();
   });
-  if (onComplete) return <PageShell width="standard">
-    <PageHeader level={1} title={t("开始使用 Chat")} actions={<>
+  if (onComplete) return <PageShell width="narrow">
+    <PageHeader level={1} title={t("开始使用 Chat")} badge={<Badge>3 / 3</Badge>} actions={<>
       {onBack && <Button disabled={action.pending} onClick={() => void action.act(onBack)}>{t("返回安装")}</Button>}
       {onSkip && <Button disabled={action.pending} onClick={() => void action.act(onSkip)}>{t("稍后设置")}</Button>}
     </>} />
@@ -176,7 +176,7 @@ export function ProviderSettings({ selected, onboarding = false, selectedModules
       action={chat && preferred && !drivers.some(driver => driver.id === data.preferred && driver.registered && driver.capabilities.conversation) ? <Button size="sm" disabled={action.pending} onClick={() => setDefault("")}>{t("恢复自动选择")}</Button> : undefined}>
       <span>{t("新对话默认")} · {preferred || t("自动选择")}</span>
     </StatusBanner>}
-    {hosts.map(host => <SectionPanel key={host.key} title={t(host.hostName)} subtitle={<HostSubtitle host={host} />}
+    {hosts.map(host => <SectionPanel flush key={host.key} title={t(host.hostName)} subtitle={<HostSubtitle host={host} />}
       action={host.manageModule && <Button size="sm" onClick={() => manage(host.manageModule!, t("管理远端节点"))}>{t("管理节点")}</Button>}>
       <ul className="provider-driver-list">{host.drivers.map(driver => <DriverCard key={driver.id} driver={driver} selected={driver.id === selected}
         preferred={driver.id === data?.preferred} pending={action.pending}

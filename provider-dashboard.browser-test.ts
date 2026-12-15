@@ -9,7 +9,7 @@ const makeDriver = (id: string, name: string, state: ProviderDriverCard["statusS
   capabilities: { conversation: state !== "missing_credentials", completion: true, images: true, resume: true },
   defaultModel: "fixture/model", models: state === "online" ? [{ id: "fixture/model", label: "Fixture Model", effort: { options: ["low", "high"], default: "high" } }] : [],
 });
-test("Provider Dashboard preserves responsive navigation, defaults and guarded settings", async ({ page }) => {
+test("Provider Dashboard preserves responsive navigation, defaults and guarded settings", async ({ page }, info) => {
   let preferred: string | null = null;
   let profile = "/work/profile";
   const writes: unknown[] = [];
@@ -68,6 +68,7 @@ test("Provider Dashboard preserves responsive navigation, defaults and guarded s
         assert.equal(await page.$eval(settingsLink, link => link.getAttribute("aria-current")), "page");
         await page.click(modelsLink);
         await page.waitForSelector('[data-provider="remote-staging-pi"]', { state: "attached" });
+        if (locale === 'zh-CN' && theme === 'light' && width === 1440) await page.screenshot({ path: info.outputPath('providers.png') });
         assert.equal(page.url(), path);
         assert.equal(await page.$eval(modelsLink, link => link.getAttribute("aria-current")), "page");
         assert.equal(await page.$eval(settingsLink, link => link.getAttribute("aria-current")), null);

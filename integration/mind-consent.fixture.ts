@@ -105,7 +105,7 @@ on("tool", async event => {
       // Register exact Chat observation reads for this browser fixture only.
       const chatEntry = join(instance.root, "external", "chat", "index.ts");
       const chatSource = await readFile(chatEntry, "utf8");
-      const register = /( await chrona.call\(\{moduleId,tool:'page-set'\},[^\n]+\n)/;
+      const register = /( await chrona.call\(\{moduleId,tool:'page-set'\},[\s\S]*?\}\);\n)/;
       assert(register.test(chatSource), "Chat main page registration is required for the observation fixture");
       await writeFile(chatEntry, chatSource.replace(register, `$1
  await chrona.call({moduleId,tool:'page-set'},{id:'observation-test',title:'Observation Test',javascript:'export default function Page() { return null; }',tools:['observations','snapshot']});

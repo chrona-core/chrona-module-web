@@ -20,6 +20,12 @@ Web 在「应用」页标题下显示「我的应用」和各应用标签，贡�
 
 标签面板沿用登记页面的工具、样式和弹窗接口。Web 在原 `host.props` 中设置 `embedded: true`，并以文档布局显示「应用」宿主页。独立地址 `/p/<module>/<id>` 使用页面自身布局及原始 props。
 
+## 工作区右栏（WEB-070）
+
+扩展模块用独立页面 ID 登记 `surface: "inline"` 和 `match: { slot: "workspace.sidebar" }`，单独声明所需工具。`main` 主页可供用户跳转。通过 `useModuleHost().props.input` 读取 `slot` 和可选的 `conversationId`、`contextId`。缺少上下文时显示空状态或与会话无关的内容。
+
+`layout: "workspace"` 的宿主通过可选的 `useModuleHost().renderSidebar` 判断是否显示入口。打开后在内容区旁调用该函数，传入 `drawer`、`onClose` 和当前栏已确认的目标。Web 排除宿主自身的扩展，使用所选页面自己的工具权限和错误边界。
+
 ## Chat 应用操作示例
 
 应用在激活时通过已有的 `web.page-set` 权限登记弹窗。用 `buildChronaPage` 构建页面，例如 [草稿模板示例](../integration/draft-action.fixture.tsx)。命令名不含斜杠，长度 2 至 41，使用小写字母、数字或连字符，以字母开头。
