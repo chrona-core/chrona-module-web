@@ -8,6 +8,7 @@ import {
   settingsHref,
   type PageOwner,
 } from "./registered-pages";
+import { UpdateSettings } from "./update-settings";
 import { LoginPasswordSettings } from "./password-forms";
 import { NotificationSettings, ModuleModelSettings, RunTimeoutSettings, TimerIntervalSettings } from "./settings-forms";
 import { useQuery, QueryStatus } from "./query";
@@ -68,6 +69,7 @@ export function Settings() {
         </ul> : <div className="ui-bounded-footer"><span>{t("今天还没有应用调用模型。")}</span></div>}
       </SectionPanel>}
 
+      {settings && <UpdateSettings />}
       {settings && <SectionPanel title={t("运行限制")} flush>
         <div className="ui-setting-list">
           <RunTimeoutSettings key={settings.runTimeoutMinutes ?? "unlimited"} props={{ settings }} />

@@ -28,6 +28,8 @@ export function systemCall(host: SystemHost) {
     "module-enable": args => post(`/modules/${id(args)}/enable`, {}),
     "module-remove": args => post(`/modules/${id(args)}/remove`, {}),
     settings: () => host.web("/settings"),
+    "kernel-update": () => host.web("/kernel-update"),
+    "update-source": args => post("/kernel-update", args),
     "module-settings": args => host.web(`/modules/${id(args)}/settings`),
     "module-settings-write": args => post(`/modules/${id(args)}/settings`, args.input),
     providers: () => host.web("/providers"),

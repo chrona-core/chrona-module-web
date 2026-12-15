@@ -26,7 +26,7 @@ test("global Settings saves and clears the optional task timeout and timer inter
         await page.goto(server.url.href);
         await page.waitForFunction(() => "timeoutSettingsTest" in window);
         const checks = await page.evaluate(() => (window as unknown as { timeoutSettingsTest: { run: () => Promise<string[]> } }).timeoutSettingsTest.run());
-        expect(checks.length).toBe(23);
+        expect(checks.length).toBe(24);
         expect(errors).toEqual([]);
       } finally { await page.close(); }
     }

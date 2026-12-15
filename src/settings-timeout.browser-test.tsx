@@ -27,13 +27,17 @@ async function run() {
     input().dispatchEvent(new Event("input", { bubbles: true }));
     await frame();
   };
-  const patches: Record<string, unknown>[] = [];
+  const patches: Record<string, unknown>[] = [], updates: unknown[] = [];
   let runTimeoutMinutes: number | null = null, minIntervalMs = 60_000, fail = false;
   const loading = deferred();
   let pending: ReturnType<typeof deferred> | undefined;
   const host: SystemHost = {
     async web(path, options) {
       if (path === "/pages" || path === "/modules") return [];
+      if (path === "/kernel-update") {
+        if (options?.method === "POST") updates.push(options.body);
+        return { current: { version: "0.4.0" }, phase: "idle", preferences: { source: "file:///srv/releases", autoCheck: true } };
+      }
       if (path !== "/settings") throw new Error(`Unexpected path ${path}`);
       if (options?.method === "POST") {
         const patch = options.body as { runTimeoutMinutes?: number | null; wake?: { minIntervalMs: number } }; patches.push(patch);
@@ -99,6 +103,11 @@ async function run() {
     unmount(); unmount = mountSystem(element, { name: "settings" }, host, () => {});
     await until(() => interval()?.value === "90.5");
     assert(document.documentElement.scrollWidth <= window.innerWidth, "reopened interval fits the viewport");
+    await until(() => has("保存更新设置"));
+    Array.from(element.querySelectorAll("button")).find(button => button.textContent === "保存更新设置")!.click();
+    await until(() => updates.length === 1);
+    assert(JSON.stringify(updates[0]) === JSON.stringify({ source: "file:///srv/releases", autoCheck: true, autoDownload: false, autoInstall: false }),
+      "[WEB-069] only update preferences reach the dedicated route");
     return checks;
   } catch (error) {
     throw new Error(`${(error as Error).message}; last check: ${checks.at(-1)}; DOM: ${element.textContent}`, { cause: error });

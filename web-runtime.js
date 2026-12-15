@@ -10047,6 +10047,13 @@ async function api2(request, path) {
     "GET /runtime": () => call("activity.runtime"),
     "GET /recent-chat": () => recentChat(),
     "GET /settings": () => getSettings(),
+    "GET /kernel-update": () => call("settings.kernel-update", { action: "status" }),
+    "POST /kernel-update": () => call("settings.update-source", object({
+      source: string2().min(1).max(1024),
+      autoCheck: boolean2(),
+      autoDownload: boolean2(),
+      autoInstall: boolean2()
+    }).strict().parse(body)),
     "GET /providers": () => providerDashboard(applicationCall),
     "POST /settings": async () => {
       const result = await updateSettings(call, body);

@@ -222,6 +222,10 @@ async function api(request: Request, path: string[]) {
     "GET /runtime": () => call("activity.runtime"),
     "GET /recent-chat": () => recentChat(),
     "GET /settings": () => getSettings(),
+    "GET /kernel-update": () => call("settings.kernel-update", { action: "status" }),
+    "POST /kernel-update": () => call("settings.update-source", z.object({
+      source: z.string().min(1).max(1024), autoCheck: z.boolean(), autoDownload: z.boolean(), autoInstall: z.boolean(),
+    }).strict().parse(body)),
     "GET /providers": () => providerDashboard(applicationCall),
     "POST /settings": async () => {
       const result = await updateSettings(call, body);
