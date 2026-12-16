@@ -33,6 +33,7 @@ export function systemCall(host: SystemHost) {
     "module-settings": args => host.web(`/modules/${id(args)}/settings`),
     "module-settings-write": args => post(`/modules/${id(args)}/settings`, args.input),
     providers: () => host.web("/providers"),
+    "provider-models": args => host.web(`/provider-models?id=${encodeURIComponent(String(args.id))}&hash=${encodeURIComponent(String(args.hash))}`),
     "settings-update": args => post("/settings", args.settings),
     "secret-save": args => post(`/secrets/${id(args)}`, { value: args.value }),
     "secret-remove": args => post(`/secrets/${id(args)}/remove`, args.field ? { field: args.field } : {}),

@@ -57,7 +57,14 @@ async function discover(call: Call, modules: ModuleState[], name: string, tool: 
   return { link: { id: module.id, name: module.name }, target, pin: { moduleId: module.id, hash: module.activeHash } };
 }
 
-export async function providerDashboard(call: Call): Promise<ProviderDashboardView> {
+export async function providerModels(call: Call, id: string, hash: string) {
+  const result = await bounded(call("agent.providers", { id }, { timeoutMs: 4500 }), 4500) as { items: Provider[] };
+  const provider = result.items.find(item => item.id === id && item.hash === hash);
+  if (!provider?.available || !supports(provider, "models")) throw new Error("执行节点或驱动当前不可用");
+  return modelCatalog(call, provider);
+}
+
+export async function providerDashboard(call: Call, deferModels = false): Promise<ProviderDashboardView> {
   const list = (target: string, args: Record<string, unknown> = {}) => bounded(call(target as CallTarget, args, { timeoutMs: 4500 }), 4500);
   const [providers, modules] = await Promise.all([readItems<Provider>(list, "agent.providers"), readItems<ModuleState>(list, "modules.list")]);
   const [chat, remote] = await Promise.all([
@@ -73,7 +80,8 @@ export async function providerDashboard(call: Call): Promise<ProviderDashboardVi
   const probes = Promise.all(providers.map(async provider => {
     const [env, catalog] = await Promise.all([
       provider.available && supports(provider, "environment") ? inspect(call, provider.id, "environment").then(value => ({ data: environment.parse(value) })).catch(error => ({ error: reason(error) })) : undefined,
-      provider.available && supports(provider, "models") ? modelCatalog(call, provider) : { defaultModel: null, models: [] },
+      provider.available && supports(provider, "models") ? deferModels ? { defaultModel: null, models: [], modelsPending: true } : modelCatalog(call, provider)
+        : { defaultModel: null, models: [] },
     ]);
     return { provider, env, catalog };
   }));

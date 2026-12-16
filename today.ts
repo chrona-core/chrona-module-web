@@ -27,14 +27,18 @@ export async function todayView(call: Call, sessionsView: () => Promise<unknown[
   function readOptional(target: string, args?: Record<string, unknown>) {
     return activeApps.then(active => active.has(target.split(".")[0]!) ? optionalSource(call, target, args) : null);
   }
-  const [runtime, approvals, notifications, sessions, apps, notificationStatus, schedule] = await Promise.all([
+  const [runtime, approvals, notifications, sessions, apps, notificationStatus, schedule, issues] = await Promise.all([
     includeRuntime ? call("activity.runtime") : null, readItems(call, "approvals.list"), readOptional("notify.list", { limit: 20 }),
     sessionsView().then(items => items.slice(0, 20)), inventory, includeRuntime ? readOptional("notify.counts") : null,
-    readOptional("remind.list", { upcoming: true }),
-  ]) as [{ at: string; [key: string]: unknown } | null, unknown[], { items: { format?: string; [key: string]: unknown }[] } | null, unknown[], App[], { queued: number; failed: number } | null, { reminders: {label: string|null; text: string; nextAt: string}[] } | null];
+    readOptional("remind.list", { upcoming: true }), readOptional("notify.list", { failedOnly: true, limit: 20 }),
+  ]) as [{ at: string; [key: string]: unknown } | null, unknown[], { items: { format?: string; [key: string]: unknown }[] } | null, unknown[], App[], { queued: number; failed: number } | null, { reminders: {label: string|null; text: string; nextAt: string}[] } | null, { items: { format?: string; [key: string]: unknown }[] } | null];
+  const updates = new Map((notifications?.items ?? []).map(row => [row.id, row]));
+  for (const row of issues?.items ?? []) {
+    if (row.status === "failed" || row.status === "uncertain") updates.set(row.id, row);
+  }
   const { at, ...health } = runtime ?? { at: new Date().toISOString() };
   return { generatedAt: at, approvals, upcoming: (schedule?.reminders ?? []).map(row => ({ label: row.label || row.text, at: row.nextAt })),
-    scheduleAvailable: !!schedule, notificationsAvailable: !!notifications, updates: (notifications?.items ?? []).map(({ format: _format, ...item }) => item),
+    scheduleAvailable: !!schedule, notificationsAvailable: !!notifications, updates: [...updates.values()].map(({ format: _format, ...item }) => item),
     apps: apps.map(({ id, name, description, status, builtin, activeHash, origin, capabilities }) => ({ id, name, description, status, builtin, activeHash, origin, capabilities })),
     problems: problems(apps), sessions, ...(runtime ? { health: { ...health, queuedNotifications: notificationStatus?.queued ?? 0, failedNotifications: notificationStatus?.failed ?? 0 } } : {}) };
 }

@@ -6988,15 +6988,21 @@ async function todayView(call, sessionsView, includeRuntime = true) {
   function readOptional(target, args) {
     return activeApps.then((active) => active.has(target.split(".")[0]) ? optionalSource(call, target, args) : null);
   }
-  const [runtime, approvals, notifications, sessions, apps, notificationStatus, schedule] = await Promise.all([
+  const [runtime, approvals, notifications, sessions, apps, notificationStatus, schedule, issues] = await Promise.all([
     includeRuntime ? call("activity.runtime") : null,
     readItems(call, "approvals.list"),
     readOptional("notify.list", { limit: 20 }),
     sessionsView().then((items) => items.slice(0, 20)),
     inventory,
     includeRuntime ? readOptional("notify.counts") : null,
-    readOptional("remind.list", { upcoming: true })
+    readOptional("remind.list", { upcoming: true }),
+    readOptional("notify.list", { failedOnly: true, limit: 20 })
   ]);
+  const updates = new Map((notifications?.items ?? []).map((row) => [row.id, row]));
+  for (const row of issues?.items ?? []) {
+    if (row.status === "failed" || row.status === "uncertain")
+      updates.set(row.id, row);
+  }
   const { at, ...health } = runtime ?? { at: new Date().toISOString() };
   return {
     generatedAt: at,
@@ -7004,7 +7010,7 @@ async function todayView(call, sessionsView, includeRuntime = true) {
     upcoming: (schedule?.reminders ?? []).map((row) => ({ label: row.label || row.text, at: row.nextAt })),
     scheduleAvailable: !!schedule,
     notificationsAvailable: !!notifications,
-    updates: (notifications?.items ?? []).map(({ format: _format, ...item }) => item),
+    updates: [...updates.values()].map(({ format: _format, ...item }) => item),
     apps: apps.map(({ id, name, description, status, builtin, activeHash, origin, capabilities }) => ({ id, name, description, status, builtin, activeHash, origin, capabilities })),
     problems: problems(apps),
     sessions,
@@ -9594,7 +9600,14 @@ async function discover(call, modules, name, tool, ownerOnly = false, requireRea
     return null;
   return { link: { id: module.id, name: module.name }, target, pin: { moduleId: module.id, hash: module.activeHash } };
 }
-async function providerDashboard(call) {
+async function providerModels(call, id, hash) {
+  const result = await bounded(call("agent.providers", { id }, { timeoutMs: 4500 }), 4500);
+  const provider = result.items.find((item) => item.id === id && item.hash === hash);
+  if (!provider?.available || !supports(provider, "models"))
+    throw new Error("\u6267\u884C\u8282\u70B9\u6216\u9A71\u52A8\u5F53\u524D\u4E0D\u53EF\u7528");
+  return modelCatalog(call, provider);
+}
+async function providerDashboard(call, deferModels = false) {
   const list = (target, args = {}) => bounded(call(target, args, { timeoutMs: 4500 }), 4500);
   const [providers, modules] = await Promise.all([readItems4(list, "agent.providers"), readItems4(list, "modules.list")]);
   const [chat, remote] = await Promise.all([
@@ -9610,7 +9623,7 @@ async function providerDashboard(call) {
   const probes = Promise.all(providers.map(async (provider) => {
     const [env, catalog] = await Promise.all([
       provider.available && supports(provider, "environment") ? inspect(call, provider.id, "environment").then((value) => ({ data: environment.parse(value) })).catch((error) => ({ error: reason(error) })) : undefined,
-      provider.available && supports(provider, "models") ? modelCatalog(call, provider) : { defaultModel: null, models: [] }
+      provider.available && supports(provider, "models") ? deferModels ? { defaultModel: null, models: [], modelsPending: true } : modelCatalog(call, provider) : { defaultModel: null, models: [] }
     ]);
     return { provider, env, catalog };
   }));
@@ -9903,7 +9916,11 @@ var pages = createPages({
 });
 on("tool", async (event) => {
   if (event.id === "today")
-    return { result: event.caller ? await todayView(call, recentChat) : { ignored: "no caller" } };
+    return { result: event.caller ? await todayView(call, async () => (await recentChat()).map((row) => ({
+      ...row,
+      status: row.runState ?? "idle",
+      lastActivityAt: row.updatedAt
+    }))) : { ignored: "no caller" } };
   if (event.id === "remote-entry" || event.id === "cloudflare-entry") {
     if (event.caller?.kind !== "module" || event.caller.module !== "device-access") {
       throw Object.assign(new Error("Device Access module required"), { code: "forbidden" });
@@ -10055,7 +10072,8 @@ async function api2(request, path) {
       autoDownload: boolean2(),
       autoInstall: boolean2()
     }).strict().parse(body)),
-    "GET /providers": () => providerDashboard(applicationCall),
+    "GET /providers": () => providerDashboard(applicationCall, true),
+    "GET /provider-models": () => providerModels(applicationCall, string2().min(1).parse(url.searchParams.get("id")), string2().min(1).parse(url.searchParams.get("hash"))),
     "POST /settings": async () => {
       const result = await updateSettings(call, body);
       invalidate("settings");
@@ -10312,11 +10330,16 @@ async function serve(request) {
 }
 async function bootstrap() {
   async function prefetch(key, read) {
+    let timer;
     try {
-      return await read();
+      return await Promise.race([read(), new Promise((resolve) => {
+        timer = setTimeout(() => resolve(undefined), 1200);
+      })]);
     } catch (error) {
       console.error(JSON.stringify({ component: "web", event: "bootstrap_prefetch_failed", key, error: String(error) }));
       return;
+    } finally {
+      clearTimeout(timer);
     }
   }
   const inventory = Promise.resolve().then(listPages);
@@ -10333,4 +10356,4 @@ async function bootstrap() {
 }
 var webHttp = await createWebHttp({ dataDir: chrona.paths.data, ...await readWebHostConfiguration(chrona.paths.data), serve, bootstrap });
 onDisconnect(webHttp.closeRemote);
-chrona.serve(webHttp.handle);
+chrona.serve(webHttp.handle, { idleTimeout: 30 });

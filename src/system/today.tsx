@@ -58,8 +58,8 @@ export function TodayPage() {
   const resumed = latest[0];
   const restConversations = latest.slice(1);
   const active = runs.data?.filter(run => run.active) ?? [];
-  const failed = today.data?.updates.filter(item => item.status === "failed") ?? [];
-  const recentUpdates = today.data?.updates.filter(item => item.status !== "failed") ?? [];
+  const failed = today.data?.updates.filter(item => item.status === "failed" || item.status === "uncertain") ?? [];
+  const recentUpdates = today.data?.updates.filter(item => item.status !== "failed" && item.status !== "uncertain") ?? [];
   const upcoming = today.data?.upcoming ?? [];
   const decisionCount = attention.length + (today.data?.approvals.length ?? 0) + (today.data?.problems.length ?? 0) + failed.length;
   const providerDown = Boolean(runtime.data && !runtime.data.provider.available);
@@ -211,7 +211,7 @@ function TodayProblems({ problems, failed, notificationHref }: { problems: Today
     ))}
     {failed.map(item => (
       <DecisionCard key={item.id} source={t("通知")} meta={<Time value={item.createdAt} />} title={item.title}
-        description={item.lastError?.slice(0, 160) ?? t("通知未能送达。")}
+        description={[item.status === "uncertain" ? t("投递结果未知，请先核对。") : t("通知未能送达。"), item.lastError?.slice(0, 160)].filter(Boolean).join(" ")}
         preview={<NoticeContent item={item} />}
         actions={<a className="ui-button" data-variant="outline" data-size="sm" href={notificationHref}>{t("检查通知设置")}</a>} />
     ))}

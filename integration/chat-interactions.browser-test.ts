@@ -645,6 +645,7 @@ test('[CHAT-084] stopping one pane leaves the other question actionable', async 
     await expect(left.getByRole('button', { name: 'Stop run' })).toHaveCount(0, { timeout: 12000 });
     await left.getByRole('button', { name: 'Check original request' }).click();
     await expect(left.getByText('Stopped', { exact: true }).first()).toBeVisible();
+    await expect(left.locator('.chat-run-error')).toHaveCount(0);
     await right.getByRole('button', { name: 'Cancel question' }).click();
     await expect(right.getByText(finalText, { exact: true })).toBeVisible();
     expect(aborts).toHaveLength(1);
@@ -1011,6 +1012,7 @@ test("[CHAT-050] typing and navigating a 1000-message history keeps scroll and m
     const conversation = JSON.parse(body.json);
     conversation.messages = Array.from({ length: 1000 }, (_, index) => ({ id: `history-${index}`,
       role: index % 2 ? "assistant" : "user", text: `History line ${index}`, at: conversation.updatedAt }));
+    conversation.messages[801].text = siblingText;
     await route.fulfill({ response, json: { ...body, json: JSON.stringify(conversation) } });
   });
   await page.reload();
@@ -1022,7 +1024,7 @@ test("[CHAT-050] typing and navigating a 1000-message history keeps scroll and m
   const node = await last.elementHandle();
   await composer(page).pressSequentially("1234567890");
   expect(await node.evaluate(el => el.isConnected)).toBe(true);
-  await expect(thread(page).getByText(/^History line \d+$/)).toHaveCount(1000);
+  await expect(thread(page).getByText(/^History line \d+$/)).toHaveCount(999);
   expect(await scroller.evaluate(el => el.scrollTop)).toBe(450);
   const edited = await composer(page).inputValue();
   expect(edited).toContain("1234567890");
@@ -1032,6 +1034,15 @@ test("[CHAT-050] typing and navigating a 1000-message history keeps scroll and m
   await expect(last).toHaveCount(1);
   await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBe(450);
   await expect(composer(page)).toHaveValue(edited);
+  await page.reload();
+  await expect(last).toHaveCount(1);
+  await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBe(450);
+  await page.locator('.chat-scroller').getByRole('button', { name: 'Jump to latest', exact: true }).click();
+  await expect(last).toBeInViewport();
+  await button(page, 'New conversation').click();
+  await page.getByRole('textbox', { name: 'Search conversations' }).fill(siblingText);
+  await sidebar(page).locator('[data-group="results"]').getByText(siblingPrompt, { exact: true }).click();
+  await expect(reply(page)).toBeInViewport();
 });
 
 test("[CHAT-016] [CHAT-050] paste an image alongside a long text draft and keep both after reload", async ({ page }) => {
@@ -1148,11 +1159,35 @@ for (const stream of [false, true]) {
   });
 }
 
+test('[CHAT-002] [CHAT-004] first send uses the fast model while another directory is pending', async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  const release = Promise.withResolvers<void>();
+  const calls: string[] = [];
+  let delayed = false;
+  await page.route('**/api/web/call', async route => {
+    const { target, args } = route.request().postDataJSON();
+    calls.push(target);
+    if (target === 'chat.catalog' && args.modelsFor === alternateProviderId) {
+      delayed = true;
+      await release.promise;
+    }
+    if (target === 'chat.create') expect(args.model).toBe(model.id);
+    await route.continue();
+  });
+  try {
+    await existing(page, instance.origin);
+    expect(delayed).toBe(true);
+    expect(calls.filter(target => target === 'chat.create')).toHaveLength(1);
+    expect(calls).not.toContain('chat.draft');
+  } finally { release.resolve(); }
+});
+
 test("[CHAT-051] offline provider cannot replace the current model or erase history", async ({ page }) => {
   await using instance = await createChatRecoveryInstance();
   await existing(page, instance.origin);
   await page.route("**/api/web/call", async route => {
-    if (route.request().postDataJSON().target !== "chat.catalog") return route.continue();
+    const { target, args } = route.request().postDataJSON();
+    if (target !== "chat.catalog" || args.modelsFor) return route.continue();
     const response = await route.fetch();
     const body = await response.json();
     const catalog = JSON.parse(body.json);

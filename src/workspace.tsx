@@ -116,6 +116,7 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
     leave.current?.(pinned ? undefined : top);
   }, []);
   const [unread, setUnread] = useState(false);
+  const [restored, setRestored] = useState(props.initialScrollTop !== undefined);
   const key = useRef(props.contentKey);
   useLayoutEffect(() => {
     if (props.follow && !saved.current.pinned && key.current !== undefined && props.contentKey !== key.current) setUnread(true);
@@ -131,7 +132,8 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
       const target = props.follow && previous.pinned ? view.scrollHeight - view.clientHeight : previous.top;
       if (view.scrollTop !== target) view.scrollTop = target;
       if (key.current === undefined && props.follow && !previous.pinned && previous.height && height !== previous.height) setUnread(true);
-      previous.top = view.scrollTop;
+      // A loading placeholder can clamp a restored offset before the messages arrive.
+      if (previous.pinned || view.scrollTop >= target) previous.top = view.scrollTop;
       previous.height = height;
     };
     update();
@@ -140,7 +142,7 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
   }, [props.follow]);
   const follow = () => {
     const view = viewport.current!; saved.current.pinned = true;
-    view.scrollTop = view.scrollHeight; saved.current.top = view.scrollTop; setUnread(false);
+    view.scrollTop = view.scrollHeight; saved.current.top = view.scrollTop; setUnread(false); setRestored(false);
   };
   return <div className="renderer-scroll-shell">
     <div ref={viewport} className="renderer-scroll-area" role="region" aria-label={props.label ?? t("可滚动内容")} tabIndex={0} onScroll={() => {
@@ -150,9 +152,9 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
       saved.current.top = view.scrollTop;
       // Only tolerate rounding of fractional scroll offsets, not an intentional upward scroll.
       saved.current.pinned = view.scrollHeight - view.clientHeight - view.scrollTop <= 1;
-      if (saved.current.pinned) setUnread(false);
+      if (saved.current.pinned) { setUnread(false); setRestored(false); }
     }}><div ref={content} className="renderer-scroll-content">{children}</div></div>
-    {props.follow && unread ? <Button variant="outline" type="button" className="scroll-new-content" onClick={follow}>{t("有新内容 · 跳到最新")}</Button> : null}
+    {props.follow && (unread || restored) ? <Button variant="outline" type="button" className="scroll-new-content" onClick={follow}>{t(unread ? "有新内容 · 跳到最新" : "跳到最新")}</Button> : null}
   </div>;
 }
 

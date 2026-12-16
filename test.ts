@@ -36,6 +36,7 @@ let approvalReadFailure = false;
 let approvalDecisionFailure = false;
 let todaySourceFailure: string | undefined;
 let bootstrapSourceFailure: "runs" | "runtime" | undefined;
+let runtimeGate: Promise<void> | undefined;
 const todayReminder = { label: null, text: "Prepare report", nextAt: "2026-10-28T04:00:00Z" };
 const todayNotice = { id: "notice-one", title: "Report received", status: "sent", format: "plain" };
 let approvals: Args[] = [];
@@ -60,7 +61,8 @@ const module = await startModule(launch, { stubs: Object.fromEntries([
     if (!previewSupported) throw new Error("Provider does not support this inspection query");
     return { data: { port: previewServer.port, ref: previewRef } };
   }),
-  stub("activity.runtime", () => {
+  stub("activity.runtime", async () => {
+    await runtimeGate;
     if (bootstrapSourceFailure === "runtime") throw new Error("Fixture runtime unavailable");
     return { at: "2026-10-27T04:00:00Z", provider: { name: "fixture", available: false, sandboxed: false, lastError: null }, moduleSandbox: false, queuedRuns: 0, runningRuns: 0, failedRunsToday: 0, dueSchedules: 0, lastTickAt: null };
   }),
@@ -72,7 +74,8 @@ const module = await startModule(launch, { stubs: Object.fromEntries([
     if (approvalReadFailure) throw new Error("Fixture approvals unavailable");
     return { items: approvals, nextCursor: null };
   }),
-  stub("notify.list", () => {
+  stub("notify.list", args => {
+    if (args.failedOnly && (!todaySourceFailure || todaySourceFailure === "remind")) return { items: [{ id: "old", title: "Delivery", status: "uncertain" }] };
     if (todaySourceFailure === "notify") throw new Error("Fixture Notify unavailable");
     return { items: todaySourceFailure === "empty" ? [] : [todayNotice] };
   }),
@@ -133,7 +136,7 @@ const module = await startModule(launch, { stubs: Object.fromEntries([
     return { json: JSON.stringify({ items: [
       { id: "oldest", title: "Oldest", updatedAt: "2026-01-01" },
       { id: "archived", title: "Archived", updatedAt: "2026-01-07", archived: true },
-      { id: "recent", title: "Recent", updatedAt: "2026-01-06" },
+      { id: "recent", title: "Recent", updatedAt: "2026-01-06", runState: "waiting" },
       ...[2, 4, 3, 5].map(day => ({ id: `chat-${day}`, title: `Chat ${day}`, updatedAt: `2026-01-0${day}` })),
     ] }) };
   }),
@@ -232,6 +235,14 @@ try {
   assert.deepEqual(authenticated.runs, []);
   assert.equal(authenticated.runtime.provider.available, false);
   assert.deepEqual(authenticated.recentChat, []);
+  const delayed = Promise.withResolvers<void>();
+  runtimeGate = delayed.promise;
+  try {
+    const partial = await (await browser(bootstrapPath)).json();
+    assert.equal(partial.authenticated, true);
+    assert.equal(Object.hasOwn(partial, "runtime"), false);
+    assert.deepEqual(partial.today.approvals, []);
+  } finally { runtimeGate = undefined; delayed.resolve(); }
   const signInStatus = await (await module.fetch(authPath)).json();
   assert.deepEqual(signInStatus, { authenticated: false, canSetup: false, passwordSet: true });
   assert.deepEqual(await (await module.fetch(bootstrapPath)).json(), { authenticated: false, authStatus: signInStatus });
@@ -515,14 +526,14 @@ try {
   assert.deepEqual(today.sessions, recent);
   assert.deepEqual(today.approvals, approvals);
   assert.deepEqual(today.upcoming, [{ label: todayReminder.text, at: todayReminder.nextAt }]);
-  assert.deepEqual(today.updates, [{ id: todayNotice.id, title: todayNotice.title, status: todayNotice.status }]);
+  assert.deepEqual(today.updates, [{ id: todayNotice.id, title: todayNotice.title, status: todayNotice.status }, { id: "old", title: "Delivery", status: "uncertain" }]);
   assert.deepEqual(today.problems, []);
   assert.equal(today.health.provider.available, false);
   assert.deepEqual([today.notificationsAvailable, today.scheduleAvailable], [true, true]);
   inventory[0]!.health = { ...inventory[0]!.health, open: true, contractFailureCount: 2 };
   const toolToday = (await tool("today", {}, { kind: "owner", via: null })).result?.result;
   const { generatedAt: _generatedAt, problems: _problems, ...facts } = today;
-  assert.deepEqual(toolToday, { ...facts, generatedAt: today.generatedAt, problems: [
+  assert.deepEqual(toolToday, { ...facts, sessions: recent.map((row: Args) => ({ ...row, status: row.runState ?? "idle", lastActivityAt: row.updatedAt })), generatedAt: today.generatedAt, problems: [
     { module: "files", moduleId: "m-files", incidentStatus: null, contractFailures: 2, nextAction: null, since: null },
   ] });
   inventory[0]!.health = { ...inventory[0]!.health, open: false, contractFailureCount: 0 };
@@ -532,7 +543,7 @@ try {
     assert.equal(response.status, 200);
     const value = await response.json();
     assert.deepEqual([value.notificationsAvailable, value.scheduleAvailable], [source !== "notify", source !== "remind"]);
-    assert.equal(value.updates.length, source === "remind" ? 1 : 0);
+    assert.equal(value.updates.length, source === "remind" ? 2 : 0);
     assert.equal(value.upcoming.length, source === "notify" ? 1 : 0);
     assert.deepEqual(value.approvals, approvals);
   }

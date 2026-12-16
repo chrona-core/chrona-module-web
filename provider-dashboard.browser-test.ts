@@ -21,12 +21,23 @@ test("Provider Dashboard preserves responsive navigation, defaults and guarded s
       manageModule: { id: "remote-id", name: "remote" }, drivers: [makeDriver(`remote-${hostId}-pi`, `${hostName} · Pi`, state)],
     })),
   ] };
+  const gpu = dashboard.hosts[1]!.drivers[0]!;
+  dashboard.items.push({ id: gpu.id, name: gpu.name, moduleId: gpu.moduleId, hash: 'current', available: true });
+  gpu.modelsPending = true;
+  const models = gpu.models;
+  gpu.models = [];
   const serveAssets = webAssets(import.meta.dir);
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
     const path = new URL(request.url).pathname;
     if (path === "/api/web/bootstrap") return Response.json({ authenticated: true, authStatus: { authenticated: true, passwordSet: true }, pages: [], modules: [] });
     if (path === "/api/web/events") return new Response(": connected\n\n", { headers: { "content-type": "text/event-stream" } });
     if (path === "/api/web/pages") return Response.json([{ module: "chat", moduleId: "chat-id", id: "main", title: "Chat" }]);
+    if (path === "/api/web/provider-models") {
+      const args = new URL(request.url).searchParams;
+      assert.equal(args.get('id'), gpu.id);
+      assert.equal(args.get('hash'), 'current');
+      return Response.json({ models, defaultModel: 'fixture/model' });
+    }
     if (path === "/api/web/providers") {
       return Response.json({ ...dashboard, preferred }, { headers: { "x-fixture-profile": profile } });
     }

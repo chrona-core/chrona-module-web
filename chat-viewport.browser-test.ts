@@ -461,12 +461,12 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       assert.equal(await preview.locator('tbody tr').count(), 8);
       const expand = preview.getByRole('button', { name: /展开剩余 8 行|Show 8 more rows/ });
       await expand.scrollIntoViewIfNeeded();
-      assert.equal(await page.locator('.chat-scroller .scroll-new-content').count(), 0, 'reading existing tools does not signal a new reply');
+      assert.equal(await page.locator('.chat-scroller').getByRole('button', { name: /有新内容|New content/ }).count(), 0, 'reading existing tools does not signal a new reply');
       await page.screenshot({ path: testInfo.outputPath('table-' + width + '.png') });
       await expand.press('Enter');
       assert.equal(await preview.locator('tbody tr').count(), 16);
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      assert.equal(await page.locator('.chat-scroller .scroll-new-content').count(), 0, 'table expansion is not a new reply');
+      assert.equal(await page.locator('.chat-scroller').getByRole('button', { name: /有新内容|New content/ }).count(), 0, 'table expansion is not a new reply');
       assert(await preview.locator('.markdown-table-scroll').evaluate(node => node.scrollHeight <= node.clientHeight + 1));
       await preview.locator('button').click();
       assert.equal(await preview.locator('tbody tr').count(), 8);

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { providerDashboard } from "./provider-dashboard";
+import { providerDashboard, providerModels } from "./provider-dashboard";
 
 const inspections = ["environment", "models"].map(query => ({ query, scope: "provider", version: 1 }));
 const capabilities = { conversation: true, completion: true, images: true, resume: true };
@@ -8,7 +8,7 @@ const registered = [
   { id: "remote-gpu-pi", name: "GPU · Pi", moduleId: "remote-id", hash: "remote-hash", available: true, inspections, capabilities },
   { id: "remote-staging-pi", name: "Staging · Pi", moduleId: "remote-id", hash: "remote-hash", available: false, inspections, capabilities },
 ];
-function fixture(options: { failEnvironment?: boolean; failModels?: boolean; paginated?: boolean; noHosts?: boolean; removedHosts?: boolean; failHosts?: boolean } = {}) {
+function fixture(options: { deferModels?: boolean; failEnvironment?: boolean; failModels?: boolean; paginated?: boolean; noHosts?: boolean; removedHosts?: boolean; failHosts?: boolean } = {}) {
   const calls: string[] = [];
   const remoteRegistrations = [...registered.slice(1), { ...registered[2], id: "remote-staging" }];
   const view = providerDashboard(async (target, args, callOptions) => {
@@ -42,9 +42,20 @@ function fixture(options: { failEnvironment?: boolean; failModels?: boolean; pag
       driver: "pi", driverLabel: "Pi", directoryPolicy: { mode: local ? "unrestricted" : "restricted", allowedRoots: local ? [] : ["/work"] },
     } : { defaultModel: "fixture/model", nextCursor: options.paginated && !local ? String(Number(cursor ?? 0) + 1) : null,
       models: [{ id: options.paginated && !local ? `fixture/model-${cursor ?? 0}` : "fixture/model", label: "Fixture", effort: { options: ["low", "high"], default: "low" } }] } };
-  });
+  }, options.deferModels);
   return { calls, view };
 }
+
+test('[WEB-019] deferred dashboard skips model calls and checks the registration on each independent read', async () => {
+  const { calls, view } = fixture({ deferModels: true });
+  expect((await view).hosts[0].drivers[0].modelsPending).toBe(true);
+  expect(calls.some(call => call.endsWith(':models'))).toBe(false);
+  const call = async (target: unknown) => target === 'agent.providers' ? { items: registered } :
+    { query: 'models', version: 1, data: { defaultModel: 'fast', models: [{ id: 'fast', label: 'Fast', effort: null }], nextCursor: null } };
+  expect((await providerModels(call, 'pi', 'pi-hash')).defaultModel).toBe('fast');
+  await expect(providerModels(call, 'pi', 'old')).rejects.toThrow();
+});
+
 
 test("groups registered and configured providers without exposing credentials", async () => {
   const { calls, view } = fixture();

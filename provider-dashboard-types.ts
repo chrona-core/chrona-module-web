@@ -5,7 +5,7 @@ export type ProviderItem = { id: string; name: string; moduleId: string; hash: s
 export type ProviderDriverCard = Omit<ProviderItem, "hash"> & {
   registered: boolean; driver: string; driverLabel: string; moduleName: string;
   statusState: "online" | "offline" | "disabled" | "missing_credentials"; statusReason?: string;
-  capabilities: Capabilities; defaultModel: string | null; models: ProviderModelItem[]; modelsTruncated?: boolean; modelsError?: string;
+  capabilities: Capabilities; defaultModel: string | null; models: ProviderModelItem[]; modelsPending?: boolean; modelsTruncated?: boolean; modelsError?: string;
 };
 export type ProviderHostGroup = {
   key: string; locality: "local" | "remote"; hostId: string; hostName: string; hostname?: string; platform?: string;

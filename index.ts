@@ -11,7 +11,7 @@ import { decodeBase64 } from "./attachments";
 import { createWebHttp, readWebHostConfiguration } from "./http";
 import { readOnboarding, saveOnboarding } from "./onboarding";
 import { webAssets } from "./web-assets";
-import { providerDashboard } from "./provider-dashboard";
+import { providerDashboard, providerModels } from "./provider-dashboard";
 import { createFilePreview } from "./file-preview";
 import { resolveModalSlot } from "./extension-slots";
 
@@ -94,7 +94,9 @@ const pages = createPages({ dataDir: chrona.paths.data, moduleDir: chrona.paths.
 } });
 on("tool", async (event: { id: string; args: Args; caller?: Caller }) => {
   // Chrona records the caller of every routed call; only the build's smoke start sends a tool event without one.
-  if (event.id === "today") return { result: event.caller ? await todayView(call, recentChat) : { ignored: "no caller" } };
+  if (event.id === "today") return { result: event.caller ? await todayView(call, async () => (await recentChat()).map(row => ({
+    ...row, status: row.runState ?? "idle", lastActivityAt: row.updatedAt,
+  }))) : { ignored: "no caller" } };
   if (event.id === "remote-entry" || event.id === "cloudflare-entry") {
     if (event.caller?.kind !== "module" || event.caller.module !== "device-access") {
       throw Object.assign(new Error("Device Access module required"), { code: "forbidden" });
@@ -226,7 +228,8 @@ async function api(request: Request, path: string[]) {
     "POST /kernel-update": () => call("settings.update-source", z.object({
       source: z.string().min(1).max(1024), autoCheck: z.boolean(), autoDownload: z.boolean(), autoInstall: z.boolean(),
     }).strict().parse(body)),
-    "GET /providers": () => providerDashboard(applicationCall),
+    "GET /providers": () => providerDashboard(applicationCall, true),
+    "GET /provider-models": () => providerModels(applicationCall, z.string().min(1).parse(url.searchParams.get("id")), z.string().min(1).parse(url.searchParams.get("hash"))),
     "POST /settings": async () => {
       const result = await updateSettings(call, body);
       invalidate("settings");
@@ -445,11 +448,16 @@ async function serve(request: Request) {
 
 async function bootstrap() {
   async function prefetch<T>(key: string, read: () => Promise<T>) {
-    try { return await read(); }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([read(), new Promise<undefined>(resolve => {
+        timer = setTimeout(() => resolve(undefined), 1200);
+      })]);
+    }
     catch (error) {
       console.error(JSON.stringify({ component: "web", event: "bootstrap_prefetch_failed", key, error: String(error) }));
       return undefined;
-    }
+    } finally { clearTimeout(timer); }
   }
   const inventory = Promise.resolve().then(listPages);
   const recent = prefetch("recentChat", () => recentChat(inventory));
@@ -466,4 +474,4 @@ async function bootstrap() {
 
 const webHttp = await createWebHttp({ dataDir: chrona.paths.data, ...await readWebHostConfiguration(chrona.paths.data), serve, bootstrap });
 onDisconnect(webHttp.closeRemote);
-chrona.serve(webHttp.handle);
+chrona.serve(webHttp.handle, { idleTimeout: 30 });
