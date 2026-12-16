@@ -80,7 +80,7 @@
 | WEB-034 | owner 查看注册页面的图片 | `GET /pages/:module/:id/content` | 使用页面登记的内容工具读取该应用声明的有界栅格图片，保留正确 MIME 及安全响应头 | 未认证、非本应用引用、无内容工具、不支持类型或失效 revision 拒绝；不存在 404 | API `chat-api.bun.test.ts` — `Web routes owner requests through the SDK and rejects retired chat endpoints`（`test.ts` 的 content 断言与 `test-content.ts`）；`image.bun.test.ts` — `the existing API authentication rejects anonymous image requests before forwarding` | `tested` |
 | WEB-035 | 已登录浏览器且 File Viewer 预览面可用 | `POST /file-preview` stat/list | 通过声明的 Provider 预览协议获取真实目录/文件信息；Antigravity 通过所属 Chat 会话校验 Run 归属并按内核记录的 cwd 限定读取范围；可展示文件取得短期浏览器预览引用 | 未登记 File Viewer 或不支持预览 503；无效输入 400、Provider 权限/离线错误显式返回，引用池有界 | API `chat-api.bun.test.ts` / `test.ts` — `[WEB-035]` 经真实 HTTP、SDK 和回环 Provider 检查目录及文件类型、输入验证、权限/离线错误、未登记、不支持及 256 个引用的容量边界 | `tested` |
 | WEB-036 | 有有效文件预览引用 | `GET /file-preview/:ref` | 签发引用的浏览器会话在有效期内沿用原 Run、Provider 协议和文件 revision 读取允许的内容，支持 Range 和部分响应，内容私有且不缓存 | 过期或凭据身份不符返回 404，文件版本变化或 Provider 异常按合同失败，无效类型拒绝；预览到期需重开 | API `chat-api.bun.test.ts` / `test.ts` — `[WEB-036]` 验证凭据隔离、私有缓存、原 revision、有效及超界 Range、Provider 异常、MIME 拒绝；Browser `integration/chat-recovery.browser-test.ts` — `[JOURNEY-004]` 验证同 owner 的第二浏览器会话被拒；Unit `file-preview.bun.test.ts` 验证两分钟到期边界与 v2 请求绑定 | `tested` |
-| WEB-037 | 已认证浏览器订阅事件，应用发布事件 | `GET /events`、工具 `publish` | SSE 返回连接及心跳，事件携带真实调用应用身份、topic、时间和 payload；返回当前订阅数，已知失效域刷新对应查询 | 非应用发布或非法 topic 拒绝；断连取消订阅，事件为临时提示，重连后从 owner 事实读取 | API `chat-api.bun.test.ts` / `test.ts` — `[WEB-037]` 验证连接、心跳、发布身份、失效域、输入拒绝、断连清理及重连后查询；Browser `registered-page-browser.bun.test.ts` — `[WEB-037]` 验证七个域经实际 SSE 触发浏览器查询，检查未通知域 | `tested` |
+| WEB-037 | 已认证浏览器订阅事件，应用发布事件 | `GET /events`、工具 `publish` | SSE 返回连接及心跳，事件携带真实调用应用身份、topic、时间和 payload；返回当前订阅数，已知失效域刷新对应查询 | 非应用发布或非法 topic 拒绝；断连取消订阅，事件为临时提示，断开时页面可读取 eventsDisconnected，重连后从 owner 事实读取 | API `chat-api.bun.test.ts` / `test.ts` — `[WEB-037]` 验证连接、心跳、发布身份、失效域、输入拒绝、断连清理及重连后查询；Browser `registered-page-browser.bun.test.ts` — `[WEB-037]` 验证七个域经实际 SSE 触发浏览器查询，检查未通知域 | `tested` |
 | WEB-038 | 普通浏览器访问 shell、共享运行时或样式 | `GET` 页面/静态资源 | 页面返回统一 HTML 外壳和 import map，共享资源正确 MIME、内容安全策略；HEAD 无正文 | 资源不存在 404，未知/退休私有 API 不作静态页面返回 | API `chat-api.bun.test.ts`（`[WEB-038]`，`test.ts` 覆盖 HTML、import map、MIME、安全响应头、HEAD 和 404） | `tested` |
 
 ### 2.4 系统页面、响应式交互与跨模块场景
@@ -144,7 +144,7 @@
 ### 4.2 布局与文案检查
 
 - [ ] 英文优先，支持中文和明暗主题；避免无业务意义的内部术语。检验表单、页签、导航、确认框、抽屉、弹窗的键盘可操作性。
-- [ ] `1440×900`、`1024×768`、`390×844` 下 Today、Apps、Activity、应用/系统详情、设置/Provider、登录及真实注册页面五态均可操作，主操作可见且控件对齐，手机无横向滚动；`[WEB-056]` 已覆盖三视口的主要导航、两语言和两主题的 Apps/Activity、真实注册工作页和设置入口，其他系统页面的全状态及截图待补。
+- [ ] `1440×900`、`1024×768`、`390×844` 下 Today、Apps、Activity、应用/系统详情、设置/Provider、登录及真实注册页面五态均可操作，主操作可见且控件对齐，手机无横向滚动；`[WEB-056]` 已覆盖三视口的主要导航、两语言和两主题的 Apps/Activity、真实注册工作页和设置入口，登录、今日、设置、应用和系统详情已覆盖 12 种视口、语言、主题组合并输出截图。模型目录已覆盖等待响应、错误重试和空态引导。其他页面的完整五态仍待补。
 
 ---
 

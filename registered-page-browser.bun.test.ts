@@ -301,6 +301,78 @@ test("[WEB-037] browser invalidates the announced owner query domains through a 
   await refresh("settings", ["providers"], ["recent-chat"]);
 });
 
+test('[WEB-055] provider directory distinguishes loading, failure, retry and an empty directory', async ({ page, workbenchOrigin }) => {
+  await page.addInitScript(() => localStorage.setItem('chrona.web.language', 'en'));
+  await page.goto(workbenchOrigin);
+  await page.locator('input[name=password]').fill('workbench-password');
+  await page.locator('form button[type=submit]').click();
+  await expect(page.locator('.today-page')).toBeVisible();
+  const release = Promise.withResolvers<void>();
+  let unavailable = true;
+  await page.route('**/api/web/providers', async route => {
+    await release.promise;
+    if (unavailable) return route.fulfill({ status: 503, json: { message: 'Directory unavailable' } });
+    return route.fulfill({ json: { hosts: [], preferred: null } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const empty = page.getByText('No model providers installed');
+  try {
+    await page.goto(workbenchOrigin + '/settings/providers');
+    await expect(page.getByText('Loading…', { exact: true }).first()).toBeVisible();
+    await expect(empty).toHaveCount(0);
+  } finally { release.resolve(); }
+  await expect(page.getByRole('alert').filter({ hasText: 'Directory unavailable' })).toBeVisible();
+  await expect(empty).toHaveCount(0);
+  unavailable = false;
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(empty).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open setup' })).toHaveAttribute('href', '/onboarding');
+  await expect(page.getByText(/Directory unavailable/)).toHaveCount(0);
+});
+
+test('[WEB-056] [WEB-071] login, Today, settings and detail pages fit each language and theme', async ({ page, workbenchOrigin }, info) => {
+  const fit = async (label: string) => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), label).toBe(true);
+    await page.screenshot({ path: info.outputPath(label + '.png') });
+  };
+  await page.goto(workbenchOrigin);
+  for (const signedIn of [false, true]) {
+    if (signedIn) {
+      await page.locator('input[name=password]').fill('workbench-password');
+      await page.locator('form button[type=submit]').click();
+      await expect(page.locator('.today-page')).toBeVisible();
+    }
+    for (const viewport of viewports) for (const lang of ['en', 'zh-CN']) for (const theme of ['light', 'dark']) {
+      await page.setViewportSize(viewport);
+      await page.evaluate(([language, mode]) => {
+        localStorage.setItem('chrona.web.language', language);
+        localStorage.setItem('chrona.theme', mode);
+      }, [lang, theme]);
+      await page.goto(workbenchOrigin);
+      await expect(page.locator('html')).toHaveAttribute('lang', lang);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      const suffix = '-' + viewport.width + '-' + lang + '-' + theme;
+      if (!signedIn) {
+        await expect(page.locator('form button[type=submit]')).toBeInViewport();
+        await fit('login' + suffix);
+        continue;
+      }
+      await expect(page.locator('.decision-card').first()).toBeVisible();
+      await fit('today' + suffix);
+      for (const [route, selector] of [
+        ['/settings', '.settings-columns a[href="/modules/workbench-id?tab=settings"]'],
+        ['/modules/workbench-id', '.app-management-overview'],
+        ['/modules/system/agent', '.app-management-tabs a[aria-current=page]'],
+      ] as const) {
+        await page.goto(workbenchOrigin + route);
+        await expect(page.locator(selector).first()).toBeVisible();
+        if (route === '/modules/system/agent') await expect(page.locator('.app-management-content')).toContainText(lang === 'en' ? 'Agent providers and managed runs.' : 'Agent Providers 与受治理的执行。');
+        await fit(route.slice(1).replaceAll('/', '-') + suffix);
+      }
+    }
+  }
+});
+
 test("[WEB-041] [WEB-046] [WEB-048] [WEB-056] registered workbench geometry, navigation and settings across three viewports", async ({ page, workbenchOrigin }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${workbenchOrigin}/`, { waitUntil: "domcontentloaded" });

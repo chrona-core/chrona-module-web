@@ -183,7 +183,7 @@ export function ProviderSettings({ selected, onboarding = false, selectedModules
         configure={() => manage({ id: driver.moduleId, name: driver.moduleName }, t("{{value1}}的设置", { value1: driver.name }))}
         setDefault={chat && driver.registered && driver.capabilities.conversation ? () => setDefault(driver.id === data?.preferred ? "" : driver.id) : undefined} />)}</ul>
     </SectionPanel>)}
-    {data && !hosts.length && <StatusBanner title={t("尚未安装模型提供方")} action={<Button render={<a href="/onboarding" />} nativeButton={false}>{t("打开设置向导")}</Button>} />}
+    {data && !hosts.length && <StatusBanner title={t("尚未安装模型提供方")} action={<a className="ui-button" data-variant="outline" data-size="sm" href="/onboarding">{t("打开设置向导")}</a>} />}
     {drawer && <Sheet open title={drawer.title} closeLabel={t("关闭")} className="app-settings-overlay" onClose={() => {
       void confirmDiscard().then(proceed => { if (proceed) { setDrawer(undefined); providers.retry(); } });
     }}><div className="app-settings-overlay-body"><ModuleSettingsPanel id={drawer.id} name={drawer.name} onSave={providers.retry} /></div></Sheet>}

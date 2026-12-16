@@ -132,7 +132,7 @@ export function SystemAppsPage() {
           <ItemRow
             icon={<Wrench size={15} />}
             title={app.name}
-            subtitle={app.description}
+            subtitle={t(app.description)}
             href={`/modules/system/${encodeURIComponent(app.name)}`}
             primaryAction={<a className="ui-button" data-size="xs" data-variant="ghost" href={`/modules/system/${encodeURIComponent(app.name)}`}>{t("详情")}<ArrowUpRight size={14} aria-hidden="true" /></a>}
           />

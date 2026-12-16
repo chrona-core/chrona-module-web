@@ -175,7 +175,7 @@ function KernelOverview({ view, id }: { view: Overview; id: string }) {
           <p>{view.runtime.configuration}</p>
         </>
       ) : (
-        <p>{view.description}</p>
+        <p>{view.description && t(view.description)}</p>
       )}
       {id === "modules" ? (
         <>
@@ -217,7 +217,7 @@ export function Detail({ route, system = false, overlay }: {
   const id = encodeURIComponent(route.id);
   const base = system ? `/modules/system/${id}` : `/modules/${id}`;
   return <div className="app-management">
-    {!overlay && <a className="app-management-link" href={system ? "/activity?tab=system" : "/apps"}><ArrowLeft size={16} aria-hidden="true" />{t(system ? "系统管理" : "返回应用")}</a>}
+    {!overlay && <a className="app-management-link" href={system ? "/activity?tab=system" : "/apps"}><ArrowLeft size={16} aria-hidden="true" />{t(system ? "系统管理" : "返回应用目录")}</a>}
     {(!overlay || app && pages.data) && <div className="app-detail-navigation">
       {!overlay && <h1 className="settings-page-title">{system ? t("{{value1}} · 内核", { value1: route.id }) : app?.name ?? route.id}</h1>}
       {app && pages.data && <PinAppButton pages={pagesForApp(pages.data, app)} />}

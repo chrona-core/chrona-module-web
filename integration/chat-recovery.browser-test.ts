@@ -362,6 +362,7 @@ test.describe("[CHAT-020] attachment lifecycle", () => {
         expect(instance.provider.starts).toHaveLength(0);
         release.resolve();
         await expect(check).toBeVisible();
+        await expect(page.getByText('Checking may resume the original request.')).toBeVisible();
         await expect(original).toHaveCount(1);
         await expect(composer(page)).toHaveValue(draft);
         await expect(button(page, "Send")).toBeDisabled();
@@ -458,6 +459,30 @@ test('[CHAT-081] queued message starts once after completion without an open Cha
     await expect(page.locator('.chat-queue')).toHaveCount(0);
     expect(instance.provider.starts).toHaveLength(2);
   } finally { stream.appendOffline.resolve(); stream.finishStream.resolve(); }
+});
+
+test('[CHAT-081] send a queued message now without consuming the draft or starting another turn', async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  await openFreshChat(page, instance.origin);
+  await sendText(page, prompt);
+  await expect(thread(page).getByText(question, { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await composer(page).fill('queued follow-up');
+  await button(page, 'Queue for next turn').click();
+  await expect(composer(page)).toHaveValue('');
+  await composer(page).fill(draft);
+  await expect(button(page, 'Send now')).toBeInViewport();
+  const actionRows = await page.locator('.chat-queue-text ~ button').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
+  expect(actionRows).toHaveLength(3);
+  expect(new Set(actionRows).size).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await button(page, 'Send now').click();
+  await expect(page.locator('.chat-queue')).toHaveCount(0);
+  await expect.poll(() => instance.provider.injections.map(item => item.message)).toEqual(['queued follow-up']);
+  await expect(composer(page)).toHaveValue(draft);
+  await button(page, 'Cancel question').click();
+  await expect(thread(page).getByText(finalText, { exact: true })).toHaveCount(1);
+  expect(instance.provider.starts).toHaveLength(1);
 });
 
 test("[CHAT-023] two supplements reach the same live Run before the first receipt returns", async ({ page }) => {
@@ -1263,6 +1288,8 @@ test.describe("[CHAT-024] stop lifecycle", () => {
         await composer(page).fill(draft);
       } finally { instance.provider.stream.finishStream.resolve(); }
       await expect(interrupted).toBeVisible();
+      await expect(thread(page).getByText(/The task may have made changes/)).toBeVisible();
+      await expect(thread(page).getByRole('button', { name: 'View execution history' })).toBeEnabled();
       await expect(button(page, "Stop run")).toHaveCount(0);
       await expect(thread(page).getByText("Stopped", { exact: true })).toHaveCount(0);
       await expect(partial).toHaveCount(1);
@@ -1758,6 +1785,7 @@ for (const viewport of viewports) {
     await page.context().setOffline(true);
     const reconnect = instance.disconnectEvents();
     try {
+      await expect(page.getByText(/Disconnected\. The task was running|连接中断，最后确认时正在执行/)).toBeVisible();
       instance.provider.stream.appendOffline.resolve();
       await instance.provider.stream.appended.promise;
       await expect(thread(page).getByText(streamText(75), { exact: true })).toBeVisible();
@@ -1766,6 +1794,7 @@ for (const viewport of viewports) {
       await page.context().setOffline(false);
     }
     await expect(thread(page).getByText(streamText(325), { exact: true })).toHaveCount(1, { timeout: 12000 });
+    await expect(page.getByText(/Disconnected\. The task was running|连接中断，最后确认时正在执行/)).toHaveCount(0);
     expect(instance.provider.stream.transcriptReads()).toBe(0);
     instance.provider.stream.finishStream.resolve();
     await expect(thread(page).getByText(streamText(350), { exact: true })).toHaveCount(1);

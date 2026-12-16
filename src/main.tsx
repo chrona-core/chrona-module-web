@@ -8,7 +8,7 @@ import { ModuleSettingsPanel, useModuleSettings } from "./system/declarative-set
 import { Settings2 } from "lucide-react";
 import { PageView, renderInlineSlot, WorkspaceSidebar } from "./application-pages";
 import { registeredDeps, registeredRoute, type Deps, type Page } from "./registered-page";
-import { emitModuleEvent, WebRequestError, type ModuleModalRequest, type ModuleModalSlotRequest } from "./module-host";
+import { EventsDisconnected, emitModuleEvent, WebRequestError, type ModuleModalRequest, type ModuleModalSlotRequest } from "./module-host";
 import { resolveModalSlot } from "../extension-slots";
 import { ConfirmationProvider, ModuleModalFallback, ModuleModalOverlay, Sheet } from "./overlays";
 import { confirmDiscard, navigate, useLocation, useRouter } from "./router";
@@ -75,11 +75,13 @@ function invalidate(scopes: string[]) {
   return queryClient.invalidateQueries({ predicate: query => query.queryKey[0] === "system" && keys.has(String(query.queryKey[1])) });
 }
 function useEvents(authenticated: boolean, epoch: number) {
+  const [disconnected, setDisconnected] = useState(false);
   useEffect(() => {
     if (!authenticated) return;
     const events = new EventSource("/api/web/events");
     let connected = false;
     events.onopen = () => {
+      setDisconnected(false);
       if (connected) {
         void invalidate(["today", "approvals", "runs", "modules", "pages", "settings", "recent-chat"]);
         void queryClient.invalidateQueries({ queryKey: ["chrona-module"] });
@@ -93,9 +95,13 @@ function useEvents(authenticated: boolean, epoch: number) {
         else if (event.type === "module.event") emitModuleEvent(event);
       } catch (error) { log("sse_event_failed", error); }
     };
-    events.onerror = () => { if (events.readyState === EventSource.CLOSED) authEvents.dispatchEvent(new Event("change")); };
+    events.onerror = () => {
+      setDisconnected(true);
+      if (events.readyState === EventSource.CLOSED) authEvents.dispatchEvent(new Event("change"));
+    };
     return () => events.close();
   }, [authenticated, epoch]);
+  return disconnected;
 }
 const host: SystemHost = {
   web: request,
@@ -158,7 +164,7 @@ function App() {
     authEvents.addEventListener("change", refresh);
     return () => authEvents.removeEventListener("change", refresh);
   }, []);
-  useEvents(authenticated, epoch);
+  const disconnected = useEvents(authenticated, epoch);
   const read = (tool: string) => ({ queryKey: ["system", tool, {}], queryFn: () => request(`/${tool}`), enabled: authenticated });
   const pageInventory = useQuery(read("pages"));
   const pages = useMemo(() => ((pageInventory.data ?? []) as Page[]).map(page => localizePage(page, locale)), [pageInventory.data, locale]);
@@ -254,7 +260,7 @@ function App() {
   const links: { href: string; label: string }[] = [];
   const mind = pages.find(page => page.module === "mind" && page.id === "main");
   if (mind && mind !== selected) links.unshift({ href: feedbackHref(mind, selected, url), label: "反馈此页" });
-  return <AppShell authenticated={authenticated} path={path} pageTitle={selected?.title} pageActions={activePage && <SystemProviders host={host}><WorkPageSettings key={pageLocation(activePage)} page={activePage} open={pageInstance !== undefined && settingsLocation === pageInstance} setOpen={open => setSettingsLocation(open ? pageInstance : undefined)} /></SystemProviders>} layout={selected?.layout ?? "document"} navigationPages={pages.filter(page => page.match?.slot !== "apps.home")} links={links} logout={async () => { try { await host.auth!("/logout", { method: "POST", body: {} }); } catch (error) { log("logout_failed", error); } }}>{content}{activeModal && <ModuleModalOverlay request={activeModal} title={modalPage && localizePage(modalPage, locale).title} loading={modalInventory.isPending} onClose={() => setModal(null)}>
+  return <EventsDisconnected.Provider value={disconnected}><AppShell authenticated={authenticated} path={path} pageTitle={selected?.title} pageActions={activePage && <SystemProviders host={host}><WorkPageSettings key={pageLocation(activePage)} page={activePage} open={pageInstance !== undefined && settingsLocation === pageInstance} setOpen={open => setSettingsLocation(open ? pageInstance : undefined)} /></SystemProviders>} layout={selected?.layout ?? "document"} navigationPages={pages.filter(page => page.match?.slot !== "apps.home")} links={links} logout={async () => { try { await host.auth!("/logout", { method: "POST", body: {} }); } catch (error) { log("logout_failed", error); } }}>{content}{activeModal && <ModuleModalOverlay request={activeModal} title={modalPage && localizePage(modalPage, locale).title} loading={modalInventory.isPending} onClose={() => setModal(null)}>
     {modalPage && <PageView key={`${modalPage.revision}:${JSON.stringify(activeModal.props)}`} page={{ ...modalPage, props: { ...modalPage.props, ...activeModal.props } }}
       deps={{ ...registeredDeps(modalPage, request, navigate), closeModal: () => { if (currentModal.current === modal) setModal(null); },
         ...(modal?.action && { offerDraftText(text: string) {
@@ -268,7 +274,7 @@ function App() {
         fallback: <ModuleModalFallback copyText={activeModal.fallbackCopyText ?? activeModal.props.path} />,
         loadingFallback: <ModuleModalFallback loading />,
       })} />}
-  </ModuleModalOverlay>}</AppShell>;
+  </ModuleModalOverlay>}</AppShell></EventsDisconnected.Provider>;
 }
 
 createRoot(document.getElementById("web-root")!).render(<QueryClientProvider client={queryClient}><ToastProvider><ConfirmationProvider><App /></ConfirmationProvider></ToastProvider></QueryClientProvider>);

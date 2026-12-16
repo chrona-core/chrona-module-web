@@ -2,7 +2,7 @@ import { buildChronaPage } from '../sdk/build-page';
 import type { Page } from "@playwright/test";
 import { expect, test, viewports } from "../browser-test.fixture";
 import { button, chooseModel, composer, openFreshChat, thread } from "./chat-page.fixture";
-import { createChatRecoveryInstance, picture, tracePrompt, stopPrompt, liveText, alternateProviderId, markdownPrompt, reportParts, model, siblingPrompt, siblingText, prompt, question, finalText } from "./chat-recovery.fixture";
+import { createChatRecoveryInstance, delayedPrompt, password, picture, tracePrompt, stopPrompt, liveText, alternateProviderId, markdownPrompt, reportParts, model, siblingPrompt, siblingText, prompt, question, finalText } from "./chat-recovery.fixture";
 
 const draft = "下一轮的输入 🙂";
 const item = (page: Page, name: string) => page.getByRole("menuitem", { name, exact: true });
@@ -153,6 +153,31 @@ test("[CHAT-074] paged results ignore a late query and preserve the selected dra
   await search.clear();
   await expect(more(page)).toBeVisible();
   await expect(composer(page)).toHaveValue(draft);
+});
+
+test('[CHAT-074] reading on a separately signed-in phone clears the desktop unread filter', async ({ page, browser }) => {
+  await using instance = await createChatRecoveryInstance();
+  await openFreshChat(page, instance.origin);
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  try {
+    await send(page, delayedPrompt);
+    await expect(button(page, 'Stop run')).toBeEnabled();
+    await expect(page).toHaveURL(/conversation=/);
+    const url = page.url();
+    await button(page, 'New tab').click();
+    await page.getByRole('combobox', { name: 'Filter conversations' }).click();
+    await page.getByRole('option', { name: 'Unread reply' }).click();
+    await expect(sidebar(page).getByText('No matching conversations')).toBeVisible();
+    instance.provider.stream.finishStream.resolve();
+    await expect(sidebar(page).getByText(delayedPrompt, { exact: true })).toBeVisible();
+    const login = await phone.request.post(instance.origin + '/api/web/auth/login', { data: { password } });
+    expect(login.ok()).toBe(true);
+    const reader = await phone.newPage();
+    await reader.goto(url);
+    await expect(reply(reader)).toBeVisible();
+    await expect(sidebar(page).getByText('No matching conversations')).toBeVisible();
+    expect(instance.provider.starts).toHaveLength(1);
+  } finally { instance.provider.stream.finishStream.resolve(); await phone.close(); }
 });
 
 test("[CHAT-074] waiting filter tracks an active question in another tab", async ({ page, context }) => {
@@ -532,6 +557,40 @@ test('[CHAT-083] phone switches independent drafts and reopens a closed tab', as
   await button(page, 'Reopen closed tab').click();
   await expect(composer(page)).toHaveValue('phone B');
   expect(instance.provider.starts).toHaveLength(0);
+});
+
+test('[CHAT-084] concurrent image uploads stay in their own panes when the left response arrives last', async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  await existing(page, instance.origin);
+  await button(page, 'New tab').click();
+  await chooseModel(page);
+  await composer(page).fill('left draft');
+  await button(page, 'Open ' + siblingPrompt + ' on the right').click();
+  const right = page.locator('.chat-layout[data-side=true]');
+  const left = page.locator('.chat-layout[data-side=false]');
+  const image = (name: string) => ({ name, mimeType: picture.mime, buffer: Buffer.from(picture.base64, 'base64') });
+  const release = Promise.withResolvers<void>();
+  const targets = new Set<string>();
+  await page.route(url => url.searchParams.get('ref')?.startsWith('chat/') === true && url.searchParams.has('name'), async route => {
+    const params = new URL(route.request().url()).searchParams;
+    targets.add(params.get('ref')!);
+    if (params.get('name') === 'left.png') await release.promise;
+    await route.continue();
+  });
+  try {
+    await left.locator('input[type=file]').setInputFiles(image('left.png'));
+    await expect.poll(() => targets.size).toBe(1);
+    await right.locator('input[type=file]').setInputFiles(image('right.png'));
+    await expect(right.locator('.chat-draft-files')).toContainText('right.png');
+    await expect(left.locator('.chat-draft-files button')).toHaveCount(0);
+    expect(targets.size).toBe(2);
+  } finally { release.resolve(); }
+  await expect(left.locator('.chat-draft-files')).toContainText('left.png');
+  await expect(left.locator('.chat-draft-files')).not.toContainText('right.png');
+  await expect(right.locator('.chat-draft-files')).not.toContainText('left.png');
+  await expect(left.locator('.composer-input textarea')).toHaveValue('left draft');
+  await expect(right.locator('.composer-input textarea')).toHaveValue(draft);
+  expect(instance.provider.starts).toHaveLength(1);
 });
 
 test('[CHAT-084] right question and left send keep separate targets across resize', async ({ page }) => {

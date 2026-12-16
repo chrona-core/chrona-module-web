@@ -13,7 +13,9 @@ export type ModuleRoute = {
   query: URLSearchParams;
   navigate(segments: readonly string[], options?: { query?: URLSearchParams; replace?: boolean }): void;
 };
+export const EventsDisconnected = createContext(false);
 export type ModuleHost = {
+  eventsDisconnected?: boolean;
   module: string; moduleId: string; hash: string; id: string; revision: string;
   /** Registered props. Web sets embedded to true when the page renders in apps.tab. */
   props: Args;

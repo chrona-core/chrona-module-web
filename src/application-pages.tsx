@@ -1,17 +1,18 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowUpRight, X } from "lucide-react";
 import { Button, Select, Sheet } from "./ui";
 import { useTranslation } from "./locale";
 import { pageHref } from "./system/registered-pages";
 import type { SidebarOptions } from "../extension-slots";
 import { LoadedPage, ModuleErrorBoundary, pageKey } from "./module-loader";
-import { ModuleHostProvider } from "./module-host";
+import { EventsDisconnected, ModuleHostProvider } from "./module-host";
 import { OverlayContainer } from "./overlay-container";
 import type { Deps, Page } from "./registered-page";
 import { additiveInlineSlots, matchesInlineSlot, type InlineInput } from "../extension-slots";
 
 export function PageView({ page, deps, fallback, loadingFallback = fallback }: { page: Page; deps: Deps; fallback?: ReactNode; loadingFallback?: ReactNode }) {
-  const scopedHost = useMemo(() => ({ ...deps, module: page.module, moduleId: page.moduleId, id: page.id, hash: page.hash, revision: page.revision, props: page.props }), [page, deps]);
+  const eventsDisconnected = useContext(EventsDisconnected);
+  const scopedHost = useMemo(() => ({ ...deps, eventsDisconnected, module: page.module, moduleId: page.moduleId, id: page.id, hash: page.hash, revision: page.revision, props: page.props }), [page, deps, eventsDisconnected]);
   const container = useRef<HTMLDivElement>(null);
   return <div ref={container} className="chrona-app-surface" data-chrona-app={page.module} data-layout={page.layout} data-chrona-surface={page.surface} data-chrona-revision={page.revision}>
     <OverlayContainer.Provider value={container}>

@@ -55,6 +55,7 @@ export type ModuleRoute = {
   navigate(segments: readonly string[], options?: { query?: URLSearchParams; replace?: boolean }): void;
 };
 export type ModuleHost = {
+  eventsDisconnected?: boolean;
   module: string;
   moduleId: string;
   hash: string;
