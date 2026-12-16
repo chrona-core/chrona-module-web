@@ -25,9 +25,9 @@ test('[CHAT-050] acknowledged send shows a waiting indicator until first output'
     await expect(waiting).toBeInViewport();
     await expect(thread(page).getByText('Sending…')).toHaveCount(0);
     await expect(button(page, 'Stop run')).toBeEnabled();
-    await expect(waiting.locator('.ui-spinner')).toBeVisible();
+    await expect(waiting.locator('.chat-pulse')).toHaveCSS('animation-name', 'chat-working');
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await expect(waiting.locator('.ui-spinner')).toHaveCSS('animation-name', 'none');
+    await expect(waiting.locator('.chat-pulse')).toHaveCSS('animation-name', 'none');
     await page.screenshot({ path: testInfo.outputPath('waiting.png') });
   } finally { instance.provider.stream.finishStream.resolve(); }
   await expect(thread(page).getByText(siblingText)).toBeVisible();
@@ -704,6 +704,7 @@ test.describe("[CHAT-052] tool display", () => {
         await show(page, instance);
         await expect(button(page, "Stop run")).toBeEnabled();
         await expect(group(page)).toContainText("2 running");
+        await expect(group(page).locator('.chat-tool-preview:visible')).toHaveText([/Running.*compile/, /Reading.*version.txt/]);
         await group(page).click();
         await expect(rows(page)).toHaveCount(2);
         await rows(page).first().click();

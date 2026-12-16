@@ -703,6 +703,32 @@ test('[CHAT-085] handoff creates an independent reviewed draft without sending',
   expect(instance.provider.starts).toHaveLength(2);
 });
 
+test('[CHAT-076] Chat navigation resumes the active conversation or draft without adding tabs', async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  await existing(page, instance.origin);
+  const id = new URL(page.url()).searchParams.get('conversation');
+  const tabs = page.locator('.chat-tabs .chat-tab');
+  await expect(tabs).toHaveCount(1);
+  await page.goto(instance.origin + '/chat');
+  await expect(reply(page)).toBeVisible();
+  await expect(tabs).toHaveCount(1);
+  expect(new URL(page.url()).searchParams.get('conversation')).toBe(id);
+  await page.goto(instance.origin + '/chat?draft=obsolete');
+  await expect(reply(page)).toBeVisible();
+  await expect(tabs).toHaveCount(1);
+  await page.goto(instance.origin + '/chat?new=1');
+  await composer(page).fill('Keep this draft');
+  await expect(tabs).toHaveCount(2);
+  await page.goto(instance.origin + '/chat');
+  await expect(composer(page)).toHaveValue('Keep this draft');
+  await tabs.first().locator('.chat-tab-select').click();
+  await expect(reply(page)).toBeVisible();
+  await page.locator('a[href="/chat"]:visible').first().click();
+  await expect(reply(page)).toBeVisible();
+  await expect(tabs).toHaveCount(2);
+  expect(instance.provider.starts).toHaveLength(1);
+});
+
 test('[CHAT-076] desktop tabs preserve independent unsent drafts through reload and reopen', async ({ page }) => {
   await using instance = await createChatRecoveryInstance();
   await openFreshChat(page, instance.origin);
@@ -1149,6 +1175,8 @@ for (const stream of [false, true]) {
       await expect.poll(bottomGap).toBeLessThanOrEqual(2);
       await view.evaluate(el => { el.scrollTop = 40; });
       await expect.poll(bottomGap).toBeGreaterThan(50);
+      await expect(page.locator('.chat-progress-jump')).toBeVisible();
+      await expect(thread(page).locator('.chat-reply-status .chat-pulse')).toHaveCSS('animation-name', 'chat-working');
       await expect(button(page, "Stop run")).toBeEnabled();
     } finally { updateTool.resolve(); nextTool.resolve(); finishStream.resolve(); }
     await expect(thread(page).getByText("Report complete.")).toHaveCount(1);

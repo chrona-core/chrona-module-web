@@ -815,7 +815,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     await page.getByText(toolOutput, { exact: true }).waitFor();
     await viewport.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     assert.equal(await viewport.evaluate(view => view.scrollTop), offset, 'reading position after streaming output');
-    await page.locator('.chat-scroller .scroll-new-content').click();
+    await page.locator('.chat-scroller :is(.scroll-new-content, .chat-progress-jump):visible').click();
     assert(await viewport.evaluate(view => view.scrollHeight - view.clientHeight - view.scrollTop <= 1));
     const toolBlock = page.locator('.chat-trace .ui-code').filter({ hasText: toolOutput });
     const copyButton = toolBlock.getByRole('button', { name: '复制内容', exact: true });
