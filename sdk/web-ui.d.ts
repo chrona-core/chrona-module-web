@@ -39,6 +39,7 @@ export type MarkdownTableInput = {
   alignments: ("left" | "center" | "right" | null)[];
 };
 export type SidebarOptions = {
+  workspaceFiles?: { title: string; content: ReactNode };
   conversationId?: string; contextId?: string; drawer?: boolean; onClose(): void;
 };
 export type InlineInput =

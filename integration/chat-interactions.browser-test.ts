@@ -488,6 +488,13 @@ test('[CHAT-086] [CHAT-087] real Git review and isolated execution keep source c
   await chooseModel(page);
   const original = page.url();
   const dialog = page.getByRole('dialog');
+  await composer(page).fill('Compare ');
+  const explorer = page.locator('.workspace-panel-body');
+  await page.locator('.chat-extension-toggle').click();
+  await explorer.getByRole('treeitem', { name: 'src', exact: true }).click();
+  await explorer.getByRole('button', { name: 'Reference src/sample file.txt' }).click();
+  await expect(composer(page)).toHaveValue('Compare "src/sample file.txt" ');
+  await page.locator('.chat-extension-toggle').click();
   await composer(page).fill('Read @');
   await page.locator('.chat-command-list button').filter({ hasText: 'Reference workspace file' }).click();
   await dialog.getByRole('option', { name: 'src', exact: true }).click();
@@ -521,6 +528,9 @@ test('[CHAT-086] [CHAT-087] real Git review and isolated execution keep source c
   expect(git('worktree', 'list', '--porcelain').match(/^worktree /gm)).toHaveLength(2);
   await expect(page).not.toHaveURL(original);
   await expect(page.getByText(/Isolated worktree/)).toBeVisible();
+  await page.locator('.chat-header .chat-workspace-path').click();
+  await expect(dialog.getByRole('option', { name: 'report.txt' })).toBeVisible();
+  await page.keyboard.press('Escape');
   expect(instance.provider.starts).toHaveLength(0);
   await send(page);
   await expect(reply(page)).toBeVisible();
@@ -1035,12 +1045,14 @@ test("[CHAT-049] [CHAT-050] a delayed history response cannot replace another se
 test("[CHAT-050] typing and navigating a 1000-message history keeps scroll and message nodes stable", async ({ page }) => {
   await using instance = await createChatRecoveryInstance();
   await existing(page, instance.origin);
+  let historyReads = 0;
   // Exercise the browser with a large read response without executing 500 model turns.
   await page.route("**/api/web/call", async route => {
     if (route.request().postDataJSON().target !== "chat.read") return route.continue();
     const response = await route.fetch();
     const body = await response.json();
     const conversation = JSON.parse(body.json);
+    historyReads++;
     conversation.messages = Array.from({ length: 1000 }, (_, index) => ({ id: `history-${index}`,
       role: index % 2 ? "assistant" : "user", text: `History line ${index}`, at: conversation.updatedAt }));
     conversation.messages[801].text = siblingText;
@@ -1049,24 +1061,53 @@ test("[CHAT-050] typing and navigating a 1000-message history keeps scroll and m
   await page.reload();
   const last = thread(page).getByText("History line 999", { exact: true });
   await expect(last).toBeInViewport({ timeout: 15_000 });
+  await button(page, 'New tab').click();
+  await expect(page.locator('.chat-scroller')).toHaveCount(0);
+  const readsBefore = historyReads;
+  const initialLast = await last.elementHandle();
+  const switches = await page.evaluate(async () => {
+    const samples = [];
+    for (let i = 0; i < 5; i++) {
+      await new Promise(resolve => setTimeout(resolve, 700));
+      const next = document.querySelector<HTMLButtonElement>('.chat-tab[data-current=false] .chat-tab-select')!;
+      const start = performance.now();
+      next.click();
+      while (!next.hasAttribute('aria-current') && performance.now() - start < 5000) await new Promise(requestAnimationFrame);
+      const selected = Math.round(performance.now() - start);
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      const articles = document.querySelectorAll('.chat-scroller article');
+      samples.push({ selected, frames: Math.round(performance.now() - start), articles: articles.length });
+    }
+    return samples;
+  });
+  console.log('History switches (ms)', JSON.stringify(switches));
+  expect(switches.map(s => s.articles > 0 && s.articles < 50)).toEqual([true, false, true, false, true]);
+  expect(historyReads).toBe(readsBefore);
+  expect(await initialLast.evaluate(el => el.isConnected)).toBe(true);
+  await expect(last).toBeInViewport();
   const scroller = page.locator(".chat-scroller .renderer-scroll-area");
   await scroller.evaluate(el => { el.scrollTop = 450; });
   await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBe(450);
-  const node = await last.elementHandle();
+  const visibleRows = thread(page).locator('article');
+  await expect.poll(() => visibleRows.count()).toBeLessThan(50);
+  const first = thread(page).getByText('History line 4', { exact: true });
+  const node = await first.elementHandle();
   await composer(page).pressSequentially("1234567890");
   expect(await node.evaluate(el => el.isConnected)).toBe(true);
-  await expect(thread(page).getByText(/^History line \d+$/)).toHaveCount(999);
+  await expect(first).toHaveCount(1);
+  await expect(last).not.toBeInViewport();
   expect(await scroller.evaluate(el => el.scrollTop)).toBe(450);
   const edited = await composer(page).inputValue();
   expect(edited).toContain("1234567890");
   await button(page, "New conversation").click();
-  await expect(last).toHaveCount(0);
+  await expect(thread(page).filter({ visible: true })).toHaveCount(0);
   await sidebar(page).getByText(siblingPrompt, { exact: true }).click();
-  await expect(last).toHaveCount(1);
+  await expect(first).toHaveCount(1);
   await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBe(450);
   await expect(composer(page)).toHaveValue(edited);
   await page.reload();
-  await expect(last).toHaveCount(1);
+  await expect(first).toHaveCount(1);
   await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBe(450);
   await page.locator('.chat-scroller').getByRole('button', { name: 'Jump to latest', exact: true }).click();
   await expect(last).toBeInViewport();

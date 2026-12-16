@@ -55,7 +55,7 @@
 | WEB-073 | Author 生成页面 | 切换列表与工作台布局，按需打开其他应用的摘要 | 两套布局共享清单操作，工作台保留应用导航，宽屏并排、窄屏抽屉 | 自身摘要不显示入口，摘要只声明 list，关闭保留选择 | author-template.browser-test.ts | tested |
 | WEB-072 | 独立应用登记后打开 | 切换语言、主题和视口 | Files 可筛选当前目录，Mail 宽屏保留邮件列表，提醒可搜索，统计和设备页面保留状态与详情 | 窄屏邮件只显示正文并可返回列表，缺失用量不作为零值 | app-layout.browser-test.ts、integration/files-workspace.browser-test.ts、integration/mail-preview.browser-test.ts、Store 布局测试。Mind 联合流程另验 | tested |
 | WEB-071 | 系统页面和应用目录 | 按名称、模块名或 ID 查找并管理应用 | 内置目录和设置优先显示本地化主页名称，Store 已安装列表区分页面与后台能力，设置宽屏分栏、窄屏堆叠 | 无独立入口时仍可管理，不显示打开按钮 | registered-page-browser.bun.test.ts、../chrona-module-store/integration/store.browser-test.ts | tested |
-| WEB-070 | 工作区接入扩展右栏 | 选择、切换或关闭扩展 | 按需挂载独立登记的页面，窄屏使用抽屉，目标更新时清空旧统计 | 撤销登记时关闭，无上下文不查询全局用量 | page-inventory.bun.test.ts、chat-viewport.browser-test.ts | tested |
+| WEB-070 | 工作区接入扩展右栏 | 选择、切换或关闭扩展 | Chat 优先展示本栏工作区文件并替换文档库入口，其他页面按需挂载，窄屏使用抽屉，目标更新时清空旧统计 | 撤销登记时关闭，无上下文不查询全局用量 | page-inventory.bun.test.ts、chat-viewport.browser-test.ts | tested |
 | WEB-069 | 设备支持内核更新 | 在系统设置保存更新源 | 单独保存官方、本地目录或开发地址及更新偏好 | 无效来源拒绝，旧内核保留原设置 | settings-timeout.browser-test.tsx | tested |
 | WEB-068 | 应用集合声明 `rowActions` 或旧 `rowAction` | 查看行并触发操作 | 每行按 `_actions` 显示声明的新增操作，字段缺省时显示全部，旧操作照常显示。带 `confirm` 的操作展示确认文案与当前行标题，确认后按集合、行键与操作 ID 调用应用 `item-action`，成功刷新 | 空列表或不匹配的 ID 不显示新增操作，取消确认不发送调用。提交时禁用操作，新增操作失败显示原因，且不自动重送。窄屏操作自动换行 | Browser `[WEB-068]` `settings-row-actions.browser-test.ts`，隔离 Web 路由与 Chromium 覆盖三视口、双主题及中英文 | `verified` |
 

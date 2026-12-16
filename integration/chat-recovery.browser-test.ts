@@ -602,6 +602,7 @@ test.describe("[CHAT-052] tool display", () => {
       const intro = output("Inspecting the file.");
       const middle = output("Checking the build.");
       const timeline = intro.or(rows(page)).or(middle);
+      const progress = thread(page).locator('.chat-reply-status');
       const stillRunning = async () => {
         await expect(button(page, "Stop run")).toBeEnabled();
         await expect(output(siblingText)).toHaveCount(0);
@@ -619,12 +620,16 @@ test.describe("[CHAT-052] tool display", () => {
           }
           await expect(first, "read appears before it produces output").toBeVisible();
           await expect(timeline).toHaveText(["Inspecting the file.", /read.*sample\.ts.*Running/]);
+          await expect(progress).toContainText(/Reading.*sample\.ts/);
+          await expect(progress.locator('.chat-pulse')).toHaveCSS('animation-name', 'chat-working');
           await first.click();
           await expect(output("Waiting for tool output…")).toBeVisible();
+          await expect(progress).toBeInViewport();
         });
         updateTool.resolve();
         await test.step("partial output replaces the placeholder in the same open panel", async () => {
           await expect(output("partial file contents")).toBeVisible();
+          await expect(progress).toContainText(/Reading.*sample\.ts/);
           await expect(output("Waiting for tool output…")).toHaveCount(0);
           await expect(output("complete file contents")).toHaveCount(0);
           await expect(first).toContainText("Running");
@@ -639,6 +644,7 @@ test.describe("[CHAT-052] tool display", () => {
           await expect(output("complete file contents")).toBeVisible();
           await expect(output("partial file contents")).toHaveCount(0);
           await second.click();
+          await expect(progress).toContainText(/Running.*build/);
           await expect(output("Waiting for tool output…")).toBeVisible();
           await expect(output("build error")).toHaveCount(0);
           await stillRunning();
@@ -646,6 +652,7 @@ test.describe("[CHAT-052] tool display", () => {
         failTool.resolve();
         await test.step("tool failure is visible before the final reply", async () => {
           await expect(second).toContainText("Failed");
+          await expect(progress).not.toContainText('build');
           await expect(output("build error")).toBeVisible();
           await expect(first).toContainText("Completed");
           await expect(rows(page)).toHaveCount(2);
@@ -655,6 +662,7 @@ test.describe("[CHAT-052] tool display", () => {
         updateTool.resolve(); nextTool.resolve(); failTool.resolve(); finishStream.resolve();
       }
       await finished(page);
+      await expect(progress).toHaveCount(0);
       await expect(timeline).toHaveText(["Inspecting the file.", /read.*sample\.ts.*Completed/, "Checking the build.", /bash.*build.*Failed/]);
       if (await second.getAttribute("aria-expanded") !== "true") await second.click();
       await expect(output("build error")).toBeVisible();
@@ -704,6 +712,7 @@ test.describe("[CHAT-052] tool display", () => {
         await show(page, instance);
         await expect(button(page, "Stop run")).toBeEnabled();
         await expect(group(page)).toContainText("2 running");
+        await expect(thread(page).locator('.chat-reply-status')).toContainText(/compile.*2 running/);
         await expect(group(page).locator('.chat-tool-preview:visible')).toHaveText([/Running.*compile/, /Reading.*version.txt/]);
         await group(page).click();
         await expect(rows(page)).toHaveCount(2);
@@ -716,6 +725,7 @@ test.describe("[CHAT-052] tool display", () => {
         await expect(group(page)).toContainText("1 running");
         await expect(rows(page)).toHaveText([/bash.*compile.*Running/, /read.*version\.txt.*Completed/]);
         await expect(thread(page).locator("pre:visible")).toHaveText(["compiling", "version two"]);
+        await expect(thread(page).locator('.chat-reply-status')).toHaveText(/Running.*compile$/);
         await expect(button(page, "Stop run")).toBeEnabled();
         await expect(thread(page).getByText(siblingText)).toHaveCount(0);
       } finally { nextTool.resolve(); finishStream.resolve(); }

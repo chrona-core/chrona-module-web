@@ -6,7 +6,7 @@ import { createRegistrationTest } from './registration-test';
 
 const root = import.meta.dir;
 const chat = join(root, '../chrona-module-chat/dist');
-const registered = { module: 'chat', moduleId: 'chat', id: 'main', title: 'Chat', layout: 'workspace', revision: '1', hash: 'fixture', hasStyle: true, content: { tool: 'attachment-content' }, transfer: { tool: 'file-transfer' }, tools: ['catalog', 'list', 'read', 'project', 'browse-directories', 'draft', 'execute'], keyed: [], props: {} };
+const registered = { module: 'chat', moduleId: 'chat', id: 'main', title: 'Chat', layout: 'workspace', revision: '1', hash: 'fixture', hasStyle: true, content: { tool: 'attachment-content' }, transfer: { tool: 'file-transfer' }, tools: ['catalog', 'list', 'read', 'project', 'browse-directories', 'workspace', 'draft', 'execute'], keyed: [], props: {} };
 const transcript = [
   { kind: 'tool', tool: 'fixture.read', callId: 'read', args: JSON.stringify({ command: 'read example.txt\n  --check' }) },
   { kind: 'result', tool: 'fixture.read', callId: 'read', text: 'Expanded output\n'.repeat(40) },
@@ -56,6 +56,8 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     } finally { await module.close(); }
   }));
   let inlineMode: 'review' | 'inactive' | 'active' | 'broken' | 'conflict' = 'inactive';
+  let emptyWorkspace = false, largeWorkspace = false;
+  let libraryRequests = 0;
   let inlineHasNewMessage = false;
   let inlineContext: string | null = 'current';
   const nextUsage = Promise.withResolvers<void>();
@@ -115,7 +117,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     })),
     { id: 'archived', title: 'Archived fixture', pinned: false, updatedAt: '2026-01-01T00:00:00Z', archived: true },
   ];
-  const provider = (id: string, name: string, available = true) => ({ id, name, available, capabilities: { conversation: true }, inspections: [{ query: 'directories', version: 1, scope: 'provider' }] });
+  const provider = (id: string, name: string, available = true) => ({ id, name, available, capabilities: { conversation: true }, inspections: ['directories', 'workspace'].map(query => ({ query, version: 1, scope: 'provider' })) });
   const environment = (locality: string, hostName: string) => ({ locality, hostId: locality, hostName, driverLabel: 'Pi', directoryPolicy: { allowedRoots: [], mode: 'unrestricted' } });
   const model = (value: string, label: string) => ({ value, label, effort: { options: ['low', 'high'], default: 'high' } });
   const manyModels = [
@@ -193,7 +195,12 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     }
     if (path === '/api/web/call') {
       const { target, args } = await request.json();
-      if (target === 'files.list') return Response.json({ entries: args.dir ? [{ kind: 'file', path: 'notes/example.md', name: 'example.md' }] : [{ kind: 'directory', path: 'notes', name: 'notes' }] });
+      if (target === 'files.list') { libraryRequests++; return Response.json({ entries: [] }); }
+      if (target === 'chat.workspace' && args.action === 'list') {
+        assert.equal(args.path, binding.path);
+        assert.equal(args.providerId, 'pi');
+        return Response.json({ truncated: false, entries: emptyWorkspace ? [] : largeWorkspace && !args.relative ? Array.from({ length: 1000 }, (_, i) => ({ kind: 'file', name: 'file-' + i })) : args.relative ? [{ kind: 'file', name: 'example.md' }] : [{ kind: 'directory', name: 'notes' }] });
+      }
       if (target === 'remind.list') return Response.json({ reminders: [{ key: 'one', text: 'Check sidebar', status: 'active' }] });
       if (target === 'token-usage.overview') {
         usageRequests.push(args.sessionId);
@@ -360,9 +367,25 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       await page.getByRole('combobox', { name: 'Switch extension' }).click();
       await page.getByRole('option', { name, exact: true }).click();
     };
+    const checkExtensionPosition = async () => {
+      assert(await togglePanel.evaluate(button => {
+        const rect = button.getBoundingClientRect();
+        const title = button.closest('.chat-header')!.querySelector('h1')!.getBoundingClientRect();
+        const actions = document.querySelector('.shell-actions')!.getBoundingClientRect();
+        return rect.left >= title.right && rect.right <= actions.left && button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+      }), 'Extension control follows the title and is clear of global actions');
+    };
+    await checkExtensionPosition();
     await togglePanel.click();
+    await page.getByRole('combobox', { name: 'Switch extension' }).getByText('Workspace files').waitFor();
     await panelBody.getByText('notes', { exact: true }).click();
-    await panelBody.getByText('example.md').waitFor();
+    await panelBody.getByText('example.md', { exact: true }).click();
+    await page.getByRole('dialog', { name: 'example.md' }).getByText('First line Second line Third line', { exact: true }).waitFor();
+    assert.equal(previewedFile?.path, 'notes/example.md');
+    assert.equal(previewedFile?.providerId, 'pi');
+    await page.keyboard.press('Escape');
+    await page.locator('[role=dialog]').waitFor({ state: 'hidden' });
+    assert.equal(libraryRequests, 0);
     await page.screenshot({ path: testInfo.outputPath('sidebar-files.png') });
     await switchPanel('Reminders');
     await panelBody.getByText('Check sidebar').waitFor();
@@ -388,16 +411,36 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     await page.screenshot({ path: testInfo.outputPath('sidebar-phone.png') });
     await page.keyboard.press('Escape');
     await panelBody.waitFor({ state: 'detached' });
+    await checkExtensionPosition();
     await page.setViewportSize({ width: 1440, height: 900 });
+    emptyWorkspace = true;
     await togglePanel.click();
-    await panelBody.waitFor();
+    await panelBody.getByRole('button', { name: 'Refresh file tree' }).click();
+    await panelBody.getByText('This folder is empty').waitFor();
+    emptyWorkspace = false;
+    largeWorkspace = true;
+    await panelBody.getByRole('button', { name: 'Refresh file tree' }).click();
+    await panelBody.getByText('file-0', { exact: true }).waitFor();
+    assert(await panelBody.getByRole('treeitem').count() < 40);
+    await panelBody.locator('.chat-tree-scroll').evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await panelBody.getByText('file-999', { exact: true }).waitFor();
+    await togglePanel.click();
+    await togglePanel.click();
+    await panelBody.getByText('file-999', { exact: true }).waitFor();
+    largeWorkspace = false;
+    await panelBody.getByRole('button', { name: 'Refresh file tree' }).click();
+    await panelBody.getByText('notes', { exact: true }).waitFor();
+    await switchPanel('Reminders');
+    await panelBody.getByText('Check sidebar').waitFor();
     inlineMode = 'inactive';
     for (const stream of eventStreams) stream.enqueue(encoder.encode('data: {"type":"system.invalidate","scopes":["pages"]}\n\n'));
     await page.waitForFunction(() => !document.querySelector('.mermaid-view') && document.querySelector('.chat-thread pre')?.textContent?.includes('graph TD')).catch(async error => {
       throw new Error(`Inline disable did not restore source: ${await page.$$eval('.chat-thread pre, .mermaid-view', nodes => nodes.map(node => node.textContent?.slice(0, 45)).join('|'))}`, { cause: error });
     });
     await panelBody.waitFor({ state: 'detached' });
-    assert.equal(await togglePanel.count(), 0);
+    await togglePanel.click();
+    await panelBody.getByText('notes', { exact: true }).waitFor();
+    await togglePanel.click();
     for (const mode of ['broken', 'conflict'] as const) {
       inlineMode = mode;
       await Promise.all([
@@ -430,6 +473,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       await trigger.click();
       await page.getByRole('dialog', { name: 'Extensions' }).locator('.workspace-panel-body').waitFor();
       assert.equal(await page.locator('.workspace-panel').count(), 0);
+      await panelBody.getByText(side === 'true' ? 'notes' : 'Choose a working directory to browse files.', { exact: true }).waitFor();
       if (side === 'true') await page.screenshot({ path: testInfo.outputPath('split-extensions.png') });
       await page.keyboard.press('Escape');
       await panelBody.waitFor({ state: 'detached' });
@@ -462,6 +506,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       assert(tabHeight <= 40, `compact tab strip (${tabHeight})`);
       assert(headerGeo.scrollerTop - tabHeight <= (width < 768 ? 80 : 50), `compact workspace header (${headerGeo.scrollerTop - tabHeight})`);
       assert(headerGeo.sameRow && headerGeo.noOverlap, `header title and shell actions share single row without overlap at ${width}×${height}`);
+      await checkExtensionPosition();
       assert(headerGeo.titleWidth >= 80, `task actions leave room for the conversation title at ${width}×${height}`);
       if (width === 1440) assert(headerGeo.columnWidth > 840, `wide adaptive chat column (${headerGeo.columnWidth} > 840)`);
       if (width >= 768) {

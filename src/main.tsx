@@ -214,8 +214,8 @@ function App() {
   const deps = useMemo<Deps | null>(() => activePage && pageInstance ? { ...registeredDeps(activePage, request, navigate),
     ...(selected && { route: registeredRoute(new URL(location, window.location.origin), pageRoot, navigate) }),
     openSettings: () => setSettingsLocation(pageInstance),
-    renderSidebar: activePage.layout === "workspace" && sidebars?.length ? options =>
-      <WorkspaceSidebar {...options} panels={sidebars} pages={pages} deps={page => registeredDeps(page, request, navigate)} /> : undefined,
+    renderSidebar: activePage.layout === "workspace" && (sidebars?.length || activePage.module === "chat") ? options =>
+      <WorkspaceSidebar {...options} panels={sidebars ?? []} pages={pages} deps={page => registeredDeps(page, request, navigate)} /> : undefined,
     openModal: request => setModal({ origin: pageInstance, request }),
     closeModal: () => setModal(null),
     ...(activePage.module === "chat" && {
