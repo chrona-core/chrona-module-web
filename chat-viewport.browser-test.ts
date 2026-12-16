@@ -295,6 +295,28 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     assert(rail && rail.width === 56 && sidebar && sidebar.width >= 224 && sidebar.width <= 280);
     assert(thread && composer && thread.width <= 864 && Math.abs(thread.x - composer.x) <= 1);
     await page.screenshot({ path: testInfo.outputPath('short-desktop.png') });
+    const listPane = page.locator('.workspace-sidebar');
+    const resize = page.locator('.chat-rail-resize');
+    const grip = (await resize.boundingBox())!;
+    await page.mouse.move(grip.x + 4, grip.y + 80);
+    await page.mouse.down(); await page.mouse.move(grip.x + 56, grip.y + 80); await page.mouse.up();
+    assert.equal((await listPane.boundingBox())?.width, 300);
+    await resize.dblclick();
+    assert.equal((await listPane.boundingBox())?.width, 248);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await listPane.waitFor({ state: 'hidden' });
+    const main = page.locator('.chat-main');
+    const bounds = await main.boundingBox();
+    await page.locator('.chat-sidebar-toggle').hover();
+    await listPane.waitFor({ timeout: 2500 });
+    assert.deepEqual(await main.boundingBox(), bounds);
+    await page.keyboard.press('Escape');
+    await listPane.waitFor({ state: 'hidden' });
+    await page.locator('.rail-toggle').hover();
+    await page.locator('[data-preview="true"] .shell-rail').waitFor({ timeout: 2500 });
+    assert.deepEqual(await main.boundingBox(), bounds);
+    await page.keyboard.press('Escape');
+    await page.mouse.move(600, 380);
     await page.setViewportSize({ width: 1440, height: 900 });
     inlineMode = 'review';
     await page.reload();
@@ -518,7 +540,11 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       await inspector.getByRole('button', { name: approval }).click();
       const returnButton = page.getByRole('button', { name: /Back to parent conversation|返回父对话/ });
       await returnButton.waitFor();
-      if (width >= 1024) await page.locator('.workspace-sidebar li[data-run-state="waiting"]').filter({ hasText: 'Long conversation' }).waitFor();
+      if (width >= 1024) {
+        if (!await listPane.isVisible()) await page.click('.chat-sidebar-toggle');
+        await listPane.locator('li[data-run-state="waiting"]').filter({ hasText: 'Long conversation' }).waitFor();
+        if (await page.locator('.chat-layout[data-peek="true"]').count()) await page.keyboard.press('Escape');
+      }
       await returnButton.click();
       await taskHeader.getByRole('button', { name: approval }).waitFor();
     }
@@ -605,6 +631,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
         }), `long draft composer fits ${width}×${height} ${lang} ${theme}`);
         await welcomeDraft.clear();
         if (width < 768) await page.click('.chat-mobile-toggle');
+        else if (width < 1280) await page.click('.chat-sidebar-toggle');
         const sidebar = width < 768 ? '.chat-sidebar-sheet .chat-sidebar' : '.workspace-sidebar .chat-sidebar';
         await page.waitForSelector(`${sidebar} .chat-project summary`, { state: "visible" });
         // Verify group ordering: Pinned -> Projects -> Channels -> Recent, item height >= 38px, and runState dots
@@ -660,10 +687,14 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
         await page.waitForSelector(`${sidebar} .chat-project summary`, { state: "attached" });
         if (width < 768) await page.click(`.chat-sidebar-sheet button[aria-label="${en ? 'Close conversation list' : '关闭会话列表'}"]`);
         else {
+          if (width < 1280) await page.keyboard.press('Escape');
+          else await page.click('.chat-sidebar-toggle');
+          await page.waitForSelector('.renderer-workspace.sidebar-closed', { state: 'attached' });
           await page.click('.chat-sidebar-toggle');
-          await page.waitForSelector('.renderer-workspace.sidebar-closed', { state: "attached" });
-          await page.click('.chat-sidebar-toggle');
-          await page.waitForSelector('.renderer-workspace.sidebar-open', { state: "attached" });
+          await page.waitForSelector('.renderer-workspace.sidebar-open', { state: 'attached' });
+          await page.locator('.workspace-sidebar .chat-sidebar-top button[aria-label="' + (en ? 'Sidebar display' : '侧边栏显示方式') + '"]').click();
+          await page.getByRole('menuitem', { name: /自动|Automatic/ }).click();
+          await page.locator('.chat-layout[data-peek="false"]').waitFor();
         }
         await page.click('.chat-model-button');
         await page.waitForFunction(() => [...document.querySelectorAll('.ui-picker-group-label')].some(label => label.textContent?.includes('Anthropic')));

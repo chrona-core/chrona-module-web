@@ -1384,9 +1384,19 @@ for (const viewport of viewports) {
       await expect(thread(page).getByText(streamText(75), { exact: true })).toBeVisible();
       const scroller = page.locator(".chat-scroller .renderer-scroll-area");
       const gap = () => scroller.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
+      // The initial 75 words may fit on desktop. Constrain the reading area until the next chunk.
+      await scroller.evaluate(el => { el.style.maxHeight = '100px'; });
+      await expect.poll(() => scroller.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(50);
+      await expect.poll(gap).toBeLessThanOrEqual(2);
+      await scroller.evaluate(el => { el.scrollTop = 10; });
+      await expect(page.locator('.chat-progress-jump')).toBeVisible();
+      await scroller.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await expect(page.locator('.chat-progress-jump')).toBeHidden();
       stream.appendOffline.resolve();
       await stream.appended.promise;
       await expect(thread(page).getByText(streamText(325), { exact: true })).toHaveCount(1, { timeout: 12_000 });
+      await expect.poll(gap).toBeLessThanOrEqual(2);
+      await scroller.evaluate(el => { el.style.maxHeight = ''; });
       await expect.poll(() => scroller.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(50);
       await expect.poll(gap).toBeLessThanOrEqual(2);
       await scroller.evaluate(el => { el.scrollTop = 10; });
@@ -1626,10 +1636,11 @@ for (const viewport of viewports) {
           expect((await reconnected).headers()["content-type"]).toContain("text/event-stream");
           const mobile = viewport.width < 768;
           if (mobile) await page.locator(".chat-mobile-toggle").click();
+          else if (viewport.width < 1280) await page.locator(".chat-sidebar-toggle").click();
           await catalogStarted.promise;
           const sidebar = page.locator(mobile ? ".chat-sidebar-sheet" : ".workspace-sidebar");
           await expect(sidebar.locator(".chat-project summary").getByText(project, { exact: true })).toBeVisible();
-          if (mobile) await page.keyboard.press("Escape");
+          if (viewport.width < 1280) await page.keyboard.press("Escape");
         } finally {
           releaseCatalog.resolve();
         }

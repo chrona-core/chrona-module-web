@@ -80,6 +80,20 @@ export function setupWorkspaceTest(element: HTMLElement) {
       assert(view.scrollHeight - view.clientHeight - view.scrollTop <= 2, "jump follows newest content");
       snapshot = { revision: 3, messages: [...snapshot.messages, { id: "new-2", author: "助手", body: "已完成验证，等待下一步。" }] };
       await poll(); assert(view.scrollHeight - view.clientHeight - view.scrollTop <= 2, "poll follows new content only from the bottom");
+      view.scrollTop -= 24; await settle();
+      // Scroll delivery can lag behind the next streaming DOM update.
+      const body = view.querySelector<HTMLElement>(".renderer-scroll-content")!;
+      view.scrollTop = view.scrollHeight;
+      const chunk = document.createElement("div");
+      chunk.style.height = "120px"; body.append(chunk);
+      await settle();
+      assert(view.scrollHeight - view.clientHeight - view.scrollTop <= 2, "manual return follows growth in the same frame");
+      chunk.style.height = "200px"; await settle();
+      assert(view.scrollHeight - view.clientHeight - view.scrollTop <= 2, "subsequent growth stays pinned");
+      view.scrollTop -= 24; chunk.style.height = "240px"; await settle();
+      assert(view.scrollHeight - view.clientHeight - view.scrollTop >= 60, "upward scroll wins over simultaneous growth");
+      view.scrollTop = view.scrollHeight; await settle();
+      chunk.remove(); await settle();
       const details = element.querySelector("details")!; details.open = false; await poll();
       assert(!details.open, "poll preserves user-collapsed details"); details.open = true;
       const choice = element.querySelector<HTMLButtonElement>('.renderer-action-option:not([disabled]):not([aria-pressed="true"])')!;

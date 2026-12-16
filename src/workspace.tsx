@@ -108,7 +108,7 @@ export type ScrollAreaProps = {
 export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
   const t = useTranslation();
   const viewport = useRef<HTMLDivElement>(null), content = useRef<HTMLDivElement>(null);
-  const saved = useRef({ top: props.initialScrollTop ?? 0, pinned: !!props.follow && props.initialScrollTop === undefined, height: 0 });
+  const saved = useRef({ top: props.initialScrollTop ?? 0, pinned: !!props.follow && props.initialScrollTop === undefined, height: 0, bottom: 0 });
   const leave = useRef(props.onLeave);
   useLayoutEffect(() => { leave.current = props.onLeave; });
   useLayoutEffect(() => () => {
@@ -117,6 +117,15 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
   }, []);
   const [unread, setUnread] = useState(false);
   const [restored, setRestored] = useState(props.initialScrollTop !== undefined);
+  function recordScroll(view: HTMLElement) {
+    const state = saved.current;
+    const bottom = view.scrollHeight - view.clientHeight;
+    // The next chunk can arrive between dragging to the old end and scroll delivery.
+    const reachedPreviousEnd = view.scrollTop > state.top && view.scrollTop >= state.bottom - 1;
+    state.pinned = bottom - view.scrollTop <= 1 || reachedPreviousEnd;
+    state.top = view.scrollTop;
+    if (state.pinned) { setUnread(false); setRestored(false); }
+  }
   const key = useRef(props.contentKey);
   useLayoutEffect(() => {
     if (props.follow && !saved.current.pinned && key.current !== undefined && props.contentKey !== key.current) setUnread(true);
@@ -129,7 +138,11 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
       if (!view.clientHeight) return;
       const previous = saved.current;
       const height = body.scrollHeight;
-      const target = props.follow && previous.pinned ? view.scrollHeight - view.clientHeight : previous.top;
+      const bottom = view.scrollHeight - view.clientHeight;
+      // ResizeObserver can run first. Ignore offsets clamped by a shrinking pane.
+      if (props.follow && previous.height && view.scrollTop !== previous.top && previous.top <= bottom) recordScroll(view);
+      previous.bottom = bottom;
+      const target = props.follow && previous.pinned ? bottom : previous.top;
       if (view.scrollTop !== target) view.scrollTop = target;
       if (key.current === undefined && props.follow && !previous.pinned && previous.height && height !== previous.height) setUnread(true);
       // A loading placeholder can clamp a restored offset before the messages arrive.
@@ -137,7 +150,7 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
       previous.height = height;
     };
     update();
-    const observer = new ResizeObserver(update); observer.observe(body); observer.observe(view);
+    const observer = new ResizeObserver(update); observer.observe(body, { box: "border-box" }); observer.observe(view);
     return () => observer.disconnect();
   }, [props.follow]);
   const follow = () => {
@@ -149,10 +162,8 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
       const view = viewport.current!;
       // A resize can hide the mobile pane; retain both its offset and follow preference.
       if (!view.clientHeight) return;
-      saved.current.top = view.scrollTop;
-      // Only tolerate rounding of fractional scroll offsets, not an intentional upward scroll.
-      saved.current.pinned = view.scrollHeight - view.clientHeight - view.scrollTop <= 1;
-      if (saved.current.pinned) { setUnread(false); setRestored(false); }
+      // A scroll event queued by our own previous bottom write can arrive after more output.
+      if (!saved.current.pinned || view.scrollTop !== saved.current.top) recordScroll(view);
     }}><div ref={content} className="renderer-scroll-content">{children}</div></div>
     {props.follow && (unread || restored) ? <Button variant="outline" type="button" className="scroll-new-content" onClick={follow}>{t(unread ? "有新内容 · 跳到最新" : "跳到最新")}</Button> : null}
   </div>;

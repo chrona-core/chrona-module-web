@@ -607,6 +607,11 @@ test('[CHAT-084] right question and left send keep separate targets across resiz
   const right = page.locator('.chat-layout[data-side=true]');
   const left = page.locator('.chat-layout[data-side=false]');
   await expect(right.locator('.composer-input textarea')).toHaveValue('keep right');
+  await expect(left.locator('.workspace-sidebar')).toBeHidden();
+  await left.locator('.chat-sidebar-toggle').click();
+  await expect(left.locator('.workspace-sidebar')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(left.locator('.workspace-sidebar')).toBeHidden();
   await left.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(left.getByText(siblingText, { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 1024, height: 768 });

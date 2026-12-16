@@ -159,7 +159,13 @@
 .shell-mobile { display: none; }
 @media (min-width: 768px) { .shell-actions .shell-mobile-search { display: none; } }
 .shell-loading { padding: 24px; color: var(--muted); font-size: 13.5px; }
-.rail-toggle { margin-block-start: 6px; }
+.rail-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-block-start: 6px; }
+.web-shell-app[data-preview="true"] { --rail-width: 56px; }
+.web-shell-app[data-preview="true"] .shell-rail { inline-size: 212px; z-index: 12; box-shadow: var(--panel-shadow); }
+@media (prefers-reduced-motion: no-preference) {
+  .web-shell-app[data-preview="true"] .shell-rail { animation: rail-appear 160ms ease-out; }
+}
+@keyframes rail-appear { from { opacity: .8; transform: translateX(-6px); } }
 .shell-pinned { display: grid; gap: 2px; margin-block-start: 10px; padding-block-start: 8px; border-block-start: 1px solid var(--border-subtle); }
 .shell-pinned-label { margin: 0; padding: 2px 10px 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
 .shell-pinned ul, .shell-pin-dialog ul { list-style: none; margin: 0; padding: 0; }
@@ -180,12 +186,7 @@
 .web-shell-app[data-compact="true"] :is(.shell-brand, .shell-nav a, .shell-pin-add) span { clip-path: inset(50%); position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; }
 .web-shell-app[data-compact="true"] :is(.shell-pinned-label, .shell-pin-manage) { display: none; }
 .web-shell-app[data-compact="true"] :is(.shell-brand, .shell-nav a, .shell-pin-add) { justify-content: center; padding-inline: 0; }
-@media (min-width: 768px) and (max-width: 1120px) {
-  .web-shell-app:not([data-expanded="true"]) { --rail-width: 56px; }
-  .web-shell-app:not([data-expanded="true"]) :is(.shell-brand, .shell-nav a, .shell-pin-add) span { clip-path: inset(50%); position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; }
-  .web-shell-app:not([data-expanded="true"]) :is(.shell-pinned-label, .shell-pin-manage) { display: none; }
-  .web-shell-app:not([data-expanded="true"]) :is(.shell-brand, .shell-nav a, .shell-pin-add) { justify-content: center; padding-inline: 0; }
-}
+
 @media (max-width: 767px) {
   .web-shell-app { --shell-header-height: 48px; display: block; padding-block-end: calc(56px + env(safe-area-inset-bottom)); }
   .shell-header { min-height: 48px; }

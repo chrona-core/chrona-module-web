@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Search, CircleUser, House, Grid2X2, MessageCircle, Settings2, PanelLeftClose, PanelLeftOpen, Monitor, Moon, Sun, Cpu } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Ellipsis, Search, CircleUser, House, Grid2X2, MessageCircle, Settings2, PanelLeftClose, PanelLeftOpen, Monitor, Moon, Sun, Cpu } from "lucide-react";
 import { Menu } from "@base-ui/react/menu";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { Button, ControlInput } from "./controls";
@@ -114,26 +114,51 @@ export function AppShell({ authenticated, path, pageTitle, pageActions, layout, 
     window.addEventListener("keydown", openSearch);
     return () => window.removeEventListener("keydown", openSearch);
   }, [authenticated]);
-  const [tabletExpanded, setTabletExpanded] = useState(false);
+  const [narrow, setNarrow] = useState(() => matchMedia('(max-width: 1120px)').matches);
+  const [preview, setPreview] = useState(false);
+  const rail = useRef<HTMLElement>(null);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    const media = matchMedia('(max-width: 1120px)');
+    const update = () => setNarrow(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
   const [pinDialogOpen, setPinDialogOpen] = useState(false);
   const current = activeNavigation(path);
-  const compact = railPreference === null ? current === "/chat" : railPreference === "true";
+  const compact = railPreference === null ? current === "/chat" || narrow : railPreference === "true";
   const title = mobileNavigation.find(item => item.href === current)?.label ?? "系统与活动";
   const context = pageTitle ? `${t("应用")} / ${pageTitle}` : path.startsWith("/modules/") || path === "/settings/providers" ? t(title) : "";
   useEffect(() => { document.title = authenticated ? `${pageTitle ?? t(title)} · Chrona` : "Chrona"; }, [authenticated, pageTitle, title, t]);
-  const toggleRail = () => {
-    if (window.matchMedia("(min-width: 768px) and (max-width: 1120px)").matches) {
-      setTabletExpanded(prev => !prev);
-      return;
+  function dismiss() { clearTimeout(timer.current); setPreview(false); }
+  useEffect(() => { dismiss(); return () => clearTimeout(timer.current); }, [path, compact, narrow]);
+  useEffect(() => {
+    if (!preview) return;
+    function outside(event: Event) {
+      const target = event.target as Element;
+      if (!rail.current?.contains(target) && !target.closest('[role=menu], [data-base-ui-portal]')) dismiss();
     }
-    const next = !compact;
-    try { localStorage.setItem("chrona.navCollapsed", String(next)); }
-    catch (error) { console.error(JSON.stringify({ component: "web", event: "rail_save_failed", error: String(error) })); }
-    setRailPreference(String(next));
-  };
-  return <div className={authenticated ? "web-shell-app" : "web-shell-login"} data-compact={compact && !tabletExpanded} data-expanded={tabletExpanded ? "true" : undefined} data-layout={layout}>
+    function escape(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('[role=menu]')) dismiss();
+    }
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); };
+  }, [preview]);
+  function chooseRail(value: string | null) {
+    dismiss(); setRailPreference(value);
+    try { if (value === null) localStorage.removeItem('chrona.navCollapsed'); else localStorage.setItem('chrona.navCollapsed', value); }
+    catch (error) { console.error(JSON.stringify({ component: 'web', event: 'rail_save_failed', error: String(error) })); }
+  }
+  return <div className={authenticated ? "web-shell-app" : "web-shell-login"} data-compact={compact && !preview} data-preview={compact && preview} data-layout={layout}>
     <a className="shell-skip" href="#main">{t("跳到正文")}</a>
-    {authenticated && <aside className="shell-rail">
+    {authenticated && <aside className="shell-rail" ref={rail} onPointerEnter={() => clearTimeout(timer.current)}
+      onPointerLeave={() => {
+        clearTimeout(timer.current);
+        if (preview) timer.current = window.setTimeout(() => {
+          if (!rail.current?.matches(':focus-within') && !rail.current?.querySelector('[data-popup-open]')) dismiss();
+        }, 350);
+      }} onClick={event => { if ((event.target as Element).closest('a')) dismiss(); }}>
       <a className="shell-brand" href="/" aria-label="Chrona"><House size={18} aria-hidden="true" /><span>Chrona</span></a>
       <Tooltip.Provider delay={300}><nav className="shell-nav" aria-label={t("主导航")}>
         <button type="button" className="shell-pin-add" aria-label={t("搜索应用和设置")} title={t("搜索应用和设置") + " (Ctrl/⌘ K)"} onClick={() => setFinding(true)}><Search size={17} /><span>{t("搜索应用和设置")}</span></button>
@@ -144,7 +169,22 @@ export function AppShell({ authenticated, path, pageTitle, pageActions, layout, 
           <RailLink href="/settings" label={t("设置")} Icon={Settings2} current={current === "/settings"} />
         </div>
       </nav></Tooltip.Provider>
-      <Button className="rail-toggle" variant="ghost" size="icon" aria-label={t(compact && !tabletExpanded ? "展开导航" : "收起导航")} onClick={toggleRail}>{compact && !tabletExpanded ? <PanelLeftOpen size={16} strokeWidth={1.5} /> : <PanelLeftClose size={16} strokeWidth={1.5} />}</Button>
+      <div className="rail-controls">
+        <Button className="rail-toggle" variant="ghost" size="icon" aria-expanded={!compact || preview} aria-label={t(compact ? "展开导航" : "收起导航")}
+          onPointerEnter={event => {
+            if (compact && event.pointerType === 'mouse' && matchMedia('(hover: hover)').matches) timer.current = window.setTimeout(() => setPreview(true), 250);
+          }} onPointerLeave={() => { if (!preview) clearTimeout(timer.current); }}
+          onClick={() => { if (compact && !preview && matchMedia('(hover: none)').matches) setPreview(true); else chooseRail(String(!compact)); }}>
+          {compact ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+        </Button>
+        <Menu.Root><Menu.Trigger className="ui-button" data-variant="ghost" data-size="icon-sm" aria-label={t('导航显示方式')} title={t('导航显示方式')}><Ellipsis size={16} /></Menu.Trigger>
+          <Menu.Portal><Menu.Positioner className="ui-menu-position" sideOffset={6}><Menu.Popup className="shell-menu">
+            {([null, 'false', 'true'] as const).map(value => <Menu.Item key={String(value)} onClick={() => chooseRail(value)}>
+              {railPreference === value && '✓ '}{t(value === null ? '自动' : value === 'false' ? '始终展开' : '始终收起')}
+            </Menu.Item>)}
+          </Menu.Popup></Menu.Positioner></Menu.Portal>
+        </Menu.Root>
+      </div>
     </aside>}
     <header className="shell-header">
       <span className="shell-title">{authenticated ? context : "Chrona"}</span>
