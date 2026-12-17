@@ -25,6 +25,7 @@ export function systemCall(host: SystemHost) {
     "detail-activity": args => host.web(`/activity?module=${encodeURIComponent(String(args.module))}`).then(result => (result as { items: unknown[] }).items),
     diagnostics: args => host.web(`/modules/${id(args)}/diagnostics`).then(result => { const view = (result as unknown[])[0]; if (!view) throw new Error(t("没有诊断记录")); return { view }; }).catch((error: Error) => ({ failure: error.message })),
     "module-disable": args => post(`/modules/${id(args)}/disable`, {}),
+    "module-register": args => post(`/modules/${id(args)}/register`, { hash: args.hash }),
     "module-enable": args => post(`/modules/${id(args)}/enable`, {}),
     "module-remove": args => post(`/modules/${id(args)}/remove`, {}),
     settings: () => host.web("/settings"),

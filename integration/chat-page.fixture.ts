@@ -3,7 +3,7 @@ import { expect } from "../browser-test.fixture";
 import { model, password, setupKey } from "./chat-recovery.fixture";
 
 export const composer = (page: Page) => page.locator(".chat-composer textarea");
-export const thread = (page: Page) => page.locator(".chat-thread");
+export const thread = (page: Page) => page.locator(".chat-scroller .chat-thread");
 export const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
 export async function readJson<T>(response: APIResponse): Promise<T> {

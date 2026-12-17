@@ -1,6 +1,7 @@
 import { Component, createElement, lazy, Suspense, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import type { Page } from "./registered-page";
 import { Button } from "./controls";
+import { diagnosticsHref } from "./system/module-status";
 import { translate as t } from "./locale";
 
 const components = new Map<string, ComponentType>();
@@ -54,7 +55,7 @@ function pageComponent(page: Page, attempt: number) {
 export function PageSkeleton({ layout }: { layout?: Page["layout"] }) {
   return <div className="page-skeleton" data-layout={layout} role="status"><span>{t("正在读取应用页面……")}</span><i /><i /><i /></div>;
 }
-export class ModuleErrorBoundary extends Component<{ page: Page; children: (attempt: number) => ReactNode; fallback?: ReactNode }, { error: Error | null; attempt: number }> {
+export class ModuleErrorBoundary extends Component<{ page: Page; recover?: (retry: () => void) => ReactNode; children: (attempt: number) => ReactNode; fallback?: ReactNode }, { error: Error | null; attempt: number }> {
   state = { error: null, attempt: 0 };
   static getDerivedStateFromError(error: Error) { return { error }; }
   componentDidCatch(error: Error) {
@@ -62,10 +63,11 @@ export class ModuleErrorBoundary extends Component<{ page: Page; children: (atte
   }
   render() {
     if (this.state.error && this.props.fallback !== undefined) return this.props.fallback;
+    if (this.state.error && this.props.recover) return this.props.recover(() => this.setState(state => ({ error: null, attempt: state.attempt + 1 })));
     if (this.state.error) return <section className="ui-card" role="alert">
       <h2>{t("页面暂时无法打开")}</h2><p>{this.props.page.title}</p>
       <div className="row"><Button onClick={() => this.setState(state => ({ error: null, attempt: state.attempt + 1 }))}>{t("重试加载页面")}</Button>
-        <a href={`/modules/${encodeURIComponent(this.props.page.moduleId)}`}>{t("查看应用状态")}</a></div>
+        <a href={diagnosticsHref(this.props.page.moduleId)}>{t("查看诊断")}</a></div>
     </section>;
     return this.props.children(this.state.attempt);
   }

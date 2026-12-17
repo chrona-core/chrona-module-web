@@ -3,6 +3,7 @@ import { useTranslation } from "../locale";
 import { TodayPage } from "./today";
 import { LoginPage, type LoginMode } from "./login";
 import { Activity } from "./activity";
+import { ModuleStatusPage } from "./module-status-page";
 import { AppsPage, type AppsTab } from "./apps";
 import { ProviderSettings, Settings } from "./settings";
 import { Detail, type DetailRoute } from "./detail";
@@ -10,7 +11,7 @@ import { Onboarding } from "./onboarding";
 
 import { Card } from "../ui";
 export type SystemParams =
-  | { name: "today" | "settings" | "system-apps" | "onboarding" }
+  | { name: "today" | "module-status" | "settings" | "system-apps" | "onboarding" }
   | { name: "apps"; tab?: AppsTab; home?: ReactNode }
   | { name: "providers"; provider: string | null; onboarding?: boolean }
   | { name: "login"; message?: string; messageValues?: Record<string, unknown>; mode?: LoginMode }
@@ -24,6 +25,8 @@ export function SystemPage({ params }: { params: SystemParams }) {
       return <TodayPage />;
     case "onboarding":
       return <Onboarding />;
+    case "module-status":
+      return <ModuleStatusPage />;
     case "apps":
       return <AppsPage tab={params.tab} home={params.home} />;
     case "system-apps":

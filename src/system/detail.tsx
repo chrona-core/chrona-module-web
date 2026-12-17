@@ -10,7 +10,7 @@ import {
   pagesForApp,
   type RegisteredPage,
 } from "./registered-pages";
-import { runtimeText } from "./text";
+import { moduleStatus, diagnosticsHref } from "./module-status";
 import { DiagnosticsPanel } from "./diagnostics";
 import { ActivityList, type ActivityItem } from "./activity";
 import { toolLabel, type App, type Overview, type Tool } from "./detail-types";
@@ -73,9 +73,10 @@ function AppOverview({ app, pages }: { app: App; pages?: RegisteredPage[] }) {
   const StatusIcon = paused ? Play : Pause;
   return <div className="app-management-overview">
     <div className="app-management-summary">
-      <div><strong>{statuses[app.status] ?? app.status}</strong><span>{app.origin === "kernel" ? t("内置") : t("外置")} · {runtimeText(app.health)}</span></div>
+      <div><strong>{statuses[app.status] ?? app.status}</strong><span>{app.origin === "kernel" ? t("内置") : t("外置")} · {moduleStatus(app).label}</span></div>
       <div><strong>{t("当前版本")}</strong><code>{app.activeHash?.slice(0, 8) || t("无")}</code></div>
     </div>
+    <a className="app-management-link" href={diagnosticsHref(app.id)}>{t("运行时间线")}<ArrowUpRight size={16} aria-hidden="true" /></a>
     {app.origin === "kernel" && !app.capabilities.update && <p className="muted">{t("受保护模块，代码随 Chrona 发版更新；可查看状态、工具合同和诊断。")}</p>}
     {app.description && <p className="muted">{app.description}</p>}
     {launchers.length > 0 && <div className="row">
@@ -135,7 +136,7 @@ function Versions({ app }: { app: App }) {
 function Advanced({ app }: { app: App }) {
   const t = useTranslation();
   return <Stack>
-    <DiagnosticsPanel id={app.id} name={app.name} />
+    <DiagnosticsPanel app={app} />
     <Disclosure title={t("工具契约")}><Contracts name={app.name} system={false} /></Disclosure>
     <Disclosure title={t("版本与回滚")}><Versions app={app} /></Disclosure>
   </Stack>;
@@ -206,11 +207,11 @@ export function Detail({ route, system = false, overlay }: {
   const overview = useQuery<Overview>("overview", { id: route.id }, 5),
     pages = useQuery<RegisteredPage[]>("pages", {}, 5, !system);
   const view = overview.data, app = view?.app;
-  const settings = useModuleSettings(route.id, !system && !!app);
+  const settings = useModuleSettings(route.id, !system && !!app && route.tab !== "tools");
   if (view && !system && !app) return <Card title={t("应用")}><p role="alert">{t("没有这个应用")}</p></Card>;
   const selected = selectedTab(route.tab, system, system ? route.session : "");
   const tabs = system ? SYSTEM_TABS : APP_TABS.filter(([key]) => {
-    if (key === "settings") return !!settings.data?.supported || !!settings.data?.credentials.length || selected === "settings" && !settings.data;
+    if (key === "settings") return selected === "tools" || !!settings.data?.supported || !!settings.data?.credentials.length || selected === "settings" && !settings.data;
     return true;
   });
   const tab = tabs.some(([key]) => key === selected) ? selected : "overview";

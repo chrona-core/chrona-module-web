@@ -6,7 +6,7 @@ import { createScriptSandbox } from "../Chrona/packages/host/src/runtime/script-
 
 // Real Web HTTP routes and SDK test peer; stubs never reach a model, database or remote service.
 describe("[WEB-001] bootstrap, [WEB-009] Today, [WEB-012] Recent Chat, [WEB-013] approvals, [WEB-014] activity, [WEB-016] tools, [WEB-027] page ownership, [WEB-028] catalog, [WEB-032] page assets, [WEB-035] file preview selection, [WEB-036] file preview content, [WEB-037] SSE, [WEB-038] static assets", () => {
-  test("[WEB-020] [WEB-021] Web routes owner requests through the SDK and rejects retired chat endpoints", async () => {
+  test("[WEB-075] [WEB-074] [WEB-020] [WEB-021] Web routes owner requests through the SDK and rejects retired chat endpoints", async () => {
     const root = await mkdtemp(join(tmpdir(), "chrona-entry-api-"));
     try {
       const dataDir = join(root, "data"), contentDir = join(root, "content"); await mkdir(dataDir); await mkdir(contentDir);

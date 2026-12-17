@@ -2,6 +2,142 @@ import { additiveInlineSlots } from "./extension-slots";
 import { viewports } from "./browser-test.fixture";
 import { expect, test } from "./registered-page-browser.fixture";
 
+test("[WEB-075] [WEB-074] app status separates process and failed capabilities across locales and viewports", async ({ page, workbenchOrigin }, info) => {
+  const at = "2026-12-16T11:57:49Z";
+  const failure = { tool: "settings", code: "forbidden", at, activationId: null, hash: "chat-version" };
+  const health = { observedAt: at, runtime: { state: "running" }, lifecycle: "testing", recentCallFailures: [failure] };
+  await page.route("**/api/web/modules", route => route.fulfill({ json: [
+    { id: "chat-id", name: "chat", status: "active", activeHash: "chat-version", health },
+    { id: "files-id", name: "files", status: "active", activeHash: "files-version", health: { runtime: { state: "idle" } } },
+  ] }));
+  let requested = false;
+  await page.route("**/api/web/modules/chat-id/register", route => {
+    expect(route.request().postDataJSON()).toEqual({ hash: "chat-version" });
+    requested = true;
+    return route.fulfill({ json: { requested } });
+  });
+  await page.route("**/api/web/modules/chat-id/diagnostics", route => route.fulfill({ json: [{ ...health, configuredStatus: "active",
+    registration: { state: requested ? "ready" : "failed", at, attempts: 1 },
+    incidents: [], evolution: [], activeHash: "chat-version" }] }));
+  await page.goto(workbenchOrigin + "/apps");
+  await page.locator('input[name="password"]').fill("workbench-password");
+  await page.click('form button[type="submit"]');
+  await page.locator('main a[href="/apps?tab=status"]').click();
+  await expect(page.getByRole("heading", { name: "App status" })).toBeVisible();
+  const url = page.url();
+  for (const viewport of viewports) for (const language of ["en", "zh-CN"]) for (const theme of ["light", "dark"]) {
+    await page.setViewportSize(viewport);
+    await page.evaluate(([lang, mode]) => {
+      localStorage.setItem("chrona.web.language", lang);
+      localStorage.setItem("chrona.theme", mode);
+    }, [language, theme]);
+    await page.goto(url);
+    const zh = language === "zh-CN";
+    const row = page.locator('main .ui-item-main[href*="chat-id"]');
+    await expect(row).toContainText(zh ? "运行中" : "Running");
+    await expect(row).toContainText(zh ? "测试中" : "Testing");
+    await expect(row).toContainText(zh ? "调用被拒绝" : "Call refused");
+    await expect(page.locator("main")).toContainText(zh ? "正常休眠" : "Idle");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath(`status-${viewport.width}-${language}-${theme}.png`) });
+  }
+  await page.getByRole("searchbox").fill("chat");
+  await expect(page.locator("main .ui-item-main")).toHaveCount(1);
+  await page.locator('main .ui-item-main[href*="chat-id"]').click();
+  await expect(page.getByRole("heading", { name: "运行时间线" })).toBeVisible();
+  await expect(page.locator("main")).toContainText("调用被拒绝");
+  await expect(page.locator("main")).toContainText("登记失败");
+  await page.getByRole("button", { name: "重新登记" }).click();
+  await expect(page.locator("main")).toContainText("已登记");
+  expect(requested).toBe(true);
+});
+
+test("[WEB-074] failed reads show shell recovery before an automatic retry succeeds", async ({ page, workbenchOrigin }) => {
+  const release = Promise.withResolvers<void>();
+  let calls = 0;
+  await page.route("**/api/web/call", async route => {
+    if (route.request().postDataJSON().target !== "workbench.list") return route.continue();
+    if (++calls === 1) return route.fulfill({ status: 503, json: { code: "unavailable", message: "temporarily unavailable" } });
+    await release.promise;
+    await route.continue();
+  });
+  await page.goto(workbenchOrigin + "/p/workbench/guide");
+  await page.locator('input[name="password"]').fill("workbench-password");
+  await page.click('form button[type="submit"]');
+  try {
+    await expect(page.getByRole("link", { name: "View diagnostics" })).toBeVisible();
+    await expect(page.locator(".module-recovery")).toContainText("list");
+    await expect.poll(() => calls).toBe(2);
+    await expect(page.locator(".module-recovery")).toContainText("Reconnecting");
+  } finally { release.resolve(); }
+  await expect(page.getByText("Shared React and Query context are active.")).toBeVisible();
+  await expect(page.locator(".module-recovery")).toHaveCount(0);
+});
+
+test("[WEB-075] maintenance survives a failed SSE reconnect and keeps the draft", async ({ page, workbenchOrigin }) => {
+  let connects = 0;
+  const release = Promise.withResolvers<void>();
+  await page.route("**/api/web/events", async route => {
+    if (++connects === 1) return route.fulfill({ contentType: "text/event-stream", body: "retry: 50\nevent: chrona-maintenance\ndata: {}\n\n" });
+    if (connects === 2) return route.fulfill({ status: 503 });
+    await release.promise;
+    await route.continue();
+  });
+  try {
+    await page.goto(workbenchOrigin + "/p/workbench/preferences");
+    await page.locator('input[name="password"]').fill("workbench-password");
+    await page.click('form button[type="submit"]');
+    await page.locator("#wb-name").fill("Unpublished draft");
+    await expect.poll(() => connects, { timeout: 10000 }).toBeGreaterThanOrEqual(3);
+    await expect(page.getByText(/Kernel update in progress/)).toBeVisible();
+    await expect(page.locator("#wb-name")).toHaveValue("Unpublished draft");
+  } finally { release.resolve(); }
+  await expect(page.getByText(/Kernel update in progress/)).toHaveCount(0);
+  await expect(page.locator("#wb-name")).toHaveValue("Unpublished draft");
+});
+
+test("[WEB-074] a registration change keeps unsaved edits until the owner discards them", async ({ page, workbenchOrigin }) => {
+  await page.goto(workbenchOrigin + "/p/workbench/preferences");
+  await page.locator('input[name="password"]').fill("workbench-password");
+  await page.click('form button[type="submit"]');
+  await page.locator("#wb-name").fill("Unpublished draft");
+  await page.route("**/api/web/pages", route => route.fulfill({ json: [] }));
+  const publish = async () => (await page.request.post(workbenchOrigin + "/__workbench/publish?invalidate=pages", { data: {} })).json();
+  await expect.poll(publish).toMatchObject({ result: { subscribers: 1 } });
+  await expect(page.locator(".module-recovery")).toContainText("Save your changes");
+  await expect(page.locator("#wb-name")).toHaveValue("Unpublished draft");
+  await expect(page.getByRole("button", { name: "Reconnect" })).toBeDisabled();
+  await page.locator('.ui-sticky-form-bar button[type="button"]').click();
+  await expect(page.locator("#wb-name")).toHaveCount(0);
+  await page.unroute("**/api/web/pages");
+  await expect(page.locator("#wb-name")).toBeVisible();
+});
+
+test("[WEB-074] persistent settings failure stops automatic retries and leaves manual recovery available", async ({ page, workbenchOrigin }) => {
+  await page.clock.install();
+  let reads = 0;
+  await page.route("**/api/web/modules/workbench-id/settings", route => {
+    reads++;
+    return route.fulfill({ status: 503, json: { code: "unavailable", message: "settings refused" } });
+  });
+  await page.goto(workbenchOrigin + "/p/workbench/guide");
+  await page.locator('input[name="password"]').fill("workbench-password");
+  await page.click('form button[type="submit"]');
+  const notice = page.locator(".module-recovery");
+  await expect(notice).toContainText("Settings");
+  for (const [index, ms] of [2100, 5100, 10100].entries()) {
+    await page.clock.fastForward(ms);
+    await expect.poll(() => reads).toBe(index + 2);
+    await expect(notice).toContainText("Settings");
+  }
+  await page.clock.fastForward(30000);
+  await expect(notice).not.toContainText("automatically");
+  expect(reads).toBe(4);
+  await page.unroute("**/api/web/modules/workbench-id/settings");
+  await notice.getByRole("button", { name: "Reconnect" }).click();
+  await expect(notice).toHaveCount(0);
+});
+
 test("[WEB-032] [WEB-045] registered modules render in the shell, contain asset failures, and ignore a late source after navigation", async ({ page, workbenchOrigin }) => {
   await page.goto(`${workbenchOrigin}/p/workbench/guide`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector('input[name="password"]', { state: "attached" });

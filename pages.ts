@@ -5,13 +5,14 @@ import { parse } from "es-module-lexer/js";
 import { z } from "zod";
 import { inlineReact, pageCustomCssLimit, pageJavascriptLimit, runtimeImports } from "./runtime-map";
 import { additiveInlineSlots, type PageMatch } from "./extension-slots";
+import { isDeepStrictEqual } from "node:util";
 import { createPageResources, pageResources, vendorBundle, vendorJavascriptFile } from "./page-resources";
 export { vendorJavascriptFile } from "./page-resources";
 
 export type Caller = { kind: string; module?: string; moduleId?: string; hash?: string };
 export type ModuleState = { id: string; name: string; status: string; activeHash: string | null };
 type Schema = { properties?: Record<string, unknown>; required?: string[]; [key: string]: unknown };
-export type PageTool = { inputSchema: Schema; moduleId: string; visibility?: readonly string[]; agentCallable?: boolean };
+export type PageTool = { readOnly?: boolean; inputSchema: Schema; moduleId: string; visibility?: readonly string[]; agentCallable?: boolean };
 export type Deps = { dataDir: string; moduleDir?: string; modules: () => Promise<ModuleState[]>; tools: (module: string) => Promise<Map<string, PageTool>>; toolInventory?: () => Promise<(PageTool & { target: string | { moduleId: string; tool: string }; label?: string })[]>; now?: () => Date };
 const slug = z.string().regex(/^[a-z][a-z0-9-]{0,40}$/);
 const pageMatch = z.discriminatedUnion("slot", [
@@ -206,10 +207,16 @@ export function createPages(deps: Deps) {
     const sameVersion = others.filter(page => page.moduleId === identity.moduleId && page.hash === identity.hash);
     if (sameVersion.length >= 20) throw fail("每个应用版本最多 20 个页面");
     const { javascript, css, vendorCss, vendorJavascript, ...metadata } = definition;
-    const page: PageRecord = { ...metadata, ...identity, contracts,
+    const existing = all.find(page => page.moduleId === identity.moduleId && page.hash === identity.hash && page.id === definition.id);
+    const next = { ...metadata, ...identity, contracts,
       resources: await resources.store({ javascript, css, vendorCss, vendorJavascript }),
       keyed: pageToolNames(definition).filter(name => Object.hasOwn(current.get(name)!.inputSchema.properties ?? {}, "request-key")),
-      revision: crypto.randomUUID(), updatedAt: (deps.now?.() ?? new Date()).toISOString() };
+    };
+    owner(caller, await modules());
+    if (existing && isDeepStrictEqual(existing, { ...next, revision: existing.revision, updatedAt: existing.updatedAt })) {
+      return { id: existing.id, revision: existing.revision };
+    }
+    const page: PageRecord = { ...next, revision: crypto.randomUUID(), updatedAt: (deps.now?.() ?? new Date()).toISOString() };
     await save([...others, page]);
     return { id: page.id, revision: page.revision };
   }
@@ -238,14 +245,19 @@ export function createPages(deps: Deps) {
       if (name === "pages") return { items: (await load()).filter(own).map(({ id, title, description, icon, updatedAt }) => ({ id, title, description, icon, updatedAt })) };
       throw fail(`Unknown tool ${name}`, "not_found");
     }); },
+    missing(app: ModuleState, ids: string[]) { return read(async () => {
+      const registered = await load();
+      return ids.filter(id => !registered.some(page => page.id === id && page.moduleId === app.id && page.hash === app.activeHash));
+    }); },
     list(withRevision = false, surface: "page" | "modal" | "inline" = "page", slot?: PageMatch["slot"]) { return read(async () => {
       const states = await modules(), tools = listTools(deps);
       const candidates = (await load()).filter(page => (page.surface ?? "page") === surface && (!slot || page.match?.slot === slot));
       const results = await Promise.allSettled(candidates.map(async page => {
-        try { await validate(page, states, tools); }
+        let current;
+        try { current = await validate(page, states, tools); }
         catch (error) { if ((error as { code?: string }).code === "conflict") return null; throw error; }
         const { resources: { css, vendorCss, vendorJavascript }, contracts, ...metadata } = page;
-        if (withRevision) return { ...metadata, hasStyle: Boolean(css || vendorCss), ...(vendorJavascript && Object.keys(vendorJavascript).length ? { hasVendorJavascript: true } : {}) };
+        if (withRevision) return { ...metadata, reads: page.tools.filter(name => current.get(name)?.readOnly && !page.keyed.includes(name)), hasStyle: Boolean(css || vendorCss), ...(vendorJavascript && Object.keys(vendorJavascript).length ? { hasVendorJavascript: true } : {}) };
         const { module, moduleId, id, title, description, localizations, icon, match, revision } = page;
         return { module, moduleId, id, title, ...(description ? { description } : {}), ...(localizations ? { localizations } : {}), ...(icon ? { icon } : {}),
           ...(match?.slot === "apps.tab" || match?.slot === "apps.home" ? { match, revision } : {}) };
@@ -283,9 +295,11 @@ export async function describeCatalog(options: { sdk?: boolean; moduleDir?: stri
     "Import { buildChronaPage } from \"@chrona/web-ui/build-page\" in build.ts to bundle a default React component wrapped with defineChronaPage. Import UI and data hooks from \"@chrona/web-ui\". The browser import map supplies React, React DOM, Query and icons.",
     "author.template variant:page supplies complete locked sources and workspace shims (.chrona/, bunfig.toml, tsconfig.json) and writes dist/page.js and optional dist/page.css with bun run build.",
     "Keep list rows compact (ItemRow: max 1 inline primary button + RowActionMenu ⋯ for secondary/destructive actions), cap feeds with BoundedList, and collapse healthy/empty states to a single-line StatusBanner.",
+    "Declare register: true and call web.page-set from on('register', ...). Repeat identical registrations safely. Keep initialization and business writes in separate handlers.",
     "Register page-set {id,title,description?,localizations?,icon?,layout,surface?,match?,javascript,css?,vendorCss?,vendorJavascript?,props?,tools?,content?,transfer?} from the active version. Set localizations.en and localizations.zh-CN with optional title and description overrides for launchers. Use the module settings tool for management settings, and verify both themes, both languages, and 1440×900, 1024×768 and 390×844 viewports.",
     "Register surface:inline with match.slot workspace.sidebar for an optional workspace panel. Read host.props.input for the selected context.",
-    "Use match: { slot: 'apps.tab' } with the default or explicit page surface to contribute a tab at /apps?tab=<module>/<id>. The embedded page receives its registered props and host.props.embedded = true and remains available at /p/<module>/<id>.",
+    "Use match: { slot: 'apps.tab' } with the default or explicit page surface to contribute a tab at /apps?tab=<module>/<id>. The embedded page receives its registered props and host.props.embedded = true and remains available at /p/<module>/<id>. In apps.home or apps.tab, set props.showAppStatus to true to receive localized props.appStatuses entries {name,id,hash,label,problem} when available.",
+    "To report one degraded capability for ten minutes, declare web.publish and send topic app.health with payload {state:'degraded', capability:'sync', reason:'disconnected'}. Use a lowercase slug and reason unconfigured, disconnected, unavailable or failed. Clear with {state:'clear'}. Reporting does not change kernel policy.",
     "Use useModuleRoute for standalone subroutes and useModuleTranslation for a module dictionary. Declare transfer: { tool } to upload and read module files via the authenticated page endpoint.",
     "Register Chat actions as surface:modal with match {slot:'chat.commands',command:'weekly',conversationAction:true} or {slot:'chat.conversation-actions'}. The action may offer plain text for user review with host.offerDraftText.",
     "Use surface:modal with match.slot chat.file-preview for the Chat file preview. Use surface:inline for Chat Markdown code, tool results, Markdown tables, composer footer, turn footer, model output footer and floating actions. See docs/web-executable-components.md for exact slot IDs, payloads and fallback behavior.",

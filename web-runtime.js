@@ -6467,6 +6467,9 @@ function resolveModalSlot(pages, slot) {
   return matches?.length === 1 ? matches[0] : undefined;
 }
 
+// pages.ts
+import { isDeepStrictEqual } from "util";
+
 // page-resources.ts
 import { createHash } from "crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "fs/promises";
@@ -6755,15 +6758,19 @@ function createPages(deps) {
     if (sameVersion.length >= 20)
       throw fail("\u6BCF\u4E2A\u5E94\u7528\u7248\u672C\u6700\u591A 20 \u4E2A\u9875\u9762");
     const { javascript, css, vendorCss, vendorJavascript, ...metadata } = definition;
-    const page = {
+    const existing = all.find((page) => page.moduleId === identity.moduleId && page.hash === identity.hash && page.id === definition.id);
+    const next = {
       ...metadata,
       ...identity,
       contracts,
       resources: await resources.store({ javascript, css, vendorCss, vendorJavascript }),
-      keyed: pageToolNames(definition).filter((name) => Object.hasOwn(current.get(name).inputSchema.properties ?? {}, "request-key")),
-      revision: crypto.randomUUID(),
-      updatedAt: (deps.now?.() ?? new Date).toISOString()
+      keyed: pageToolNames(definition).filter((name) => Object.hasOwn(current.get(name).inputSchema.properties ?? {}, "request-key"))
     };
+    owner(caller, await modules());
+    if (existing && isDeepStrictEqual(existing, { ...next, revision: existing.revision, updatedAt: existing.updatedAt })) {
+      return { id: existing.id, revision: existing.revision };
+    }
+    const page = { ...next, revision: crypto.randomUUID(), updatedAt: (deps.now?.() ?? new Date).toISOString() };
     await save([...others, page]);
     return { id: page.id, revision: page.revision };
   }
@@ -6799,13 +6806,20 @@ function createPages(deps) {
         throw fail(`Unknown tool ${name}`, "not_found");
       });
     },
+    missing(app, ids) {
+      return read(async () => {
+        const registered = await load();
+        return ids.filter((id) => !registered.some((page) => page.id === id && page.moduleId === app.id && page.hash === app.activeHash));
+      });
+    },
     list(withRevision = false, surface = "page", slot) {
       return read(async () => {
         const states = await modules(), tools = listTools(deps);
         const candidates = (await load()).filter((page) => (page.surface ?? "page") === surface && (!slot || page.match?.slot === slot));
         const results = await Promise.allSettled(candidates.map(async (page) => {
+          let current;
           try {
-            await validate(page, states, tools);
+            current = await validate(page, states, tools);
           } catch (error) {
             if (error.code === "conflict")
               return null;
@@ -6813,7 +6827,7 @@ function createPages(deps) {
           }
           const { resources: { css, vendorCss, vendorJavascript }, contracts, ...metadata } = page;
           if (withRevision)
-            return { ...metadata, hasStyle: Boolean(css || vendorCss), ...vendorJavascript && Object.keys(vendorJavascript).length ? { hasVendorJavascript: true } : {} };
+            return { ...metadata, reads: page.tools.filter((name) => current.get(name)?.readOnly && !page.keyed.includes(name)), hasStyle: Boolean(css || vendorCss), ...vendorJavascript && Object.keys(vendorJavascript).length ? { hasVendorJavascript: true } : {} };
           const { module, moduleId, id, title, description, localizations, icon, match, revision } = page;
           return {
             module,
@@ -6879,9 +6893,11 @@ async function describeCatalog(options = {}) {
     'Import { buildChronaPage } from "@chrona/web-ui/build-page" in build.ts to bundle a default React component wrapped with defineChronaPage. Import UI and data hooks from "@chrona/web-ui". The browser import map supplies React, React DOM, Query and icons.',
     "author.template variant:page supplies complete locked sources and workspace shims (.chrona/, bunfig.toml, tsconfig.json) and writes dist/page.js and optional dist/page.css with bun run build.",
     "Keep list rows compact (ItemRow: max 1 inline primary button + RowActionMenu \u22EF for secondary/destructive actions), cap feeds with BoundedList, and collapse healthy/empty states to a single-line StatusBanner.",
+    "Declare register: true and call web.page-set from on('register', ...). Repeat identical registrations safely. Keep initialization and business writes in separate handlers.",
     "Register page-set {id,title,description?,localizations?,icon?,layout,surface?,match?,javascript,css?,vendorCss?,vendorJavascript?,props?,tools?,content?,transfer?} from the active version. Set localizations.en and localizations.zh-CN with optional title and description overrides for launchers. Use the module settings tool for management settings, and verify both themes, both languages, and 1440\xD7900, 1024\xD7768 and 390\xD7844 viewports.",
     "Register surface:inline with match.slot workspace.sidebar for an optional workspace panel. Read host.props.input for the selected context.",
-    "Use match: { slot: 'apps.tab' } with the default or explicit page surface to contribute a tab at /apps?tab=<module>/<id>. The embedded page receives its registered props and host.props.embedded = true and remains available at /p/<module>/<id>.",
+    "Use match: { slot: 'apps.tab' } with the default or explicit page surface to contribute a tab at /apps?tab=<module>/<id>. The embedded page receives its registered props and host.props.embedded = true and remains available at /p/<module>/<id>. In apps.home or apps.tab, set props.showAppStatus to true to receive localized props.appStatuses entries {name,id,hash,label,problem} when available.",
+    "To report one degraded capability for ten minutes, declare web.publish and send topic app.health with payload {state:'degraded', capability:'sync', reason:'disconnected'}. Use a lowercase slug and reason unconfigured, disconnected, unavailable or failed. Clear with {state:'clear'}. Reporting does not change kernel policy.",
     "Use useModuleRoute for standalone subroutes and useModuleTranslation for a module dictionary. Declare transfer: { tool } to upload and read module files via the authenticated page endpoint.",
     "Register Chat actions as surface:modal with match {slot:'chat.commands',command:'weekly',conversationAction:true} or {slot:'chat.conversation-actions'}. The action may offer plain text for user review with host.offerDraftText.",
     "Use surface:modal with match.slot chat.file-preview for the Chat file preview. Use surface:inline for Chat Markdown code, tool results, Markdown tables, composer footer, turn footer, model output footer and floating actions. See docs/web-executable-components.md for exact slot IDs, payloads and fallback behavior."
@@ -9861,6 +9877,58 @@ data: ${JSON.stringify(event)}
 function invalidate(...updated) {
   broadcast({ type: "system.invalidate", scopes: updated });
 }
+var reports = new Map;
+var healthReport = discriminatedUnion("state", [
+  object({ state: literal("clear") }).strict(),
+  object({
+    state: literal("degraded"),
+    capability: string2().regex(/^[a-z][a-z0-9-]{0,60}$/),
+    reason: _enum(["unconfigured", "disconnected", "unavailable", "failed"])
+  }).strict()
+]);
+function reported(app) {
+  const report = reports.get(app.id);
+  if (!report || report.hash !== app.activeHash || Date.now() - Date.parse(report.at) >= 600000)
+    return app;
+  return { ...app, report };
+}
+async function checkedRegistration(app, registration) {
+  const expected = registration?.keys?.["web.page-set"];
+  if (app.status !== "active" || registration?.state !== "ready" || !expected?.length)
+    return registration;
+  const missing = await pages.missing(app, expected);
+  return missing.length ? { ...registration, state: "failed", reason: "missing", missing } : registration;
+}
+async function statusInventory() {
+  const apps = await readItems5(call, "modules.list", { detail: true });
+  return Promise.all(apps.map(async (app) => {
+    if (app.health?.registration)
+      app.health.registration = await checkedRegistration(app, app.health.registration);
+    return reported(app);
+  }));
+}
+var repairs = new Map;
+var checkAfter = 0;
+async function repairMissingPages() {
+  if (Date.now() < checkAfter)
+    return;
+  checkAfter = Date.now() + 30000;
+  const apps = await statusInventory();
+  for (const id of repairs.keys())
+    if (!apps.some((app) => app.id === id))
+      repairs.delete(id);
+  for (const app of apps) {
+    if (!app.activeHash || app.health?.registration?.reason !== "missing") {
+      if (app.health?.registration?.state === "ready")
+        repairs.delete(app.id);
+      continue;
+    }
+    if (repairs.get(app.id) === app.activeHash)
+      continue;
+    await call("modules.register", { moduleId: app.id, hash: app.activeHash }, { key: crypto.randomUUID() });
+    repairs.set(app.id, app.activeHash);
+  }
+}
 var readApprovals = () => readItems5(call, "approvals.list");
 var readRuns = () => readItems5(call, "activity.runs");
 var watched;
@@ -9875,6 +9943,7 @@ async function detectChanges() {
   if (watched && watched[1] !== next[1])
     invalidate("today", "runs");
   watched = next;
+  await repairMissingPages();
 }
 var polling = false;
 setInterval(() => {
@@ -9902,7 +9971,7 @@ function events() {
       removeStream(controller);
     }
   });
-  return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache" } });
+  return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache", "x-chrona-reconnect": "update", "x-accel-buffering": "no" } });
 }
 var pages = createPages({
   dataDir: chrona.paths.data,
@@ -9937,6 +10006,19 @@ on("tool", async (event) => {
     if (caller?.kind !== "module" || !caller.module || !caller.moduleId)
       throw Object.assign(new Error("Module identity required"), { code: "forbidden" });
     const input = object({ topic: string2().min(1).max(120), payload: record(string2(), unknown()).optional(), invalidate: array(string2()).optional() }).strict().parse(event.args);
+    if (input.topic === "app.health") {
+      if (!caller.hash)
+        throw new Error("Missing reporting version");
+      const report = healthReport.parse(input.payload);
+      if (report.state === "degraded") {
+        reports.delete(caller.moduleId);
+        reports.set(caller.moduleId, { hash: caller.hash, capability: report.capability, reason: report.reason, at: new Date().toISOString() });
+        if (reports.size > 256)
+          reports.delete(reports.keys().next().value);
+      } else if (reports.get(caller.moduleId)?.hash === caller.hash)
+        reports.delete(caller.moduleId);
+      invalidate("modules");
+    }
     broadcast({ type: "module.event", moduleId: caller.moduleId, module: caller.module, topic: input.topic, payload: input.payload ?? null, at: new Date().toISOString() });
     const updated = scopes.filter((scope) => input.invalidate?.includes(scope));
     if (updated.length)
@@ -10022,12 +10104,25 @@ async function moduleSettings(moduleId, body) {
   return resultOnly ? response.data : { supported: true, credentials, view: response.data };
 }
 var MODULE_ROUTES = {
-  "GET diagnostics": (module) => readItems5(call, "modules.health", { moduleId: chrona.dependencies[module] ?? module, detail: true }),
+  "GET diagnostics": async (module) => {
+    const items = await readItems5(call, "modules.health", { moduleId: chrona.dependencies[module] ?? module, detail: true });
+    for (const row of items)
+      if (row.registration)
+        row.registration = await checkedRegistration({ id: row.moduleId, name: row.module, activeHash: row.activeHash, status: row.configuredStatus }, row.registration);
+    return items;
+  },
   "GET overview": (module) => appOverview(call, module),
-  "GET summary": (module) => appOverview(call, module, true),
+  "GET summary": async (module) => {
+    const summary = await appOverview(call, module, true);
+    const app = summary.app;
+    if (app?.health?.registration)
+      app.health.registration = await checkedRegistration(app, app.health.registration);
+    return app ? { ...summary, app: reported(app) } : summary;
+  },
   "GET settings": (module) => moduleSettings(module),
   "POST settings": (module, body) => moduleSettings(module, body),
   "POST disable": (module) => call("modules.disable", { moduleId: module, reason: "\u7528\u6237\u5728\u7F51\u9875\u64CD\u4F5C" }, { key: crypto.randomUUID() }),
+  "POST register": (module, body) => call("modules.register", { moduleId: module, hash: body.hash }, { key: crypto.randomUUID() }),
   "POST enable": (module) => call("modules.enable", { moduleId: module, reason: "\u7528\u6237\u5728\u7F51\u9875\u64CD\u4F5C" }, { key: crypto.randomUUID() }),
   "POST remove": (module) => call("modules.remove", { moduleId: module, reason: "\u7528\u6237\u5728\u7F51\u9875\u7533\u8BF7\u5220\u9664\u5E94\u7528" }, { key: crypto.randomUUID() }),
   "POST rollback": (module, body) => call("modules.rollback", { moduleId: module, hash: body.hash, reason: "\u7528\u6237\u5728\u7F51\u9875\u56DE\u6EDA\u5E94\u7528" }, { key: crypto.randomUUID() })
@@ -10081,7 +10176,7 @@ async function api2(request, path) {
     },
     "GET /runs": readRuns,
     "GET /activity": () => call("notify.activity", { ...url.searchParams.get("module") ? { module: url.searchParams.get("module") } : {}, ...url.searchParams.get("before") ? { before: url.searchParams.get("before") } : {} }),
-    "GET /modules": () => readItems5(call, "modules.list", { detail: true }),
+    "GET /modules": statusInventory,
     "GET /credentials": () => readItems5(call, "secrets.list"),
     "GET /pages": () => {
       const surface = url.searchParams.get("surface");
@@ -10345,7 +10440,7 @@ async function bootstrap() {
   const inventory = Promise.resolve().then(listPages);
   const recent = prefetch("recentChat", () => recentChat(inventory));
   const [modules, pages, today, runs, runtime, chat] = await Promise.all([
-    prefetch("modules", () => readItems5(call, "modules.list", { detail: true })),
+    prefetch("modules", statusInventory),
     prefetch("pages", () => inventory),
     prefetch("today", () => todayView(call, async () => await recent ?? [], false)),
     prefetch("runs", readRuns),

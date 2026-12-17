@@ -54,6 +54,49 @@ function send(chunk: string) {
 }
 function broadcast(event: Args) { send(`id: ${streamId}:${++sequence}\ndata: ${JSON.stringify(event)}\n\n`); }
 function invalidate(...updated: Scope[]) { broadcast({ type: "system.invalidate", scopes: updated }); }
+const reports = new Map<string, { hash: string; capability: string; reason: string; at: string }>();
+const healthReport = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("clear") }).strict(),
+  z.object({ state: z.literal("degraded"), capability: z.string().regex(/^[a-z][a-z0-9-]{0,60}$/),
+    reason: z.enum(["unconfigured", "disconnected", "unavailable", "failed"]) }).strict(),
+]);
+function reported<T extends { id: string; activeHash?: string | null }>(app: T) {
+  const report = reports.get(app.id);
+  if (!report || report.hash !== app.activeHash || Date.now() - Date.parse(report.at) >= 600_000) return app;
+  return { ...app, report };
+}
+type Registration = { state: string; keys?: Record<string, string[]>; at?: string; reason?: string };
+type StatusApp = ModuleState & { health?: { registration?: Registration } };
+async function checkedRegistration(app: ModuleState, registration?: Registration) {
+  const expected = registration?.keys?.["web.page-set"];
+  if (app.status !== "active" || registration?.state !== "ready" || !expected?.length) return registration;
+  const missing = await pages.missing(app, expected);
+  return missing.length ? { ...registration, state: "failed", reason: "missing", missing } : registration;
+}
+async function statusInventory() {
+  const apps = await readItems<StatusApp>(call, "modules.list", { detail: true });
+  return Promise.all(apps.map(async app => {
+    if (app.health?.registration) app.health.registration = await checkedRegistration(app, app.health.registration);
+    return reported(app);
+  }));
+}
+const repairs = new Map<string, string>();
+let checkAfter = 0;
+async function repairMissingPages() {
+  if (Date.now() < checkAfter) return;
+  checkAfter = Date.now() + 30_000;
+  const apps = await statusInventory();
+  for (const id of repairs.keys()) if (!apps.some(app => app.id === id)) repairs.delete(id);
+  for (const app of apps) {
+    if (!app.activeHash || app.health?.registration?.reason !== "missing") {
+      if (app.health?.registration?.state === "ready") repairs.delete(app.id);
+      continue;
+    }
+    if (repairs.get(app.id) === app.activeHash) continue;
+    await call("modules.register", { moduleId: app.id, hash: app.activeHash }, { key: crypto.randomUUID() });
+    repairs.set(app.id, app.activeHash);
+  }
+}
 const readApprovals = () => readItems(call, "approvals.list");
 const readRuns = () => readItems(call, "activity.runs");
 let watched: string[] | undefined;
@@ -63,6 +106,7 @@ async function detectChanges() {
   if (watched && watched[0] !== next[0]) invalidate("today", "approvals");
   if (watched && watched[1] !== next[1]) invalidate("today", "runs");
   watched = next;
+  await repairMissingPages();
 }
 let polling = false;
 setInterval(() => {
@@ -83,7 +127,7 @@ function events() {
       removeStream(controller);
     },
   });
-  return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache" } });
+  return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache", "x-chrona-reconnect": "update", "x-accel-buffering": "no" } });
 }
 // Pages apps register (module-dependency-direction §4); `tools` is what this page may call of that app.
 const pages = createPages({ dataDir: chrona.paths.data, moduleDir: chrona.paths.module, modules: () => readItems(call, "modules.list") as Promise<ModuleState[]>,
@@ -112,6 +156,16 @@ on("tool", async (event: { id: string; args: Args; caller?: Caller }) => {
     const caller = event.caller;
     if (caller?.kind !== "module" || !caller.module || !caller.moduleId) throw Object.assign(new Error("Module identity required"), { code: "forbidden" });
     const input = z.object({ topic: z.string().min(1).max(120), payload: z.record(z.string(), z.unknown()).optional(), invalidate: z.array(z.string()).optional() }).strict().parse(event.args);
+    if (input.topic === "app.health") {
+      if (!caller.hash) throw new Error("Missing reporting version");
+      const report = healthReport.parse(input.payload);
+      if (report.state === "degraded") {
+        reports.delete(caller.moduleId);
+        reports.set(caller.moduleId, { hash: caller.hash, capability: report.capability, reason: report.reason, at: new Date().toISOString() });
+        if (reports.size > 256) reports.delete(reports.keys().next().value!);
+      } else if (reports.get(caller.moduleId)?.hash === caller.hash) reports.delete(caller.moduleId);
+      invalidate("modules");
+    }
     broadcast({ type: "module.event", moduleId: caller.moduleId, module: caller.module, topic: input.topic, payload: input.payload ?? null, at: new Date().toISOString() });
     const updated = scopes.filter(scope => input.invalidate?.includes(scope));
     if (updated.length) invalidate(...updated);
@@ -184,12 +238,22 @@ async function moduleSettings(moduleId: string, body?: Args) {
 
 // Module management routes share the authenticated owner HTTP entry.
 const MODULE_ROUTES: Record<string, (module: string, body: Args) => Promise<unknown>> = {
-  "GET diagnostics": module => readItems(call, "modules.health", { moduleId: chrona.dependencies[module] ?? module, detail: true }),
+  "GET diagnostics": async module => {
+    const items = await readItems<{ moduleId: string; module: string; activeHash: string; configuredStatus: string; registration?: Registration }>(call, "modules.health", { moduleId: chrona.dependencies[module] ?? module, detail: true });
+    for (const row of items) if (row.registration) row.registration = await checkedRegistration({ id: row.moduleId, name: row.module, activeHash: row.activeHash, status: row.configuredStatus }, row.registration);
+    return items;
+  },
   "GET overview": module => appOverview(call, module),
-  "GET summary": module => appOverview(call, module, true),
+  "GET summary": async module => {
+    const summary = await appOverview(call, module, true);
+    const app = summary.app as StatusApp | undefined;
+    if (app?.health?.registration) app.health.registration = await checkedRegistration(app, app.health.registration);
+    return app ? { ...summary, app: reported(app) } : summary;
+  },
   "GET settings": module => moduleSettings(module),
   "POST settings": (module, body) => moduleSettings(module, body),
   "POST disable": module => call("modules.disable", { moduleId: module, reason: "用户在网页操作" }, { key: crypto.randomUUID() }),
+  "POST register": (module, body) => call("modules.register", { moduleId: module, hash: body.hash }, { key: crypto.randomUUID() }),
   "POST enable": module => call("modules.enable", { moduleId: module, reason: "用户在网页操作" }, { key: crypto.randomUUID() }),
   "POST remove": module => call("modules.remove", { moduleId: module, reason: "用户在网页申请删除应用" }, { key: crypto.randomUUID() }),
   "POST rollback": (module, body) => call("modules.rollback", { moduleId: module, hash: body.hash, reason: "用户在网页回滚应用" }, { key: crypto.randomUUID() }),
@@ -238,7 +302,7 @@ async function api(request: Request, path: string[]) {
     "GET /runs": readRuns,
     // v2-18: the kernel's activity trail, worded by the kernel; the page only shows it.
     "GET /activity": () => call("notify.activity", { ...(url.searchParams.get("module") ? { module: url.searchParams.get("module") } : {}), ...(url.searchParams.get("before") ? { before: url.searchParams.get("before") } : {}) }),
-    "GET /modules": () => readItems(call, "modules.list", { detail: true }),
+    "GET /modules": statusInventory,
     "GET /credentials": () => readItems(call, "secrets.list"),
     "GET /pages": () => {
       const surface = url.searchParams.get("surface");
@@ -462,7 +526,7 @@ async function bootstrap() {
   const inventory = Promise.resolve().then(listPages);
   const recent = prefetch("recentChat", () => recentChat(inventory));
   const [modules, pages, today, runs, runtime, chat] = await Promise.all([
-    prefetch("modules", () => readItems(call, "modules.list", { detail: true })),
+    prefetch("modules", statusInventory),
     prefetch("pages", () => inventory),
     prefetch("today", () => todayView(call, async () => (await recent) ?? [], false)),
     prefetch("runs", readRuns),

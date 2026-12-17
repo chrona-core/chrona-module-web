@@ -855,7 +855,8 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     });
     await page.click('button[title="Pinned focus"]');
     await page.waitForSelector('.chat-welcome .chat-composer', { state: "attached" });
-    assert.equal(await page.$('.chat-provider-hud'), null);
+    assert.equal(await page.locator('.chat-provider-hud:visible').count(), 0);
+    assert.equal(await page.locator('.chat-provider-hud:not([inert] *)').count(), 0);
     await page.click('button[title="Long conversation"]');
     await page.waitForFunction(selector => document.querySelector<HTMLTextAreaElement>(selector)?.value === 'Draft survives navigation', input);
     assert.equal(await reading.evaluate(el => el.scrollTop), 360, 'switching back restores the reading position');

@@ -89,6 +89,7 @@ const module = await startModule(launch, { stubs: Object.fromEntries([
     return { id: args.approval };
   }),
   stub("modules.disable", () => ({ status: "paused" })),
+  stub("modules.register", () => ({ requested: true })),
   stub("modules.enable", () => ({ status: "active" })),
   stub("modules.remove", () => ({ status: "pending_approval", approvalId: "remove-1" })),
   stub("modules.health", args => {
@@ -274,6 +275,8 @@ try {
   assert.deepEqual(content.approvals, []); assert.equal(content.health, undefined);
   assert.equal(calls.slice(beforeContent).some(([target]) => target === "activity.runtime" || target === "notify.counts"), false);
   assert.equal((await (await get("/api/web/runtime")).json()).provider.available, false);
+  assert.deepEqual(await (await post("/api/web/modules/a1/register", { hash: "v1" })).json(), { requested: true });
+  assert.deepEqual(calls.at(-1), ["modules.register", { moduleId: "a1", hash: "v1" }]);
   assert.deepEqual(await (await get("/api/web/modules/a1/diagnostics")).json(), [{ moduleId: "a1", incidents: [] }]);
   assert.deepEqual(calls.at(-1), ["modules.health", { moduleId: "a1", detail: true }]);
   assert.deepEqual(await (await get("/api/web/modules")).json(), inventory);
@@ -351,6 +354,10 @@ try {
   assert.equal(failedApprovals.ok, false);
   assert.match(await failedApprovals.text(), /Fixture approvals unavailable/);
   approvalReadFailure = false;
+  const expected = { state: "ready", attempts: 1, keys: { "web.page-set": ["main"] } };
+  Object.assign(inventory[0]!.health, { registration: expected });
+  const checkRegistration = async () => (await (await get("/api/web/modules")).json())[0].health.registration;
+  assert.deepEqual(await checkRegistration(), { ...expected, state: "failed", reason: "missing", missing: ["main"] });
   const stream = (await get("/api/web/events", { signal: AbortSignal.timeout(4_000) })).body!.getReader();
   try {
     const decode = new TextDecoder();
@@ -358,7 +365,11 @@ try {
     assert.deepEqual(await (await post("/api/web/approvals/a1/resolve", { decision: "approve" })).json(), { id: "a1" });
     assert.deepEqual(calls.at(-1), ["approvals.resolve", { approval: "a1", decision: "approve" }]);
     assert.match(decode.decode((await stream.read()).value), /data: {"type":"system.invalidate","scopes":\["today","approvals","runs","modules"\]}/);
+    const repaired = () => calls.filter(([target, args]) => target === "modules.register" && args.moduleId === "m-files");
+    for (let i = 0; i < 100 && !repaired().length; i++) await Bun.sleep(20);
+    assert.deepEqual(repaired(), [["modules.register", { moduleId: "m-files", hash: "h" }]]);
   } finally { await stream.cancel(); }
+  Reflect.deleteProperty(inventory[0]!.health, "registration");
   const decisions = () => calls.filter(([target]) => target === "approvals.resolve");
   const beforeScope = decisions().length;
   for (const body of [{ decision: "later" }, { decision: "approve", scope: "once" }, { decision: "approve", scope: "always" }]) {
@@ -476,6 +487,7 @@ try {
   assert.equal((await module.fetch("/api/web/events")).status, 401);
   const subscription = await get("/api/web/events", { signal: AbortSignal.timeout(8000) });
   assert.equal(subscription.headers.get("content-type"), "text/event-stream");
+  assert.equal(subscription.headers.get("x-chrona-reconnect"), "update");
   const events = subscription.body!.pipeThrough(new TextDecoderStream()).getReader();
   try {
     assert.match((await events.read()).value ?? "", /: connected/);
@@ -505,12 +517,27 @@ try {
     await Bun.sleep(20);
   }
   assert.equal(subscribers, 0, "Disconnected SSE client remained subscribed");
+  // [WEB-074] A report is scoped to the reporting version and cannot supply arbitrary error text.
+  const report = { topic: "app.health", payload: { state: "degraded", capability: "sync", reason: "disconnected" } };
+  assert.ok((await tool("publish", { ...report, payload: { ...report.payload, reason: "free text" } }, files)).error);
+  const statusRows = async () => (await get("/api/web/modules")).json();
+  await tool("publish", report, { ...files, hash: "old" });
+  assert.deepEqual(await statusRows(), inventory);
+  await tool("publish", report, files);
+  const reported = await statusRows();
+  assert.equal(reported[0].report.capability, "sync");
+  assert.equal(reported[1].report, undefined);
+  await tool("publish", { topic: "app.health", payload: { state: "clear" } }, files);
+  assert.deepEqual(await statusRows(), inventory);
   const reconnect = (await get("/api/web/events", { headers: { "last-event-id": "previous-stream:1" }, signal: AbortSignal.timeout(2000) })).body!.getReader();
   try {
     assert.equal(new TextDecoder().decode((await reconnect.read()).value), ": connected\n\n");
     assert.deepEqual((await (await get("/api/web/today")).json()).approvals, approvals);
   } finally { await reconnect.cancel(); }
   assert.match(JSON.stringify(await tool("page-set", { id: "main", title: "文档", javascript, tools: ["list", "delete"] }, files)), /revision/);
+  Object.assign(inventory[0]!.health, { registration: expected });
+  assert.deepEqual(await checkRegistration(), expected);
+  Reflect.deleteProperty(inventory[0]!.health, "registration");
   assert.match(JSON.stringify(await tool("page-set", { id: "main", title: "x", javascript }, undefined)), /no caller/);
   assert.match(JSON.stringify(await tool("page-set", { id: "main", title: "x", javascript }, { kind: "owner" })), /只有身份和版本完整/);
   // Another app's page with the same id is its own; the page lists only active apps' pages.
@@ -589,6 +616,7 @@ try {
   const assetVendor = 'export const report = "offline";';
   const assets = { id: "assets", title: "Assets", javascript: assetSource, css: assetCss, vendorJavascript: { "vendor-0.js": assetVendor } };
   const firstAssets = (await tool("page-set", assets, files)).result?.result;
+  assert.deepEqual((await tool("page-set", assets, files)).result?.result, firstAssets);
   const missingExport = await tool("page-set", { ...assets, javascript: 'import { MissingPageComponent } from "@chrona/web-ui"; export default MissingPageComponent;' }, files);
   assert.match(String(missingExport.error), /@chrona\/web-ui does not export MissingPageComponent/);
   const assetPath = "/api/web/pages/files/assets";

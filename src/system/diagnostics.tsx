@@ -2,7 +2,10 @@ import { Disclosure } from "../controls";
 import { translate as t, useTranslation } from "../locale";
 import { Button as ShadcnButton } from "../controls";
 import { faultText, runtimeText } from "./text";
-import type { Activation, Diagnostic, Diagnostics, Incident } from "./detail-types";
+import { useAction } from "./action";
+import { registrationText, timeline, timestamp } from "./module-status";
+import { BoundedList, ItemRow } from "../steward-ui";
+import type { App, Activation, Diagnostic, Diagnostics, Incident } from "./detail-types";
 import { Card, List, Time } from "../ui";
 import { useQuery, QueryStatus } from "./query";
 const activationText = (status: string) =>
@@ -38,10 +41,12 @@ function checkValue(value: unknown): string {
   return typeof value === "string" ? (label[value] ?? value) : String(value);
 }
 const warning = () => t("此前调用结果不确定，请先核对外部效果，不要直接重放。");
-export function DiagnosticsPanel({ id, name }: { id: string; name: string }) {
+export function DiagnosticsPanel({ app }: { app: App }) {
+  const { id, name } = app;
   const t = useTranslation();
-  const query = useQuery<Diagnostics>("diagnostics", { id });
+  const query = useQuery<Diagnostics>("diagnostics", { id }, 0, true, 10_000);
   const view = query.data?.view;
+  const action = useAction();
   return (
     <Card title={t("故障与恢复")}>
       <p className="muted">{t("只读记录，不调用模型，不重放失败操作。")}</p>
@@ -53,6 +58,17 @@ export function DiagnosticsPanel({ id, name }: { id: string; name: string }) {
       ) : null}
       {view ? (
         <>
+          {view.registration && <ItemRow title={t("能力登记")} subtitle={registrationText(view.registration)}
+            primaryAction={<ShadcnButton type="button" disabled={action.pending || view.registration.state === "running"} onClick={() => void action.act(async () => {
+              await action.call("module-register", { id, hash: view.activeHash });
+              query.retry();
+            })}>{t("重新登记")}</ShadcnButton>} />}
+          {action.error && <p role="alert" className="error">{action.error}</p>}
+          <h3>{t("运行时间线")}</h3>
+          <div className="module-status-list"><BoundedList items={timeline(app, view)} getKey={(event, index) => event.at + index}
+            drawerTitle={t("运行时间线")} emptyTitle={t("暂无运行记录")}
+            renderItem={event => <ItemRow title={event.title} subtitle={`${event.detail} · ${timestamp(event.at)}`} />} /></div>
+          <p className="muted">{t("调用异常仅保留本次内核运行期间的近期记录。验证时间为最近观测时间。")}</p>
           <DiagnosticSummary view={view} />
           <DiagnosticHistory view={view} />
         </>
@@ -65,7 +81,7 @@ function DiagnosticSummary({ view }: { view: Diagnostic }) {
   const t = useTranslation();
   return (
     <>
-      <p>{t("配置：")}{view.configuredStatus === "active" ? t("已启用") : t("已暂停")} · {runtimeText(view)}
+      <p>{t("配置：")}{view.configuredStatus === "migrating" ? t("正在迁移数据") : view.configuredStatus === "active" ? t("已启用") : t("已暂停")} · {runtimeText(view)}
       </p>
       {view.activation ? (
         <p>{t("当前版本")} {view.activation.hash.slice(0, 12)} · {activationText(view.activation.status)} {t("· 已观测功能：")}{view.activation.observedCapabilities.join("、") || t("尚无")}
@@ -146,7 +162,7 @@ function DiagnosticHistory({ view }: { view: Diagnostic }) {
           </article>
         ))}
       </List>
-      {!view.incidents.length && !view.evolution.length ? <p>{t("还没有故障记录；不代表所有功能已经过验证。")}</p> : null}{" "}
+      {!view.incidents.length && !view.evolution.length && !view.recentCallFailures?.length && !view.contractFailures?.length ? <p>{t("还没有故障记录；不代表所有功能已经过验证。")}</p> : null}{" "}
     </>
   );
 }

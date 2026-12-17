@@ -7,7 +7,7 @@ import { navigate } from "../router";
 import { AlertTriangle, ArrowUpRight, Cpu, Wrench } from "lucide-react";
 import type { App } from "./detail-types";
 import { appLauncher, appsTabValue, localizePage, pageHref, pageIcon, settingsHref, type RegisteredPage } from "./registered-pages";
-import { runtimeText } from "./text";
+import { moduleStatus, statusHref } from "./module-status";
 import { useQuery, QueryStatus } from "./query";
 
 import { PagePinToggle, isCore } from "../pinned-apps";
@@ -50,8 +50,7 @@ export function AppsPage({ tab, home }: { tab?: AppsTab; home?: ReactNode }) {
   const installed = (apps.data ?? []).filter(app => inCategory(app.id)).map(app => ({
     ...app, launcher: appLauncher(pages.data, app, locale),
   })).filter(app => matches(app.name, app.id, app.description, app.launcher?.title, app.launcher?.description));
-  const attention = (app: App) => Boolean(app.activeHash && app.status !== "paused"
-    && ["unavailable", "unknown", "backoff"].includes(app.health.runtime?.state ?? ""));
+  const attention = (app: App) => moduleStatus(app).problem;
   const flagged = installed.filter(attention);
   const categories = [
     { value: "all", label: t("全部") },
@@ -61,7 +60,7 @@ export function AppsPage({ tab, home }: { tab?: AppsTab; home?: ReactNode }) {
   const renderAppRow = (app: typeof installed[number]) => {
     const { launcher } = app;
     const Icon = launcher ? pageIcon(launcher.icon) : Cpu;
-    const state = !app.activeHash ? t("尚未启用") : app.status === "paused" ? t("已暂停") : runtimeText(app.health);
+    const state = moduleStatus(app).runtime;
     const tone = attention(app) ? "warning" : app.status === "paused" || !app.activeHash ? "neutral" : "success";
     return <ItemRow
       icon={<Icon size={15} />}
@@ -107,7 +106,7 @@ export function AppsPage({ tab, home }: { tab?: AppsTab; home?: ReactNode }) {
   </div>;
   return <Tabs.Root className="app-directory apps-catalog" value={tab?.value ?? myApps}
     onValueChange={value => navigate(value === myApps ? "/apps" : `/apps?tab=${value}`)}>
-    <PageHeader level={1} title={t("应用")} filters={hasTabs || home ? undefined : filters} tabs={hasTabs &&
+    <PageHeader level={1} title={t("应用")} actions={<a className="ui-button" data-size="sm" data-variant="outline" href={statusHref}>{t("运行状态")}</a>} filters={hasTabs || home ? undefined : filters} tabs={hasTabs &&
       <Tabs.List ref={tabList} className="ui-tabs flex-nowrap overflow-x-auto" aria-label={t("应用")}>
         <Tabs.Tab className="flex-none whitespace-nowrap" value={myApps}>{t("我的应用")}</Tabs.Tab>
         {contributions.map(page => {

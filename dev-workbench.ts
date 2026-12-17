@@ -58,7 +58,7 @@ const highDensityConversations = Array.from({ length: 9 }, (_, index) => ({
 const tools = [
   { target: { moduleId: workbenchApp.id, tool: "settings" }, label: "workbench.settings", moduleId: workbenchApp.id, inputSchema: { type: "object", properties: { action: { type: "string" } } } },
   { target: "agent.providers", inputSchema: { type: "object" } },
-  { target: { moduleId: workbenchApp.id, tool: "list" }, label: "workbench.list", moduleId: workbenchApp.id, inputSchema: { type: "object" } },
+  { target: { moduleId: workbenchApp.id, tool: "list" }, label: "workbench.list", readOnly: true, moduleId: workbenchApp.id, inputSchema: { type: "object" } },
   { target: { moduleId: chatApp.id, tool: "list" }, label: "chat.list", moduleId: chatApp.id, inputSchema: { type: "object" } },
   { target: { moduleId: mindApp.id, tool: "list" }, label: "mind.list", moduleId: mindApp.id, inputSchema: { type: "object" } },
 ];

@@ -3,7 +3,7 @@ import { WebRequestError, type Args, type ModuleHost, type ModuleRoute } from ".
 import { assets } from "./module-loader";
 import type { RegisteredPage } from "./system/registered-pages";
 
-export type Page = RegisteredPage & { surface?: "page" | "modal" | "inline"; layout?: "document" | "workspace"; revision: string; hash: string; javascript?: string; css?: string; hasStyle?: boolean; hasVendorJavascript?: boolean; props: Args; tools: string[]; keyed: string[]; content?: { tool: string }; transfer?: { tool: string } };
+export type Page = RegisteredPage & { surface?: "page" | "modal" | "inline"; layout?: "document" | "workspace"; revision: string; hash: string; javascript?: string; css?: string; hasStyle?: boolean; hasVendorJavascript?: boolean; props: Args; tools: string[]; keyed: string[]; reads?: string[]; content?: { tool: string }; transfer?: { tool: string } };
 export type Deps = Pick<ModuleHost, "navigate" | "route" | "call" | "contentUrl" | "fileUrl" | "uploadFile" | "openSettings" | "openModal" | "openModalSlot" | "closeModal" | "renderSidebar" | "renderInline" | "chatActions" | "offerDraftText">;
 export function registeredRoute(url: URL, root: string, navigate: ModuleHost["navigate"]): ModuleRoute {
   const segments = url.pathname.slice(root.length).split("/").filter(Boolean).map(segment => {

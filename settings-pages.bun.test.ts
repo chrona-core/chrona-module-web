@@ -11,6 +11,19 @@ async function fixture() {
   const deps = { dataDir, modules: async () => modules, tools: async () => tools };
   return { deps, modules, tools, caller: { kind: "module", module: "fixture", moduleId: "owner-id", hash: "active" }, input: { id: "preferences", title: "偏好设置", tools: ["read"], javascript } };
 }
+test("[WEB-075] simultaneous and restarted registration keeps the revision until assets or contracts change", async () => {
+  const { deps, caller, input, tools, modules } = await fixture(), pages = createPages(deps);
+  const [first, second] = await Promise.all([pages.tool("page-set", input, caller), pages.tool("page-set", input, caller)]);
+  expect(second).toEqual(first);
+  expect(await createPages(deps).tool("page-set", input, caller)).toEqual(first);
+  const updated = { ...input, css: ".notes { display: block }" };
+  const asset = await pages.tool("page-set", updated, caller);
+  expect(asset).not.toEqual(first);
+  tools.get("read")!.inputSchema = { type: "object", properties: { id: { type: "string" } } };
+  expect(await pages.tool("page-set", updated, caller)).not.toEqual(asset);
+  modules[0]!.activeHash = "next";
+  await expect(pages.tool("page-set", updated, caller)).rejects.toMatchObject({ code: "conflict" });
+});
 test("legacy settings registrations are ignored while existing work pages load after restart", async () => {
   const { deps, caller, input } = await fixture();
   const pages = createPages(deps);

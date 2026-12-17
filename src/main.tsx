@@ -11,10 +11,12 @@ import { registeredDeps, registeredRoute, type Deps, type Page } from "./registe
 import { EventsDisconnected, emitModuleEvent, WebRequestError, type ModuleModalRequest, type ModuleModalSlotRequest } from "./module-host";
 import { resolveModalSlot } from "../extension-slots";
 import { ConfirmationProvider, ModuleModalFallback, ModuleModalOverlay, Sheet } from "./overlays";
-import { confirmDiscard, navigate, useLocation, useRouter } from "./router";
+import { confirmDiscard, dirty, useDirty, navigate, useLocation, useRouter } from "./router";
 import { translate as t, useLocale } from "./locale";
 import { appsTabValue, localizePage } from "./system/registered-pages";
-import { QueryStatus } from "./system/query";
+import { ModuleRecovery, safeModuleRead } from "./module-recovery";
+import { moduleStatus, statusHref } from "./system/module-status";
+import type { App } from "./system/detail-types";
 import type { SystemParams } from "./system/page";
 import type { SystemHost } from "./system/adapter";
 import { ToastProvider } from "./steward-ui";
@@ -76,32 +78,51 @@ function invalidate(scopes: string[]) {
 }
 function useEvents(authenticated: boolean, epoch: number) {
   const [disconnected, setDisconnected] = useState(false);
+  const [maintenance, setMaintenance] = useState(false);
   useEffect(() => {
     if (!authenticated) return;
-    const events = new EventSource("/api/web/events");
-    let connected = false;
-    events.onopen = () => {
-      setDisconnected(false);
-      if (connected) {
-        void invalidate(["today", "approvals", "runs", "modules", "pages", "settings", "recent-chat"]);
-        void queryClient.invalidateQueries({ queryKey: ["chrona-module"] });
-      }
-      connected = true;
-    };
-    events.onmessage = ({ data }) => {
-      try {
-        const event = JSON.parse(data);
-        if (event.type === "system.invalidate") void invalidate(event.scopes);
-        else if (event.type === "module.event") emitModuleEvent(event);
-      } catch (error) { log("sse_event_failed", error); }
-    };
-    events.onerror = () => {
-      setDisconnected(true);
-      if (events.readyState === EventSource.CLOSED) authEvents.dispatchEvent(new Event("change"));
-    };
-    return () => events.close();
+    let connected = false, updating = false, retry: number | undefined;
+    let events: EventSource;
+    function connect() {
+      events = new EventSource("/api/web/events");
+      events.addEventListener("chrona-maintenance", () => {
+        updating = true;
+        setMaintenance(true);
+        setDisconnected(true);
+      });
+      events.onopen = () => {
+        updating = false;
+        setMaintenance(false);
+        setDisconnected(false);
+        if (connected) {
+          void invalidate(["today", "approvals", "runs", "modules", "pages", "settings", "recent-chat"]);
+          if (!dirty()) void queryClient.refetchQueries({ type: "active", predicate: query => {
+            const [scope, id, hash] = query.queryKey;
+            if (scope !== "chrona-module" || query.state.error instanceof WebRequestError && query.state.error.code === "unknown") return false;
+            return queryClient.getQueryData<Page[]>(["system", "pages", {}])?.some(page => page.moduleId === id && page.hash === hash &&
+              safeModuleRead(page, query.queryKey)) ?? false;
+          } });
+        }
+        connected = true;
+      };
+      events.onmessage = ({ data }) => {
+        try {
+          const event = JSON.parse(data);
+          if (event.type === "system.invalidate") void invalidate(event.scopes);
+          else if (event.type === "module.event") emitModuleEvent(event);
+        } catch (error) { log("sse_event_failed", error); }
+      };
+      events.onerror = () => {
+        setDisconnected(true);
+        if (events.readyState !== EventSource.CLOSED) return;
+        if (updating) retry = window.setTimeout(connect, 3000);
+        else authEvents.dispatchEvent(new Event("change"));
+      };
+    }
+    connect();
+    return () => { window.clearTimeout(retry); events.close(); };
   }, [authenticated, epoch]);
-  return disconnected;
+  return { disconnected, maintenance: authenticated && maintenance };
 }
 const host: SystemHost = {
   web: request,
@@ -125,7 +146,7 @@ function systemRoute(url: URL): SystemParams {
     if (id === "system" && sub) return { name: "system-app", id: decodeURIComponent(sub), tab, session: url.searchParams.get("session") ?? "" };
     return id ? { name: "app", id: decodeURIComponent(id), tab, session: "" } : { name: "system-apps" };
   }
-  if (section === "apps") return { name: "apps" };
+  if (section === "apps") return tab === "status" ? { name: "module-status" } : { name: "apps" };
   if (path === "/onboarding") return { name: "onboarding" };
   if (path === "/settings/providers") return { name: "providers", provider: url.searchParams.get("provider"), onboarding: url.searchParams.get("onboarding") === "1" };
   if (section === "settings") return { name: "settings" };
@@ -164,16 +185,22 @@ function App() {
     authEvents.addEventListener("change", refresh);
     return () => authEvents.removeEventListener("change", refresh);
   }, []);
-  const disconnected = useEvents(authenticated, epoch);
+  const { disconnected, maintenance } = useEvents(authenticated, epoch);
   const read = (tool: string) => ({ queryKey: ["system", tool, {}], queryFn: () => request(`/${tool}`), enabled: authenticated });
   const pageInventory = useQuery(read("pages"));
   const pages = useMemo(() => ((pageInventory.data ?? []) as Page[]).map(page => localizePage(page, locale)), [pageInventory.data, locale]);
   const pageRoot = path === "/chat" || path.startsWith("/chat/") ? "/chat" : path.split("/").slice(0, 4).join("/");
-  const selected = authenticated ? pages.find(page => pageLocation(page) === (pageRoot === "/chat" ? "/p/chat/main" : pageRoot)) : undefined;
+  const registered = authenticated ? pages.find(page => pageLocation(page) === (pageRoot === "/chat" ? "/p/chat/main" : pageRoot)) : undefined;
+  const mounted = useRef<{ root: string; page?: Page }>({ root: pageRoot });
+  const unsaved = useDirty();
+  const pinned = authenticated && mounted.current.root === pageRoot && mounted.current.page && unsaved && mounted.current.page.revision !== registered?.revision;
+  const selected = pinned ? mounted.current.page : registered;
+  useEffect(() => { mounted.current = { root: pageRoot, page: selected }; }, [pageRoot, selected]);
   const tab = path === "/apps" ? url.searchParams.get("tab") : null;
   const embedded = authenticated && tab !== null
     ? pages.find(page => page.match?.slot === "apps.tab" && appsTabValue(page) === tab) : undefined;
-  const homes = path === "/apps" && authenticated && !embedded ? pages.filter(page => page.match?.slot === "apps.home") : [];
+  const catalog = useQuery({ ...read("modules"), enabled: authenticated && path === "/apps" && tab !== "status", refetchInterval: 10_000 });
+  const homes = path === "/apps" && tab !== "status" && authenticated && !embedded ? pages.filter(page => page.match?.slot === "apps.home") : [];
   const home = homes.length === 1 ? homes[0] : undefined;
   const activePage = selected ?? embedded ?? home;
   const pageInstance = activePage && `${selected ? pageRoot : path}:${activePage.moduleId}:${activePage.revision}`;
@@ -242,25 +269,35 @@ function App() {
     const { module, id, title, description, icon } = localizePage(page, locale);
     return { module, id, title, description, icon };
   });
-  const pageView = activePage && deps && <PageView key={`${activePage.moduleId}:${activePage.id}:${activePage.revision}`} deps={deps}
-    page={embedded || home ? { ...activePage, props: { ...activePage.props, embedded: true, ...(home ? { launchers } : {}) } } : activePage} />;
+  const statuses = activePage?.props?.showAppStatus === true && !catalog.isError && (catalog.data as App[] | undefined)?.map(app => {
+    const { compact, problem } = moduleStatus(app);
+    return { name: app.name, id: app.id, hash: app.activeHash, label: compact, problem };
+  });
+  const recovery = (page: Page | undefined, retryLoad?: () => void) => <ModuleRecovery key={pageInstance ?? pageRoot}
+    name={page?.module ?? (pageRoot === "/chat" ? "chat" : path.split("/")[2] ?? "")} page={page} host={host}
+    pinned={!!pinned} loading={pageInventory.isPending} inventoryError={pageInventory.isError} retryLoad={retryLoad} />;
+  const statusProps = statuses ? { appStatuses: statuses } : activePage?.props?.showAppStatus && catalog.isError ? { statusUnavailable: true } : {};
+  const pageView = activePage && deps && <PageView recover={retry => recovery(activePage, retry)}
+    key={`${activePage.moduleId}:${activePage.id}:${activePage.revision}`} deps={deps}
+    page={embedded || home ? { ...activePage, props: { ...activePage.props, embedded: true, ...statusProps, ...(home ? { launchers } : {}) } } : activePage} />;
   const params = systemRoute(url);
   const status = state.data?.authStatus;
   const mode = !status ? "error" : status.passwordSet ? "login" : status.canSetup ? "setup" : status.requiresSetupLink ? "setup-link" : "bootstrap";
   let content: ReactNode;
   if (state.isPending) content = <p className="shell-loading" role="status">{t("加载中……")}</p>;
   else if (!authenticated) content = <SystemView params={{ name: "login", mode, message: state.error ? String(state.error) : state.data?.message as string | undefined }} host={host} navigate={navigate} />;
-  else if (!selected && (path.startsWith("/p/") || path === "/chat") && (pageInventory.isPending || pageInventory.isError)) {
-    content = <QueryStatus query={{ data: pageInventory.data, error: pageInventory.error?.message ?? "", retry: () => { void pageInventory.refetch(); } }} />;
+  else if (selected || path.startsWith("/p/") || pageRoot === "/chat") {
+    content = <>{recovery(selected)}{pageView}</>;
   }
-  else if (selected) content = pageView;
   else content = <SystemView key={params.name}
     params={params.name === "apps" ? { ...params, ...(embedded ? { tab: { value: appsTabValue(embedded), content: pageView } } : {}), ...(home ? { home: pageView } : {}) } : params}
     host={host} navigate={navigate} />;
-  const links: { href: string; label: string }[] = [];
+  const links = [{ href: statusHref, label: "运行状态" }];
   const mind = pages.find(page => page.module === "mind" && page.id === "main");
   if (mind && mind !== selected) links.unshift({ href: feedbackHref(mind, selected, url), label: "反馈此页" });
-  return <EventsDisconnected.Provider value={disconnected}><AppShell authenticated={authenticated} path={path} pageTitle={selected?.title} pageActions={activePage && <SystemProviders host={host}><WorkPageSettings key={pageLocation(activePage)} page={activePage} open={pageInstance !== undefined && settingsLocation === pageInstance} setOpen={open => setSettingsLocation(open ? pageInstance : undefined)} /></SystemProviders>} layout={selected?.layout ?? "document"} navigationPages={pages.filter(page => page.match?.slot !== "apps.home")} links={links} logout={async () => { try { await host.auth!("/logout", { method: "POST", body: {} }); } catch (error) { log("logout_failed", error); } }}>{content}{activeModal && <ModuleModalOverlay request={activeModal} title={modalPage && localizePage(modalPage, locale).title} loading={modalInventory.isPending} onClose={() => setModal(null)}>
+  return <EventsDisconnected.Provider value={disconnected}>
+    {maintenance && <div role="status" className="kernel-maintenance">{t("内核正在更新，恢复后将自动重连。请保留此页面。")}</div>}
+    <AppShell authenticated={authenticated} path={path} pageTitle={selected?.title} pageActions={activePage && <SystemProviders host={host}><WorkPageSettings key={pageLocation(activePage)} page={activePage} open={pageInstance !== undefined && settingsLocation === pageInstance} setOpen={open => setSettingsLocation(open ? pageInstance : undefined)} /></SystemProviders>} layout={selected?.layout ?? "document"} navigationPages={pages.filter(page => page.match?.slot !== "apps.home")} links={links} logout={async () => { try { await host.auth!("/logout", { method: "POST", body: {} }); } catch (error) { log("logout_failed", error); } }}>{content}{activeModal && <ModuleModalOverlay request={activeModal} title={modalPage && localizePage(modalPage, locale).title} loading={modalInventory.isPending} onClose={() => setModal(null)}>
     {modalPage && <PageView key={`${modalPage.revision}:${JSON.stringify(activeModal.props)}`} page={{ ...modalPage, props: { ...modalPage.props, ...activeModal.props } }}
       deps={{ ...registeredDeps(modalPage, request, navigate), closeModal: () => { if (currentModal.current === modal) setModal(null); },
         ...(modal?.action && { offerDraftText(text: string) {

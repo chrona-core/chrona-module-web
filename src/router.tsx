@@ -14,7 +14,7 @@ let restoring: (() => void) | undefined;
 let bypass = false;
 let confirmNavigation: () => Promise<boolean> = async () => false;
 const changed = () => { locationSnapshot = current(); for (const listener of listeners) listener(); };
-const dirty = () => [...blockers].some(check => check());
+export const dirty = () => [...blockers].some(check => check());
 export const confirmDiscard = () => dirty() ? confirmNavigation() : Promise.resolve(true);
 export function navigate(path: string, replace = false, confirmed = false) {
   const url = new URL(path, location.href);
@@ -27,7 +27,19 @@ export function navigate(path: string, replace = false, confirmed = false) {
   if (!confirmed && dirty()) { void confirmNavigation().then(proceed => { if (proceed) commit(); }); }
   else commit();
 }
-const register = (check: () => boolean) => { blockers.add(check); return () => { blockers.delete(check); }; };
+const dirtyListeners = new Set<() => void>();
+export const useDirty = () => useSyncExternalStore(listener => {
+  dirtyListeners.add(listener);
+  return () => { dirtyListeners.delete(listener); };
+}, dirty, () => false);
+const register = (check: () => boolean) => {
+  blockers.add(check);
+  for (const listener of dirtyListeners) listener();
+  return () => {
+    blockers.delete(check);
+    for (const listener of dirtyListeners) listener();
+  };
+};
 export function useUnsavedChanges(isDirty: boolean) {
   useEffect(() => isDirty ? register(() => true) : undefined, [isDirty]);
 }

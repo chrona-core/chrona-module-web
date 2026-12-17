@@ -1042,6 +1042,72 @@ test("[CHAT-049] [CHAT-050] a delayed history response cannot replace another se
   await expect(thread(page).getByText(finalText, { exact: true })).toBeVisible();
 });
 
+test('[CHAT-050] five recent tabs reuse ordinary and tool-heavy histories without mixing drafts', async ({ page }) => {
+  await using instance = await createChatRecoveryInstance();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await existing(page, instance.origin);
+  const ids = Array.from({ length: 5 }, () => crypto.randomUUID());
+  const title = (i: number) => 'Switch fixture ' + i;
+  let reads = 0;
+  await page.route('**/api/web/call', async route => {
+    const { target, args } = route.request().postDataJSON();
+    const i = ids.indexOf(args.id);
+    if (target !== 'chat.list' && !(target === 'chat.read' && i >= 0)) return route.continue();
+    const result = target === 'chat.list' ? { items: ids.map((id, index) => ({ id, title: title(index), archived: false, updatedAt: new Date().toISOString() })) } : {
+      id: args.id, title: title(i), settings: {}, operations: [], attachments: [], revision: 1, draft: '', active: null,
+      messages: Array.from({ length: [2, 15, 5, 50, 15][i] }, (_, j) => ({ id: 'row-' + j,
+        role: j % 2 ? 'user' : 'assistant', text: title(i) + ' **line** ' + j + '\n\n`sample`',
+        ...(i === 2 && !j && { run: { runId: 'tools', ended: true, transcript: Array.from({ length: 100 }, (_, k) => [
+          { kind: 'tool', callId: String(k), tool: 'read', args: '{}' }, { kind: 'result', callId: String(k), tool: 'read', text: 'ok' },
+        ]).flat() } }),
+      })),
+    };
+    if (target === 'chat.read') reads++;
+    await route.fulfill({ json: { json: JSON.stringify(result) } });
+  });
+  await page.goto(instance.origin + '/chat?conversation=' + ids[0]);
+  const current = page.locator('.chat-scroller .chat-thread');
+  for (const i of ids.keys()) {
+    if (i) await sidebar(page).getByText(title(i), { exact: true }).click({ modifiers: ['Control'] });
+    await expect(current).toContainText(title(i));
+    if (i === 2) await expect(current.locator('.chat-virtual-turn').first()).toBeAttached();
+    await composer(page).fill('draft-' + i);
+  }
+  const targetTab = page.locator('.chat-tabs .chat-tab-select').first();
+  await targetTab.hover();
+  await page.mouse.down();
+  await expect(targetTab.locator('..')).not.toHaveCSS('box-shadow', 'none');
+  await expect(composer(page)).toHaveValue('draft-4');
+  await page.mouse.move(1, 1);
+  await page.mouse.up();
+  const before = reads;
+  const previous = await current.elementHandle();
+  const samples = await page.evaluate(async () => {
+    const tabs = [...document.querySelectorAll<HTMLButtonElement>('.chat-tabs .chat-tab-select')];
+    const samples = [];
+    for (const tab of tabs) {
+      const start = performance.now();
+      tab.click();
+      while (!tab.hasAttribute('aria-current') && performance.now() - start < 2000) await new Promise(requestAnimationFrame);
+      const selected = Math.round(performance.now() - start);
+      await new Promise(requestAnimationFrame);
+      const body = document.querySelector('.chat-scroller .chat-thread');
+      samples.push({ selected, frame: Math.round(performance.now() - start), matches: !!body?.textContent?.includes(tab.title),
+        draft: document.querySelector<HTMLTextAreaElement>('.chat-composer textarea')?.value });
+    }
+    return samples;
+  });
+  console.log('Five tabs', samples.map(s => [s.selected, s.frame]));
+  expect(samples.map(s => s.draft)).toEqual(ids.map((_, i) => 'draft-' + i));
+  expect(samples.every(s => s.matches)).toBe(true);
+  expect(reads).toBe(before);
+  await expect(page.locator('.chat-thread')).toHaveCount(5);
+  expect(await previous.evaluate(node => node === document.querySelector('.chat-scroller .chat-thread'))).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('.chat-thread')).toHaveCount(2);
+  await expect(composer(page)).toHaveValue('draft-4');
+});
+
 test("[CHAT-050] typing and navigating a 1000-message history keeps scroll and message nodes stable", async ({ page }) => {
   await using instance = await createChatRecoveryInstance();
   await existing(page, instance.origin);
@@ -1061,10 +1127,10 @@ test("[CHAT-050] typing and navigating a 1000-message history keeps scroll and m
   await page.reload();
   const last = thread(page).getByText("History line 999", { exact: true });
   await expect(last).toBeInViewport({ timeout: 15_000 });
+  const initialLast = await last.elementHandle();
   await button(page, 'New tab').click();
   await expect(page.locator('.chat-scroller')).toHaveCount(0);
   const readsBefore = historyReads;
-  const initialLast = await last.elementHandle();
   const switches = await page.evaluate(async () => {
     const samples = [];
     for (let i = 0; i < 5; i++) {
