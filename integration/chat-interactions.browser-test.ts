@@ -194,7 +194,12 @@ test("[CHAT-074] waiting filter tracks an active question in another tab", async
     await button(page, 'Go to questions (1)').click();
     await expect(page.getByRole('radio').first()).toBeFocused();
     await expect(sidebar(other).getByText(prompt, { exact: true })).toBeVisible();
+    const attention = sidebar(other).getByRole('button', { name: 'Needs attention (1)' });
+    await attention.click();
+    await expect(sidebar(other).getByRole('combobox')).toContainText('Needs attention');
+    await expect(sidebar(other).getByText(prompt, { exact: true })).toBeVisible();
     await button(page, 'Cancel question').click();
+    await expect(attention).toHaveCount(0);
     await expect(thread(page).getByText(finalText, { exact: true })).toBeVisible();
     await expect(sidebar(other).getByText('No matching conversations')).toBeVisible();
   } finally { await other.close(); }
@@ -295,6 +300,45 @@ test('[CHAT-079] quote selection, edit a long draft, search and inspect a turn w
   await page.keyboard.press('Escape');
   await expect(composer(page)).toHaveValue(long);
   expect(instance.provider.starts).toHaveLength(1);
+});
+
+test('[CHAT-089] a phone opens the exact live question, and an old link cannot answer again', async ({ page, browser }) => {
+  await using instance = await createChatRecoveryInstance();
+  await openFreshChat(page, instance.origin);
+  await send(page, prompt);
+  await expect(thread(page).getByText(question)).toBeVisible();
+  const notice = await instance.questionNotice();
+  expect(notice?.questionId).toBeTruthy();
+  const link = instance.origin + '/chat?' + new URLSearchParams({ noticeRun: notice!.run, question: notice!.questionId });
+  const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  const release = Promise.withResolvers<void>();
+  try {
+    expect((await mobile.request.post(instance.origin + '/api/web/auth/login', { data: { password } })).ok()).toBe(true);
+    const phone = await mobile.newPage();
+    await phone.goto(link);
+    await expect(phone.locator('#chat-question-' + notice!.questionId)).toBeFocused();
+    await expect(thread(phone).getByText(question)).toBeInViewport();
+    expect(instance.provider.answers).toHaveLength(0);
+    // Hold the desktop submission until the phone has settled the same question.
+    await page.route('**/api/web/call', async route => {
+      const { target, args } = route.request().postDataJSON();
+      if (target === 'chat.execute' && args.kind === 'answer') await release.promise;
+      await route.continue();
+    });
+    const submitted = page.waitForRequest(request => request.url().endsWith('/api/web/call') &&
+      request.postDataJSON().target === 'chat.execute' && request.postDataJSON().args.kind === 'answer');
+    await button(page, 'Cancel question').click();
+    const desktop = await submitted;
+    await button(phone, 'Cancel question').click();
+    await expect(thread(phone).getByText(finalText, { exact: true })).toBeVisible();
+    release.resolve();
+    expect(await desktop.response()).not.toBeNull();
+    await expect(thread(page).getByText(finalText, { exact: true })).toBeVisible();
+    await phone.goto(link);
+    await expect(phone.getByText(/This request was handled/)).toBeVisible();
+    await expect(button(phone, 'Cancel question')).toHaveCount(0);
+    expect(instance.provider.answers).toHaveLength(1);
+  } finally { release.resolve(); await mobile.close(); }
 });
 
 test('[CHAT-082] Today takes another browser tab to the original pending question', async ({ page, context }) => {

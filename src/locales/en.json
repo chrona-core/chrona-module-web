@@ -188,6 +188,7 @@
   "投递结果未知，请先核对。": "Delivery is unconfirmed. Check before retrying.",
   "通知未能送达。": "The notification could not be delivered.",
   "检查通知设置": "Check notification settings",
+  "查看通知来源": "Open notification source",
   "最近通知": "Recent notifications",
   "已标为有用": "Marked helpful",
   "已标为没用": "Marked unhelpful",

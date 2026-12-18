@@ -438,11 +438,15 @@ test('[CHAT-081] queued message starts once after completion without an open Cha
     await expect(composer(page)).toHaveValue('');
     await button(page, 'Pause queue').click();
     await expect(button(page, 'Resume queue')).toBeVisible();
+    const attention = button(page, 'Needs attention (1)');
+    await attention.click();
+    await expect(page.locator('.workspace-sidebar .chat-row-meta').filter({ hasText: 'Queue paused' })).toBeVisible();
     await button(page, 'Edit queued message').click();
     await page.locator('.chat-queue textarea').fill(siblingPrompt);
     await button(page, 'Save').click();
     await expect(page.locator('.chat-queue-text')).toContainText(siblingPrompt);
     await button(page, 'Resume queue').click();
+    await expect(attention).toHaveCount(0);
     await expect(button(page, 'Pause queue')).toBeVisible();
     await composer(page).fill(draft);
     await page.goto('about:blank');

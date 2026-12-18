@@ -39,6 +39,7 @@ type Today = {
     status?: string;
     lastError?: string | null;
     feedback?: string | null;
+    link?: string | null;
   }[];
 };
 export function TodayPage() {
@@ -218,10 +219,20 @@ function TodayProblems({ problems, failed, notificationHref }: { problems: Today
   </>;
 }
 
+function noticeDestination(link?: string | null) {
+  if (!link || !URL.canParse(link, location.origin)) return;
+  const { pathname, searchParams } = new URL(link, location.origin);
+  if (pathname === '/today' && searchParams.get('approval')) return '/today?approval=' + encodeURIComponent(searchParams.get('approval')!);
+  if (pathname !== '/chat') return;
+  const run = searchParams.get('noticeRun'), question = searchParams.get('question'), conversation = searchParams.get('conversation');
+  if (run) return '/chat?' + new URLSearchParams({ noticeRun: run, ...(question && { question }) });
+  if (conversation) return '/chat?conversation=' + encodeURIComponent(conversation);
+}
 function NoticeContent({ item }: { item: Today["updates"][number] }) {
   const t = useTranslation();
   const { call } = useContext(SystemContext)!;
   const client = useQueryClient();
+  const destination = noticeDestination(item.link);
   const queryKey = ["system", "today", {}];
   const change = (feedback: string | null | undefined) => client.setQueryData<Today>(queryKey, current => current && ({
     ...current, updates: current.updates.map(update => update.id === item.id ? { ...update, feedback } : update),
@@ -237,6 +248,7 @@ function NoticeContent({ item }: { item: Today["updates"][number] }) {
   });
   return <Stack>
     <CollapsedText content={item.body} />
+    {destination && <a className="ui-button" data-variant="outline" data-size="sm" href={destination}>{t('查看通知来源')}</a>}
     {item.feedback ? <p className="muted">{item.feedback === "useful" ? t("已标为有用") : t("已标为没用")}</p> : <Stack row>
       <Button size="xs" variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate("useful")}>{t("有用")}</Button>
       <Button size="xs" variant="ghost" disabled={mutation.isPending} onClick={() => mutation.mutate("not_useful")}>{t("没用")}</Button>

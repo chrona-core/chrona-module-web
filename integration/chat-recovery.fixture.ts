@@ -418,6 +418,10 @@ export async function createChatRecoveryInstance({ withNotify = false, mailCerti
   const resources = cleanup.move();
   const owner = { ...kernelOrigin(workspaceId), caller: { kind: "owner" as const, via: null } };
   return { dataDir, databaseDir, origin: server.url.origin, projectPath, report, modules, provider,
+    async questionNotice() {
+      const facts = await db.kernelFact.findMany({ where: { workspaceId } });
+      return facts.map(row => row.payload as { type: string; data: { run: string; questionId: string } }).find(row => row.type === 'notice')?.data;
+    },
     eventConnections: () => eventConnections.size,
     runEventReads: () => runEventReads,
     disconnectEvents() {
