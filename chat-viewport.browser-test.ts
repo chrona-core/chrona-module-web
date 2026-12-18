@@ -214,6 +214,8 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
           delegation: { parentConversationId: args.id === 'orphan' ? 'missing-parent' : 'long' } });
         if (args.id === 'missing-parent') return Response.json({ message: 'Conversation not found' }, { status: 404 });
         if (args.id === 'stream') return Response.json(streamConversation());
+        if (args.id === 'row-1') return Response.json({ ...conversation, id: args.id, title: 'Sidebar conversation 1',
+          messages: Array.from({ length: 300 }, (_, i) => ({ id: String(i), role: 'user', text: `History ${i}` })) });
         if (args.id === 'review') return Response.json({ ...conversation, id: 'review', title: 'Workspace review', messages: [
           { id: 'review-turn', role: 'assistant', text: '', run: { runId: 'review', ended: true, transcript: [
             { kind: 'text', messageId: 'intro', text: 'Checking the workspace.' },
@@ -280,6 +282,29 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       }), { vertical: 0, horizontal: 0, scrollY: 0, composerVisible: true }, label);
     }
     await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(new URL('/chat?conversation=long&lang=en', server.url).href);
+    const pane = page.locator('.chat-scroller .renderer-scroll-area');
+    const tab = (title: string) => page.locator(`.chat-tabs .chat-tab-select[title="${title}"]`);
+    await pane.locator('article').first().waitFor();
+    await pane.evaluate(el => { el.scrollTop = 520; });
+    await page.locator('button[title="Sidebar conversation 1"]').click({ modifiers: ['Control'] });
+    await pane.locator('.chat-virtual-turn').first().waitFor();
+    await pane.evaluate(el => { el.scrollTop = 4000; });
+    const settledTop = () => pane.evaluate(async el => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return el.scrollTop;
+    });
+    const historyTop = await settledTop();
+    assert(historyTop > 0);
+    await tab('Long conversation').click();
+    assert.equal(await settledTop(), 520);
+    await tab('Sidebar conversation 1').click();
+    assert.equal(await settledTop(), historyTop);
+    await page.locator('.chat-scroller .scroll-new-content').click();
+    await pane.getByText('History 299', { exact: true }).waitFor();
+    await settledTop();
+    assert(await pane.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop <= 1));
+    await page.evaluate(() => sessionStorage.clear());
     const review = new URL('/chat?conversation=review', server.url).href;
     await page.goto(review);
     const result = page.locator('.chat-thread');
@@ -779,6 +804,12 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
         await page.click('.ui-picker-item');
         await page.waitForFunction(() => document.querySelector('.chat-model-button')?.textContent?.includes('Claude'));
         await page.goto(new URL(`/chat?conversation=long&lang=${lang}&theme=${theme}`, server.url).href);
+        await pane.locator('article').first().waitFor();
+        await pane.evaluate(el => { el.scrollTop = 120; });
+        const latest = page.locator('.chat-scroller').getByRole('button', { name: en ? 'Jump to latest' : '跳到最新', exact: true });
+        await latest.click();
+        await latest.waitFor({ state: 'hidden' });
+        assert(await pane.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop <= 1));
         await page.locator('.chat-task-header-pill').click();
         const details = width >= 1024 ? page.locator('.chat-task-inspector') : page.getByRole('dialog');
         await details.getByRole('button', { name: en ? 'Review request' : '去审批' }).waitFor();

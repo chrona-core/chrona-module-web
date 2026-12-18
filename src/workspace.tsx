@@ -116,7 +116,7 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
     leave.current?.(pinned ? undefined : top);
   }, []);
   const [unread, setUnread] = useState(false);
-  const [restored, setRestored] = useState(props.initialScrollTop !== undefined);
+  const [away, setAway] = useState(props.initialScrollTop !== undefined);
   function recordScroll(view: HTMLElement) {
     const state = saved.current;
     const bottom = view.scrollHeight - view.clientHeight;
@@ -124,7 +124,8 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
     const reachedPreviousEnd = view.scrollTop > state.top && view.scrollTop >= state.bottom - 1;
     state.pinned = bottom - view.scrollTop <= 1 || reachedPreviousEnd;
     state.top = view.scrollTop;
-    if (state.pinned) { setUnread(false); setRestored(false); }
+    setAway(!state.pinned);
+    if (state.pinned) setUnread(false);
   }
   const key = useRef(props.contentKey);
   useLayoutEffect(() => {
@@ -151,11 +152,16 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
     };
     update();
     const observer = new ResizeObserver(update); observer.observe(body, { box: "border-box" }); observer.observe(view);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      // A retained tab can reconnect with a reset DOM offset. Restore before tracking resizes again.
+      saved.current.height = 0;
+    };
   }, [props.follow]);
   const follow = () => {
     const view = viewport.current!; saved.current.pinned = true;
-    view.scrollTop = view.scrollHeight; saved.current.top = view.scrollTop; setUnread(false); setRestored(false);
+    view.scrollTop = view.scrollHeight; saved.current.top = view.scrollTop; setUnread(false); setAway(false);
+    view.focus({ preventScroll: true });
   };
   return <div className="renderer-scroll-shell">
     <div ref={viewport} className="renderer-scroll-area" role="region" aria-label={props.label ?? t("可滚动内容")} tabIndex={0} onScroll={() => {
@@ -165,7 +171,7 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
       // A scroll event queued by our own previous bottom write can arrive after more output.
       if (!saved.current.pinned || view.scrollTop !== saved.current.top) recordScroll(view);
     }}><div ref={content} className="renderer-scroll-content">{children}</div></div>
-    {props.follow && (unread || restored) ? <Button variant="outline" type="button" className="scroll-new-content" onClick={follow}>{t(unread ? "有新内容 · 跳到最新" : "跳到最新")}</Button> : null}
+    {props.follow && (unread || away) ? <Button variant="outline" type="button" className="scroll-new-content" onClick={follow}>{t(unread ? "有新内容 · 跳到最新" : "跳到最新")}</Button> : null}
   </div>;
 }
 
