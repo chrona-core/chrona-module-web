@@ -85,7 +85,7 @@ export async function createMindConsentInstance() {
         }),
       });
       await material(notify, {
-        "module.json": JSON.stringify({ name: "notify", entry: "index.ts", keepAlive: true,
+        "module.json": JSON.stringify({ manifestVersion: 1, version: "0.1.0", name: "notify", entry: "index.ts", keepAlive: true,
           tools: [{ name: "send", description: "Send to the isolated E05 receiver", visibility: ["modules"], idempotent: true,
             parameters: object({ key: string, body: string, title: string, level: string, format: string,
               responds: { type: "boolean" }, urgent: { type: "boolean" } }, ["key", "body", "title"]),

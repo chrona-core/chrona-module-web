@@ -6,7 +6,7 @@ const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await close(); });
 async function fixture(body: string, visibility = ["owner"], toolBody = "") {
   const root = await mkdtemp("/tmp/chrona-registration-"); cleanups.push(() => rm(root, { recursive: true, force: true }));
-  await writeFile(join(root, "module.json"), JSON.stringify({ name: "music", entry: "index.ts", activated: true, effects: [], uses: ["web.page-set"], tests: ["test.ts"], tools: [{ name: "play", description: "play", visibility, idempotent: true, parameters: { type: "object", properties: {}, required: [] }, output: { type: "object", properties: {}, additionalProperties: false } }] }));
+  await writeFile(join(root, "module.json"), JSON.stringify({ manifestVersion: 1, version: "0.1.0", name: "music", entry: "index.ts", activated: true, effects: [], uses: ["web.page-set"], tests: ["test.ts"], tools: [{ name: "play", description: "play", visibility, idempotent: true, parameters: { type: "object", properties: {}, required: [] }, output: { type: "object", properties: {}, additionalProperties: false } }] }));
   await writeFile(join(root, "index.ts"), `import {chrona,on} from 'chrona'; on('activated',async()=>{${body}});${toolBody}`);
   const harness = await createRegistrationTest(join(root, "index.ts")); cleanups.push(harness.close); return harness;
 }

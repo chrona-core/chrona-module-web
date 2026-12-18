@@ -191,7 +191,7 @@ export function exampleFiles({ heading = "Personal note", migration = false }: {
   const note = { type: "string" };
   const snapshot = { type: "object", properties: { note, activations: { type: "integer" }, pid: { type: "integer" } }, required: ["note", "activations", "pid"], additionalProperties: false };
   return {
-    "module.json": JSON.stringify(moduleManifestSchema.parse({
+    "module.json": JSON.stringify(moduleManifestSchema.parse({ manifestVersion: 1, version: "0.1.0",
       name: "example-notes", entry: "index.ts", activated: true, keepAlive: true, uses: ["web.page-set"], tests: ["test.ts"],
       ...(migration ? { data: { schema: 2, migrate: "migrate.ts" } } : {}),
       tools: [

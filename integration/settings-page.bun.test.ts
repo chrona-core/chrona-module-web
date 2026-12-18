@@ -23,7 +23,7 @@ test("actual Web owner call saves Pi form through configure's live callback; rev
     expect(declarative.output).toMatchObject({ version: 1, sections: [{ id: "pi" }] });
     const written = await callSync(f.ports, owner, "pi.settings", { action: "write", values: { model: "fixture/declarative" } });
     expect(written.output).toMatchObject({ values: { model: "fixture/declarative" } });
-    const webManifest = moduleManifestSchema.parse({ name: "web", entry: "index.ts", tests: ["test.ts"], effects: [], uses: ["pi.configure"], tools: [{ ...configure, name: "pi-settings" }]
+    const webManifest = moduleManifestSchema.parse({ manifestVersion: 1, version: "0.1.0", name: "web", entry: "index.ts", tests: ["test.ts"], effects: [], uses: ["pi.configure"], tools: [{ ...configure, name: "pi-settings" }]
     });
     const hash = await installTestModuleVersion(f.ports, web, webManifest, "settings-web", source);
     await callSync(f.ports, owner, "pi.configure", { config: { model: "fixture/custom", thinking: "low" } });

@@ -108,12 +108,12 @@ globalThis.setInterval = (callback, delay, ...args) => interval(callback, delay 
     deliveries.push(delivery);
     return { result: { outcome: "accepted", receiptRef: `local:${delivery.key}` } };
   });
-  const watchManifest = moduleManifestSchema.parse({ name: watchName, entry: "index.ts", keepAlive: true,
+  const watchManifest = moduleManifestSchema.parse({ manifestVersion: 1, version: "0.1.0", name: watchName, entry: "index.ts", keepAlive: true,
     uses: ["timers.set", "timers.cancel"],
     tools: ["start", "threshold", "pause", "resume", "stop"].map(name => ({ name, description: `Control the synthetic fare watch (${name})`, visibility: ["owner"],
       parameters: { type: "object", properties: { session: string, threshold: { type: "number" } } }, output: {} })),
   });
-  const channelManifest = moduleManifestSchema.parse({ name: channelName, entry: "index.ts", activated: true, keepAlive: true, uses: ["notify.channel", "module-callback.mount"],
+  const channelManifest = moduleManifestSchema.parse({ manifestVersion: 1, version: "0.1.0", name: channelName, entry: "index.ts", activated: true, keepAlive: true, uses: ["notify.channel", "module-callback.mount"],
     tools: [{ name: "deliver", description: "Deliver to the isolated notification receiver", visibility: ["modules"],
       parameters: { type: "object", properties: { key: string, title: string, body: string, format: string, link: string,
         recipient: string, approval: string, scoped: { type: "boolean" } }, required: ["key", "title", "body"] },

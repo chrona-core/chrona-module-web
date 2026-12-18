@@ -171,7 +171,7 @@ chrona.call = async (target, args, options) => {
   const writesFile = join(dataDir, 'writes');
   await writeFile(writesFile, '');
   await writeFile(dispatchFile, '');
-  const writerHash = await installTestModuleVersion(ports, writer, moduleManifestSchema.parse({ name: writer.name, entry: 'index.ts', effects: [], keepAlive: true,
+  const writerHash = await installTestModuleVersion(ports, writer, moduleManifestSchema.parse({ manifestVersion: 1, version: "0.1.0", name: writer.name, entry: 'index.ts', effects: [], keepAlive: true,
     tools: ['apply', 'approve-write'].map(name => ({ name, description: 'Write the test receipt', visibility: ['owner'], sideEffects: ['write_data'],
       policy: name === 'approve-write' ? 'ask' : 'allow', parameters: { type: 'object', required: ['label'], properties: { label: asText } }, output: {} })),
   }), 's9-writer', `import { on, ModelError } from 'chrona';

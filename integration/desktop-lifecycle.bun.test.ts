@@ -18,7 +18,7 @@ const intent = { changes: ["Exercise ordinary desktop application lifecycle"], p
 
 /** The stand-in needs no display: its detached child stays alive until kernel retirement (or a bounded failsafe). */
 function applicationFiles() {
-  const manifest = moduleManifestSchema.parse({
+  const manifest = moduleManifestSchema.parse({ manifestVersion: 1, version: "0.1.0",
     name: "desktop-lifecycle", entry: "index.ts", tests: ["test.ts"], keepAlive: true,
     uses: [], effects: [], data: { schema: 1 },
     tools: ["open", "status"].map(name => ({ name, description: `${name} the bounded window stand-in`, visibility: ["owner"], parameters: { type: "object", properties: {} }, output: { type: "object" } })),

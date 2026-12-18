@@ -1,4 +1,6 @@
 {
+  "manifestVersion": 1,
+  "version": "0.1.0",
   "name": "desktop-demo",
   "description": "Optional local GTK 4 desktop window, owned by an ordinary persistent SDK application.",
   "entry": "main.ts",

@@ -1,4 +1,11 @@
 {
+  "manifestVersion": 1,
+  "version": "0.1.0",
+  "provides": {
+    "events": "1.0.0",
+    "pages": "1.0.0",
+    "access": "1.0.0"
+  },
   "name": "web",
   "description": "Chrona's web page: today, conversations and apps; its data API at /api/web makes routed calls for the user.",
   "entry": "web-entry.ts",
@@ -17,6 +24,7 @@
   "tools": [
     {
       "name": "publish",
+      "contract": "events",
       "agentTool": false,
       "description": "Deliver an ephemeral event from the calling module to connected Web sessions.",
       "visibility": [
@@ -61,6 +69,7 @@
     },
     {
       "name": "today",
+      "contract": "pages",
       "description": "The web application's overview, shared with owner clients.",
       "visibility": [
         "kernel",
@@ -247,6 +256,7 @@
     },
     {
       "name": "remote-entry",
+      "contract": "access",
       "description": "Open or close the password-protected loopback Web entry for Device Access.",
       "visibility": ["modules"],
       "agentTool": false,
@@ -257,6 +267,7 @@
     },
     {
       "name": "cloudflare-entry",
+      "contract": "access",
       "description": "Open or close the loopback Web entry for Device Access Cloudflare configuration without recording the origin input.",
       "visibility": ["modules"],
       "agentCallable": false,
@@ -267,6 +278,7 @@
     },
     {
       "name": "page-set",
+      "contract": "pages",
       "agentCallable": false,
       "agentTool": false,
       "output": {
@@ -405,6 +417,7 @@
     },
     {
       "name": "page-remove",
+      "contract": "pages",
       "agentCallable": false,
       "agentTool": false,
       "output": {
@@ -438,6 +451,7 @@
     },
     {
       "name": "pages",
+      "contract": "pages",
       "agentTool": false,
       "output": {
         "type": "object",
@@ -492,6 +506,7 @@
     },
     {
       "name": "catalog",
+      "contract": "pages",
       "output": {
         "type": "object",
         "properties": {

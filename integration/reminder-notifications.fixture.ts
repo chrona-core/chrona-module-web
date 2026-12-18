@@ -124,7 +124,7 @@ async function writeChannelMaterial(directory: string, remind: string, receiverU
   const tools = remindManifest.tools.filter(tool => ["create", "list", "cancel"].includes(tool.name));
   const string = { type: "string" };
   const object = (properties: object, required: string[]) => ({ type: "object", properties, required });
-  const module = {
+  const module = { manifestVersion: 1, version: "0.1.0",
     name: channelName, entry: "index.ts", activated: true, keepAlive: true,
     uses: ["web.page-set", "notify.channel", "module-callback.mount", ...tools.map(tool => `remind.${tool.name}`)],
     tools: [...tools, { name: "deliver", description: "Deliver to the isolated E04 receiver", visibility: ["modules"],
