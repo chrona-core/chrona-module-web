@@ -8,9 +8,9 @@ const registered = [
   { id: "remote-gpu-pi", name: "GPU · Pi", moduleId: "remote-id", hash: "remote-hash", available: true, inspections, capabilities },
   { id: "remote-staging-pi", name: "Staging · Pi", moduleId: "remote-id", hash: "remote-hash", available: false, inspections, capabilities },
 ];
-function fixture(options: { deferModels?: boolean; failEnvironment?: boolean; failModels?: boolean; paginated?: boolean; noHosts?: boolean; removedHosts?: boolean; failHosts?: boolean } = {}) {
+function fixture(options: { deferModels?: boolean; failEnvironment?: boolean; failModels?: boolean; paginated?: boolean; noHosts?: boolean; removedHosts?: boolean; emptyConfig?: boolean; failHosts?: boolean } = {}) {
   const calls: string[] = [];
-  const remoteRegistrations = [...registered.slice(1), { ...registered[2], id: "remote-staging" }];
+  const remoteRegistrations = options.removedHosts ? [] : registered.slice(1);
   const view = providerDashboard(async (target, args, callOptions) => {
     if (target === "agent.providers") return { items: options.noHosts ? [] : args?.cursor ? remoteRegistrations : registered.slice(0, 1), nextCursor: !options.noHosts && !args?.cursor ? "next" : null };
     if (target === "modules.list") return { items: ["pi", "chat", "remote"].map(name => ({ id: `${name}-id`, name, status: "active", activeHash: `${name}-hash` })) };
@@ -25,7 +25,7 @@ function fixture(options: { deferModels?: boolean; failEnvironment?: boolean; fa
         return { version: 1, sections: [], values: { defaultProvider: "remote-gpu-pi" } };
       }
       if (target.tool === "hosts" && options.failHosts) throw new Error("Host list unavailable");
-      if (target.tool === "hosts") return options.noHosts || options.removedHosts ? [] : [
+      if (target.tool === "hosts") return options.noHosts || options.removedHosts || options.emptyConfig ? [] : [
         { slug: "gpu", name: "GPU", endpoint: "http://gpu.test", enabled: true, tokenConfigured: true, token: "must-not-be-returned" },
         { slug: "staging", name: "Staging", endpoint: "http://staging.test", enabled: false, tokenConfigured: false },
         { slug: "dev_box", name: "Dev", endpoint: "http://dev.test", enabled: true, tokenConfigured: false },
@@ -72,19 +72,21 @@ test("groups registered and configured providers without exposing credentials", 
   expect(JSON.stringify(data)).not.toContain("must-not-be-returned");
 });
 
-test("hides old Remote registrations after deletion and retains them when the host list fails", async () => {
+test("[WEB-019] the registry alone determines membership, even when Remote configuration is unavailable", async () => {
   const removed = await fixture({ removedHosts: true }).view;
   expect(removed.hosts.map(host => host.key)).toEqual(["local:local"]);
   expect(removed.items.map(item => item.id)).toEqual(["pi"]);
-  const unavailable = await fixture({ removedHosts: true, failHosts: true }).view;
-  expect(unavailable.items.map(item => item.id)).toEqual(["pi", "remote-gpu-pi", "remote-staging-pi", "remote-staging"]);
+  const empty = await fixture({ emptyConfig: true }).view;
+  expect(empty.items.map(item => item.id)).toEqual(registered.map(item => item.id));
+  const unavailable = await fixture({ failHosts: true }).view;
+  expect(unavailable.items.map(item => item.id)).toEqual(registered.map(item => item.id));
 });
 
 test("isolates each failed inspection and bounds model pagination", async () => {
   const env = await fixture({ failEnvironment: true, paginated: true }).view;
   const gpu = env.hosts.find(host => host.hostId === "gpu")!.drivers[0];
   expect(gpu).toMatchObject({ statusState: "offline", statusReason: "environment unavailable", modelsTruncated: true });
-  expect(gpu.models).toHaveLength(5);
+  expect(gpu.models).toHaveLength(50);
   const models = await fixture({ failModels: true }).view;
   expect(models.hosts.find(host => host.hostId === "gpu")!.drivers[0]).toMatchObject({ statusState: "online", models: [], modelsError: "models unavailable" });
   expect(models.hosts[0].drivers[0].models).toHaveLength(1);

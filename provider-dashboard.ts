@@ -33,16 +33,17 @@ async function inspect(call: Call, providerId: string, query: string, args: Reco
 async function modelCatalog(call: Call, provider: Provider) {
   try {
     const models = new Map<string, ProviderModelItem>(), cursors = new Set<string>();
-    const deadline = Date.now() + 10000;
+    const deadline = Date.now() + 20000;
     let cursor: string | null = null, defaultModel: string | null = null;
-    for (let page = 0; page < 5; page++) {
+    for (let page = 0; page < 50; page++) {
       const remaining = deadline - Date.now();
-      if (remaining <= 0) break;
+      if (remaining <= 0) throw new Error("模型目录读取超时");
       const result = modelsPage.parse(await inspect(call, provider.id, "models", cursor ? { cursor } : {}, remaining));
       defaultModel ??= result.defaultModel;
       for (const model of result.models) models.set(model.id, model);
       cursor = result.nextCursor;
-      if (!cursor || cursors.has(cursor) || models.size >= 500) break;
+      if (!cursor) break;
+      if (cursors.has(cursor)) throw new Error("模型目录分页游标重复");
       cursors.add(cursor);
     }
     return { defaultModel, models: [...models.values()], ...(cursor ? { modelsTruncated: true } : {}) };
@@ -98,24 +99,18 @@ export async function providerDashboard(call: Call, deferModels = false): Promis
     const moduleName = modules.find(module => module.id === provider.moduleId)?.name ?? provider.name;
     const data = env && "data" in env ? env.data : undefined;
     const inspectError = env && "error" in env ? env.error : undefined;
-    const remoteId = /^remote-(.+)-([a-z0-9]+)$/.exec(provider.id);
+    const remoteId = moduleName === "remote" ? /^remote-(.+)-([a-z0-9]+)$/.exec(provider.id) : null;
     const record = records?.find(host => data?.locality === "remote" && data.hostId === host.slug)
-      ?? records?.find(host => remoteId?.[1] === host.slug.replaceAll("_", "-") || (moduleName === "remote" && provider.id === `remote-${host.slug.replaceAll("_", "-")}`));
-    // The registry retains historical bindings. A successful host listing determines which Remote nodes still exist.
-    if (records && provider.moduleId === remote?.link.id) {
-      if (!record) continue;
-      const legacyId = `remote-${record.slug.replaceAll("_", "-")}`;
-      if (!provider.available && provider.id === legacyId && providers.some(entry => entry.moduleId === provider.moduleId && entry.id === `${legacyId}-pi`)) continue;
-    }
-    const { id, name, moduleId, hash, available: registeredAvailable } = provider;
-    items.push({ id, name, moduleId, hash, available: registeredAvailable });
+      ?? records?.find(host => remoteId?.[1] === host.slug.replaceAll("_", "-"));
+    const { id, name, moduleId, hash } = provider;
+    const available = provider.available && !inspectError;
+    items.push({ id, name, moduleId, hash, available });
     const localPi = moduleName === "pi" || provider.id === "pi";
     const locality = data?.locality ?? (record || remoteId ? "remote" : "local");
     const hostId = record?.slug ?? data?.hostId ?? remoteId?.[1] ?? (localPi ? "local" : `module:${provider.moduleId}`);
     const host = group(locality, hostId, record?.name ?? (locality === "local" && hostId === "local" ? "本机" : data?.hostName ?? remoteId?.[1] ?? moduleName));
     if (data) Object.assign(host, { ...(locality === "local" ? { hostname: data.hostName } : {}), platform: data.platform, defaultCwd: data.defaultCwd, directoryPolicy: data.directoryPolicy });
     const driver = data?.driver ?? remoteId?.[2] ?? (localPi ? "pi" : provider.id);
-    const available = provider.available && !inspectError;
     host.drivers.push({ id: provider.id, name: provider.name, moduleId: provider.moduleId, moduleName, registered: true, driver,
       driverLabel: data?.driverLabel ?? (driver === "pi" ? "Pi" : driver), available, statusState: available ? "online" : "offline",
       statusReason: inspectError ?? (available ? undefined : "执行节点或驱动当前不可用"), capabilities: provider.capabilities, ...catalog });

@@ -9586,19 +9586,21 @@ async function inspect(call, providerId, query, args = {}, timeoutMs = 4500) {
 async function modelCatalog(call, provider) {
   try {
     const models = new Map, cursors = new Set;
-    const deadline = Date.now() + 1e4;
+    const deadline = Date.now() + 20000;
     let cursor = null, defaultModel = null;
-    for (let page = 0;page < 5; page++) {
+    for (let page = 0;page < 50; page++) {
       const remaining = deadline - Date.now();
       if (remaining <= 0)
-        break;
+        throw new Error("\u6A21\u578B\u76EE\u5F55\u8BFB\u53D6\u8D85\u65F6");
       const result = modelsPage.parse(await inspect(call, provider.id, "models", cursor ? { cursor } : {}, remaining));
       defaultModel ??= result.defaultModel;
       for (const model of result.models)
         models.set(model.id, model);
       cursor = result.nextCursor;
-      if (!cursor || cursors.has(cursor) || models.size >= 500)
+      if (!cursor)
         break;
+      if (cursors.has(cursor))
+        throw new Error("\u6A21\u578B\u76EE\u5F55\u5206\u9875\u6E38\u6807\u91CD\u590D");
       cursors.add(cursor);
     }
     return { defaultModel, models: [...models.values()], ...cursor ? { modelsTruncated: true } : {} };
@@ -9656,17 +9658,11 @@ async function providerDashboard(call, deferModels = false) {
     const moduleName = modules.find((module) => module.id === provider.moduleId)?.name ?? provider.name;
     const data = env && "data" in env ? env.data : undefined;
     const inspectError = env && "error" in env ? env.error : undefined;
-    const remoteId = /^remote-(.+)-([a-z0-9]+)$/.exec(provider.id);
-    const record = records?.find((host) => data?.locality === "remote" && data.hostId === host.slug) ?? records?.find((host) => remoteId?.[1] === host.slug.replaceAll("_", "-") || moduleName === "remote" && provider.id === `remote-${host.slug.replaceAll("_", "-")}`);
-    if (records && provider.moduleId === remote?.link.id) {
-      if (!record)
-        continue;
-      const legacyId = `remote-${record.slug.replaceAll("_", "-")}`;
-      if (!provider.available && provider.id === legacyId && providers.some((entry) => entry.moduleId === provider.moduleId && entry.id === `${legacyId}-pi`))
-        continue;
-    }
-    const { id, name, moduleId, hash, available: registeredAvailable } = provider;
-    items.push({ id, name, moduleId, hash, available: registeredAvailable });
+    const remoteId = moduleName === "remote" ? /^remote-(.+)-([a-z0-9]+)$/.exec(provider.id) : null;
+    const record = records?.find((host) => data?.locality === "remote" && data.hostId === host.slug) ?? records?.find((host) => remoteId?.[1] === host.slug.replaceAll("_", "-"));
+    const { id, name, moduleId, hash } = provider;
+    const available = provider.available && !inspectError;
+    items.push({ id, name, moduleId, hash, available });
     const localPi = moduleName === "pi" || provider.id === "pi";
     const locality = data?.locality ?? (record || remoteId ? "remote" : "local");
     const hostId = record?.slug ?? data?.hostId ?? remoteId?.[1] ?? (localPi ? "local" : `module:${provider.moduleId}`);
@@ -9674,7 +9670,6 @@ async function providerDashboard(call, deferModels = false) {
     if (data)
       Object.assign(host, { ...locality === "local" ? { hostname: data.hostName } : {}, platform: data.platform, defaultCwd: data.defaultCwd, directoryPolicy: data.directoryPolicy });
     const driver = data?.driver ?? remoteId?.[2] ?? (localPi ? "pi" : provider.id);
-    const available = provider.available && !inspectError;
     host.drivers.push({
       id: provider.id,
       name: provider.name,
