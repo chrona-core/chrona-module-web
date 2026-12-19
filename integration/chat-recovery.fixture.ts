@@ -276,8 +276,11 @@ async function syntheticProvider(root: string, projectPath: string, stream = fal
             if (intermediateResults.length) {
               await nextTool.promise;
               transcript.push(...intermediateResults);
-              const pending = toolResults[0];
-              await emit({ kind: "progress", value: { phase: "executing", tool: pending?.kind === "result" ? pending.tool : null } });
+              const paragraph = intermediateResults.find(item => item.kind === 'text' && !item.thinking);
+              if (stream && paragraph?.kind === 'text') await emit({ kind: 'output', value: { sequence: 1, from: 0, text: paragraph.text } });
+              const pending = toolResults[0] ?? intermediateResults.find(item => item.kind === 'tool');
+              if (!remote || !paragraph) await emit({ kind: "progress", value: { phase: "executing",
+                tool: pending?.kind === 'result' || pending?.kind === 'tool' ? pending.tool : null } });
             }
             await finishStream.promise;
             transcript.push(...toolResults);

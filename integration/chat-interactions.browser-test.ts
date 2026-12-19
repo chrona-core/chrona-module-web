@@ -788,6 +788,32 @@ test('[CHAT-076] Chat navigation resumes the active conversation or draft withou
   expect(instance.provider.starts).toHaveLength(1);
 });
 
+test('[CHAT-076] reload and reopening Chat keep the ordered tabs and selection', async ({ page, context }) => {
+  await using instance = await createChatRecoveryInstance();
+  await existing(page, instance.origin);
+  await button(page, 'New tab').click();
+  await composer(page).fill('Temporary text');
+  const tabs = (p: Page) => p.locator('.chat-tabs .chat-tab');
+  await expect(tabs(page)).toHaveCount(2);
+  await tabs(page).first().locator('.chat-tab-select').click();
+  await expect(reply(page)).toBeVisible();
+  await page.reload();
+  await expect(reply(page)).toBeVisible();
+  await expect(tabs(page)).toHaveCount(2);
+  await expect(composer(page)).toHaveValue(draft);
+  await page.close();
+  const reopened = await context.newPage();
+  await reopened.setViewportSize({ width: 1440, height: 900 });
+  await reopened.goto(instance.origin + '/chat');
+  await expect(tabs(reopened)).toHaveCount(2);
+  await expect(tabs(reopened).first()).toHaveAttribute('data-current', 'true');
+  await expect(reply(reopened)).toBeVisible();
+  await expect(composer(reopened)).toHaveValue('');
+  await tabs(reopened).last().locator('.chat-tab-select').click();
+  await expect(composer(reopened)).toHaveValue('');
+  expect(instance.provider.starts).toHaveLength(1);
+});
+
 test('[CHAT-076] desktop tabs preserve independent unsent drafts through reload and reopen', async ({ page }) => {
   await using instance = await createChatRecoveryInstance();
   await openFreshChat(page, instance.origin);

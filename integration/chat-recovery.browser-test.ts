@@ -598,6 +598,33 @@ test.describe("[CHAT-052] tool display", () => {
   });
 
   for (const [stream, remote] of [[false, false], [true, false], [true, true]] as const) {
+    test('[CHAT-059] next prose closes only automatic tool groups ' + stream + '/' + remote, async ({ page }) => {
+      await using instance = await createChatRecoveryInstance({ stream, remote });
+      const { nextTool, finishStream } = instance.provider.stream;
+      const pair = (key: string) => [call(key, 'read', { path: key }), result(key, 'read', key)];
+      const prose = (text: string) => ({ kind: 'text' as const, id: text, at, text });
+      instance.provider.toolItems.push(...pair('a'), ...pair('b'));
+      instance.provider.intermediateResults.push(...pair('c'), prose('New paragraph'), ...pair('d'), ...pair('e'));
+      try {
+        await show(page, instance);
+        await expect(group(page)).toContainText('2 completed');
+        await expect(rows(page).last()).toBeVisible();
+        nextTool.resolve();
+        await expect(thread(page).getByText('New paragraph', { exact: true })).toBeVisible();
+        await expect(button(page, 'Stop run')).toBeEnabled();
+        await expect(group(page).first()).toContainText('3 completed');
+        await expect(rows(page).first()).toBeHidden();
+        await expect(rows(page).last()).toBeVisible();
+        await group(page).first().click();
+        await group(page).last().click();
+        await expect(rows(page).first()).toBeVisible();
+        await expect(rows(page).last()).toBeHidden();
+      } finally { nextTool.resolve(); finishStream.resolve(); }
+      await finished(page);
+      await expect(rows(page).first()).toBeVisible();
+      await expect(rows(page).last()).toBeHidden();
+    });
+
     test(`[CHAT-028] [CHAT-059] codemode previews and completed rows stay visible until turn end ` + stream + '/' + remote, async ({ page }) => {
       await using instance = await createChatRecoveryInstance({ stream, remote, argumentsLive: true });
       const { generateTool, startTool, nextTool, finishStream } = instance.provider.stream;
@@ -770,8 +797,7 @@ test.describe("[CHAT-052] tool display", () => {
       await finished(page);
       await expect(group(page)).toContainText("1 failed during execution");
       await expect(group(page)).toContainText("1 completed");
-      await expect(rows(page).first()).toBeHidden();
-      await group(page).click();
+      await expect(rows(page).first(), 'explicit expansion wins over turn completion').toBeVisible();
       await expect(rows(page)).toHaveCount(2);
     });
 
@@ -1011,7 +1037,8 @@ test.describe("[CHAT-052] tool display", () => {
       await expect(group(page)).toContainText("Tool calls (2)");
       await expect(group(page)).toContainText("1 completed");
       await expect(group(page)).toContainText("1 failed");
-      await group(page).click();
+      if (!reload) await group(page).click();
+      await expect(rows(page).first()).toBeVisible();
       await expect(rows(page)).toHaveCount(2);
       await expect(rows(page).locator("code")).toHaveText(["first.txt", "second.txt"]);
       await expect(rows(page).first()).toContainText("Completed");
