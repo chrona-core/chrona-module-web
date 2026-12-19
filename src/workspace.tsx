@@ -126,6 +126,7 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
     const reachedPreviousEnd = view.scrollTop > state.top && view.scrollTop >= state.bottom - 1;
     const gap = bottom - view.scrollTop;
     state.pinned = gap <= 1 || gap < (props.followThreshold ?? 0) || reachedPreviousEnd;
+    view.toggleAttribute('data-following', !!props.follow && state.pinned);
     state.top = view.scrollTop;
     setAway(!state.pinned);
     if (state.pinned) setUnread(false);
@@ -145,6 +146,7 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
       const bottom = view.scrollHeight - view.clientHeight;
       // ResizeObserver can run first. Ignore offsets clamped by a shrinking pane.
       if (props.follow && previous.height && view.scrollTop !== previous.top && previous.top <= bottom) recordScroll(view);
+      view.toggleAttribute('data-following', !!props.follow && previous.pinned);
       previous.bottom = bottom;
       const target = props.follow && previous.pinned ? bottom : previous.top;
       if (view.scrollTop !== target) view.scrollTop = target;
@@ -163,6 +165,7 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
   }, [props.follow, props.followThreshold]);
   const follow = () => {
     const view = viewport.current!; saved.current.pinned = true;
+    view.toggleAttribute('data-following', true);
     view.scrollTop = view.scrollHeight; saved.current.top = view.scrollTop; setUnread(false); setAway(false);
     if (props.onJumpToLatest) props.onJumpToLatest();
     else view.focus({ preventScroll: true });

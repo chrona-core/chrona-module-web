@@ -66,6 +66,9 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
   let historyGate: ReturnType<typeof Promise.withResolvers<void>> | undefined;
   const refreshStarted = Promise.withResolvers<void>();
   let historyReads = 0;
+  let growing = 'First fragment';
+  let growthGate: ReturnType<typeof Promise.withResolvers<void>> | undefined;
+  let growthReads = 0;
   const usageRequests: string[] = [];
   let backgroundStatus: 'running' | 'waiting' | 'completed' = 'waiting';
   let backgroundStartedAt = new Date(Date.now() - 15_000).toISOString();
@@ -220,6 +223,13 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
         if (args.id === 'delegated' || args.id === 'orphan') return Response.json({ ...conversation, id: args.id, title: 'Verify child', messages: [],
           delegation: { parentConversationId: args.id === 'orphan' ? 'missing-parent' : 'long' } });
         if (args.id === 'missing-parent') return Response.json({ message: 'Conversation not found' }, { status: 404 });
+        if (args.id === 'growth') {
+          growthReads++;
+          await growthGate?.promise;
+          return Response.json({ ...conversation, id: 'growth', title: 'Growth',
+            messages: Array.from({ length: 300 }, (_, i) => ({ id: String(i), role: 'user', text: ('long ' + i + ' ').repeat(20 + i % 60) })),
+            active: { runId: 'live-tool', providerId: 'pi', transcript: [{ kind: 'text', text: growing, partial: true }] } });
+        }
         if (args.id === 'stream') return Response.json(streamConversation());
         if (args.id === 'row-1') {
           historyReads++;
@@ -304,6 +314,45 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       }), { vertical: 0, horizontal: 0, scrollY: 0, composerVisible: true }, label);
     }
     await page.setViewportSize({ width: 1440, height: 900 });
+    {
+      inlineMode = 'active';
+      rows.push({ id: 'growth', title: 'Growth', pinned: false, archived: false, updatedAt: '2025-12-31T00:00:00Z' });
+      const growth = await page.context().newPage();
+      await growth.setViewportSize({ width: 1440, height: 900 });
+      await growth.goto(new URL('/chat?conversation=growth&lang=en', server.url).href);
+      const area = growth.locator('.chat-scroller .renderer-scroll-area:visible');
+      const gap = () => area.evaluate(async el => {
+        for (let i = 0; i < 8; i++) await new Promise(requestAnimationFrame);
+        return el.scrollHeight - el.clientHeight - el.scrollTop;
+      });
+      await area.getByText('First fragment').waitFor();
+      assert((await gap()) <= 1, 'virtual measurements preserve initial follow');
+      await growth.locator('button[title="Sidebar conversation 1"]').click({ modifiers: ['Control'] });
+      await growth.getByText('History 299', { exact: true }).waitFor();
+      const beforeGrowth = growthReads;
+      growing = 'output '.repeat(2500) + 'NEWEND';
+      const refreshed = growth.waitForResponse(response => response.url().endsWith('/api/web/call') && response.request().postDataJSON().target === 'chat.read' && response.request().postDataJSON().args.id === 'growth');
+      publish('growth');
+      await (await refreshed).finished();
+      assert.equal(growthReads, beforeGrowth + 1);
+      growthGate = Promise.withResolvers<void>();
+      await growth.locator('.chat-tab-select[title="Growth"]').click();
+      await area.getByText(/NEWEND/).waitFor({ timeout: 3000 });
+      assert((await gap()) <= 1, 'return shows fresh background data before revalidation');
+      growthGate.resolve();
+      await area.evaluate(el => { el.scrollTop -= 25; });
+      await growth.locator('.chat-progress-jump').waitFor();
+      growing += ' next '.repeat(1000) + 'NEXTEND';
+      publish('growth');
+      await area.getByText(/NEXTEND/).waitFor();
+      assert((await gap()) > 24, 'deliberate upward scroll pauses follow');
+      await growth.locator('.chat-progress-jump').click();
+      await growth.setViewportSize({ width: 1024, height: 768 });
+      assert((await gap()) <= 1, 'jump resumes follow through remeasurement');
+      await growth.close();
+      rows.pop();
+      inlineMode = 'inactive';
+    }
     await page.goto(new URL('/chat?conversation=long&lang=en', server.url).href);
     const pane = page.locator('.chat-scroller .renderer-scroll-area:visible');
     const tab = (title: string) => page.locator(`.chat-tabs .chat-tab-select[title="${title}"]`);
@@ -992,6 +1041,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     await page.locator('.chat-scroller').getByText('Draft survives navigation', { exact: true }).waitFor();
     await settledTop();
     assert(await atBottom(), 'send follows the local message before its receipt');
+    await pane.locator('article .chat-reply-status').filter({ hasText: '正在发送' }).waitFor();
     await page.keyboard.type('continue');
     assert.equal(await editor.inputValue(), 'continue', 'mouse send keeps typing in the composer');
     await pane.evaluate(el => { el.scrollTop = 250; });
@@ -1088,14 +1138,16 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       await idle.getByText(`Loaded row-${i}`, { exact: true }).waitFor();
     }
     assert.equal(await history.count(), 0, 'old thread was unmounted');
+    const sync = idle.waitForResponse(response => response.url().endsWith('/api/web/call') && response.request().postDataJSON().target === 'chat.read' && response.request().postDataJSON().args.id === 'row-1');
     publish('row-1');
+    await (await sync).finished();
     await idle.clock.fastForward(3_600_000);
-    assert.equal(historyReads, before, 'background tab does not fetch');
+    assert.equal(historyReads, before + 1, 'background tab refreshes on event only');
     historyGate = Promise.withResolvers<void>();
     await idle.locator('.chat-tab-select[title="Sidebar conversation 1"]').evaluate(button => button.click());
     await history.waitFor({ timeout: 3000 });
     await refreshStarted.promise;
-    assert.equal(historyReads, before + 1, 'return refreshes the snapshot');
+    assert.equal(historyReads, before + 2, 'return refreshes the snapshot');
     historyGate.resolve();
     await idle.getByText('Updated history', { exact: true }).waitFor();
     await idle.getByRole('button', { name: 'Close tab Sidebar conversation 1', exact: true }).click();
@@ -1109,6 +1161,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     await idle.close();
     console.log('Chat viewport and retired route regressions passed.');
   } finally {
+    growthGate?.resolve();
     historyGate?.resolve();
     sendReceipt.resolve();
     supplementReceipt.resolve();

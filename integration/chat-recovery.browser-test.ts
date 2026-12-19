@@ -53,7 +53,8 @@ for (const target of ["chat.create", "chat.execute"]) {
       await composer(page).press("Enter");
       await expect.poll(() => requests).toBe(1);
       await expect(thread(page).getByText(siblingPrompt, { exact: true })).toHaveCount(1);
-      await expect(thread(page).getByRole('status').filter({ hasText: 'Sending…' })).toBeVisible();
+      await expect(thread(page).getByRole('article', { name: 'Assistant' }).getByRole('status').filter({ hasText: 'Sending…' })).toBeInViewport();
+      await expect(button(page, 'Stop run')).toHaveCount(0);
       await expect(thread(page).getByText(siblingText, { exact: true })).toHaveCount(0);
       await composer(page).fill(draft);
       await expect(button(page, "Send")).toBeDisabled();
@@ -598,8 +599,8 @@ test.describe("[CHAT-052] tool display", () => {
 
   for (const [stream, remote] of [[false, false], [true, false], [true, true]] as const) {
     test(`[CHAT-028] [CHAT-059] live tools between replies with incrementalOutput=${stream}${remote ? ' remote without progress' : ''}`, async ({ page }) => {
-      await using instance = await createChatRecoveryInstance({ stream, remote });
-      const { updateTool, nextTool, failTool, finishStream } = instance.provider.stream;
+      await using instance = await createChatRecoveryInstance({ stream, remote, argumentsLive: true });
+      const { generateTool, startTool, updateTool, nextTool, failTool, finishStream } = instance.provider.stream;
       const first = rows(page).filter({ hasText: "sample.ts" });
       const second = rows(page).filter({ hasText: "build" });
       const output = (text: string) => thread(page).getByText(text, { exact: true });
@@ -622,6 +623,12 @@ test.describe("[CHAT-052] tool display", () => {
             await expect(rows(page)).toHaveCount(0);
             instance.provider.stream.appendOffline.resolve();
           }
+          await expect(rows(page)).toHaveText([/read.*sam.*Generating arguments.*12/]);
+          await expect(progress).toContainText('Generating arguments');
+          generateTool.resolve();
+          await expect(rows(page)).toHaveText([/read.*sample\.ts.*Generating arguments.*20/]);
+          await stillRunning();
+          startTool.resolve();
           await expect(first, "read appears before it produces output").toBeVisible();
           await expect(timeline).toHaveText(["Inspecting the file.", /read.*sample\.ts.*Running/]);
           await expect(progress).toContainText(/Reading.*sample\.ts/);
@@ -1318,6 +1325,11 @@ test.describe("[CHAT-024] stop lifecycle", () => {
       await expect(partial).toHaveCount(1);
       await page.reload();
       await expect(interrupted).toHaveCount(1);
+      const tools = thread(page).locator('.chat-tool-group');
+      await expect(tools.locator('summary')).toContainText('2 interrupted');
+      await expect(tools.locator('summary')).toContainText('1 without results');
+      await tools.locator('summary').click();
+      await expect(tools.locator('.chat-trace-trigger')).toHaveText([/Argument generation interrupted/, /Tool execution interrupted/, /No tool result received/]);
       await expect(partial).toHaveCount(1);
       await expect(composer(page)).toHaveValue(draft);
       await sendText(page, siblingPrompt);

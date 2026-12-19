@@ -64,11 +64,13 @@ export const reportParts = [
 ];
 export const streamPrompt = "Stream an offline reply";
 export const streamText = (count: number) => Array.from({ length: count }, (_, index) => `word${index + 1}`).join(" ");
-async function syntheticProvider(root: string, projectPath: string, stream = false, runPreview = false, remote = false) {
+async function syntheticProvider(root: string, projectPath: string, stream = false, runPreview = false, remote = false, argumentsLive = false) {
   const initialOutput = Promise.withResolvers<void>();
   const appendOffline = Promise.withResolvers<void>();
   const appended = Promise.withResolvers<void>();
   void appended.promise.catch(() => {});
+  const generateTool = Promise.withResolvers<void>();
+  const startTool = Promise.withResolvers<void>();
   const updateTool = Promise.withResolvers<void>();
   const nextTool = Promise.withResolvers<void>();
   let secondToolStarted = false;
@@ -172,6 +174,11 @@ async function syntheticProvider(root: string, projectPath: string, stream = fal
         if (request.prompt === stopPrompt || request.prompt === failurePrompt) {
           transcript.push(text("before", liveText));
           if (stream) await emit({ kind: "output", value: { sequence: 1, from: 0, text: liveText } });
+          if (request.prompt === failurePrompt) {
+            transcript.push({ kind: 'tool', id: 'params', at, tool: 'bash', callId: 'params', args: '{}', toolPhase: 'interrupted' },
+              { kind: 'tool', id: 'running', at, tool: 'read', callId: 'running', args: '{}', toolPhase: 'executing' },
+              { kind: 'tool', id: 'unknown', at, tool: 'read', callId: 'unknown', args: '{}' });
+          }
           if (request.prompt === stopPrompt) {
             await lateOutput.promise;
             transcript.push(text("late", "\n\nLate fragment"));
@@ -223,6 +230,16 @@ async function syntheticProvider(root: string, projectPath: string, stream = fal
           transcript.push({ ...text("intro", intro), messageId: "first" });
           if (stream) await emit({ kind: "output", value: { sequence: 1, from: 0, text: intro } });
           if (remote) await appendOffline.promise;
+          if (argumentsLive) {
+            const draft = { ...read, id: request.runId, partial: true as const, toolPhase: 'generating' as const, argumentChars: 12, args: JSON.stringify({ path: 'sam' }) };
+            transcript.push(draft);
+            if (!remote) await emit({ kind: 'progress', value: { phase: 'thinking', tool: 'read' } });
+            await generateTool.promise;
+            draft.args = read.args;
+            draft.argumentChars = 20;
+            await startTool.promise;
+            transcript.pop();
+          }
           transcript.push(read);
           // Remote stores live tool changes in its transcript without progress events.
           if (!remote) await emit({ kind: "progress", value: { phase: "reading", tool: "read" } });
@@ -299,11 +316,11 @@ async function syntheticProvider(root: string, projectPath: string, stream = fal
   });
   const errors: string[] = [];
   return { starts, answers, injections, toolItems, intermediateResults, toolResults, errors, peer,
-    stop: { aborts, lateOutput, lateDelivered: () => lateDelivered }, stream: { initialOutput, appendOffline, appended, updateTool, nextTool, secondToolStarted: () => secondToolStarted, failTool, finishStream, transcriptReads: () => transcriptReads },
-    async close() { lateOutput.resolve(); await antigravity?.stop(); bridge.stop(); updateTool.resolve(); nextTool.resolve(); failTool.resolve(); appendOffline.resolve(); finishStream.resolve(); await Promise.all(tasks); } };
+    stop: { aborts, lateOutput, lateDelivered: () => lateDelivered }, stream: { generateTool, startTool, initialOutput, appendOffline, appended, updateTool, nextTool, secondToolStarted: () => secondToolStarted, failTool, finishStream, transcriptReads: () => transcriptReads },
+    async close() { lateOutput.resolve(); await antigravity?.stop(); bridge.stop(); generateTool.resolve(); startTool.resolve(); updateTool.resolve(); nextTool.resolve(); failTool.resolve(); appendOffline.resolve(); finishStream.resolve(); await Promise.all(tasks); } };
 }
 
-export async function createChatRecoveryInstance({ withNotify = false, mailCertificate, stream, runPreview, remote }: { remote?: boolean; withNotify?: boolean; mailCertificate?: string; stream?: boolean; runPreview?: boolean } = {}) {
+export async function createChatRecoveryInstance({ withNotify = false, mailCertificate, stream, runPreview, remote, argumentsLive }: { argumentsLive?: boolean; remote?: boolean; withNotify?: boolean; mailCertificate?: string; stream?: boolean; runPreview?: boolean } = {}) {
   await using cleanup = new AsyncDisposableStack();
   const dataDir = await mkdtemp(join(tmpdir(), "chrona-e02-"));
   cleanup.defer(() => rm(dataDir, { recursive: true, force: true }));
@@ -325,7 +342,7 @@ export async function createChatRecoveryInstance({ withNotify = false, mailCerti
   await mkdir(join(projectPath, ".git"), { recursive: true });
   const report = join(projectPath, fileName);
   await writeFile(report, originalContents);
-  const provider = await syntheticProvider(dataDir, projectPath, stream, runPreview, remote);
+  const provider = await syntheticProvider(dataDir, projectPath, stream, runPreview, remote, argumentsLive);
   cleanup.defer(() => provider.close());
   const steward = createStewardRuntime(db, { dataDir, tickSeconds: 0.25, timers: globalThis });
   const { ports } = steward;
