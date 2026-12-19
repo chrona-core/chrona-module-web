@@ -31,6 +31,7 @@ const filePage = { module: 'file-viewer', moduleId: 'file-viewer', id: 'preview'
 const mermaid = join(root, '../chrona-module-mermaid/dist');
 const diagram = 'graph TD\n  A[Start] --> B[Finish]';
 test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069] Chat preserves viewport, task and conversation behavior', async ({ page }, testInfo) => {
+  test.slow();
   const registration = await createRegistrationTest(join(mermaid, '../index.ts'));
   const renderers = await (async () => {
     try {
@@ -62,6 +63,9 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
   let inlineHasNewMessage = false;
   let inlineContext: string | null = 'current';
   const nextUsage = Promise.withResolvers<void>();
+  let historyGate: ReturnType<typeof Promise.withResolvers<void>> | undefined;
+  const refreshStarted = Promise.withResolvers<void>();
+  let historyReads = 0;
   const usageRequests: string[] = [];
   let backgroundStatus: 'running' | 'waiting' | 'completed' = 'waiting';
   let backgroundStartedAt = new Date(Date.now() - 15_000).toISOString();
@@ -217,8 +221,15 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
           delegation: { parentConversationId: args.id === 'orphan' ? 'missing-parent' : 'long' } });
         if (args.id === 'missing-parent') return Response.json({ message: 'Conversation not found' }, { status: 404 });
         if (args.id === 'stream') return Response.json(streamConversation());
-        if (args.id === 'row-1') return Response.json({ ...conversation, id: args.id, title: 'Sidebar conversation 1',
-          messages: Array.from({ length: 300 }, (_, i) => ({ id: String(i), role: 'user', text: `History ${i}` })) });
+        if (args.id === 'row-1') {
+          historyReads++;
+          const gate = historyGate;
+          if (gate) { refreshStarted.resolve(); await gate.promise; }
+          return Response.json({ ...conversation, id: args.id, title: 'Sidebar conversation 1',
+            messages: Array.from({ length: 300 }, (_, i) => ({ id: String(i), role: 'user', text: gate && i === 299 ? 'Updated history' : `History ${i}` })) });
+        }
+        if (args.id?.match(/^row-[2-6]$/)) return Response.json({ ...conversation, id: args.id, title: `Sidebar conversation ${args.id.slice(4)}`,
+          messages: [{ id: 'sample', role: 'user', text: `Loaded ${args.id}` }] });
         if (args.id === 'review') return Response.json({ ...conversation, id: 'review', title: 'Workspace review', messages: [
           { id: 'review-turn', role: 'assistant', text: '', run: { runId: 'review', ended: true, transcript: [
             { kind: 'text', messageId: 'intro', text: 'Checking the workspace.' },
@@ -1063,8 +1074,42 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       await page.waitForSelector('main [role="alert"]', { state: "attached" });
       assert.equal(await page.$('.chrona-app-surface'), null);
     }
+    // CHAT-050: evict the mounted thread, then cross the inactive query GC deadline.
+    const idle = await page.context().newPage();
+    await idle.addInitScript(() => localStorage.setItem('chrona.web.language', 'en'));
+    await idle.clock.install();
+    await idle.setViewportSize({ width: 1440, height: 900 });
+    await idle.goto(new URL('/chat?conversation=row-1&lang=en', server.url).href);
+    const history = idle.getByText('History 299', { exact: true });
+    await history.waitFor();
+    const before = historyReads;
+    for (let i = 2; i <= 6; i++) {
+      await idle.locator(`button[title="Sidebar conversation ${i}"]`).click({ modifiers: ['Control'] });
+      await idle.getByText(`Loaded row-${i}`, { exact: true }).waitFor();
+    }
+    assert.equal(await history.count(), 0, 'old thread was unmounted');
+    publish('row-1');
+    await idle.clock.fastForward(3_600_000);
+    assert.equal(historyReads, before, 'background tab does not fetch');
+    historyGate = Promise.withResolvers<void>();
+    await idle.locator('.chat-tab-select[title="Sidebar conversation 1"]').evaluate(button => button.click());
+    await history.waitFor({ timeout: 3000 });
+    await refreshStarted.promise;
+    assert.equal(historyReads, before + 1, 'return refreshes the snapshot');
+    historyGate.resolve();
+    await idle.getByText('Updated history', { exact: true }).waitFor();
+    await idle.getByRole('button', { name: 'Close tab Sidebar conversation 1', exact: true }).click();
+    await idle.getByRole('button', { name: 'Reopen closed tab' }).waitFor();
+    await idle.clock.fastForward(310_000);
+    historyGate = Promise.withResolvers<void>();
+    await idle.getByRole('button', { name: 'Reopen closed tab' }).click();
+    await idle.locator('.chat-column[role=status]').filter({ hasText: 'Loading conversations' }).waitFor({ timeout: 3000 });
+    historyGate.resolve();
+    await idle.getByText('Updated history', { exact: true }).waitFor();
+    await idle.close();
     console.log('Chat viewport and retired route regressions passed.');
   } finally {
+    historyGate?.resolve();
     sendReceipt.resolve();
     supplementReceipt.resolve();
     await server.stop(true);
