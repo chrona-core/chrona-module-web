@@ -279,19 +279,20 @@
 .message-content > :last-child { margin-bottom: 0; }
 .renderer-workspace .renderer-message { max-width: none; padding: 0; border: 0; border-radius: 0; background: transparent; margin: 0 0 18px; }
 .renderer-workspace .message-user { padding: 10px 14px; border-radius: 8px; background: var(--bg-header); border: 1px solid var(--border-subtle); }
-.renderer-workspace .message-content { padding-left: 0; font-size: var(--body-size); line-height: 1.4; color: var(--fg); }
+.renderer-workspace .message-content { padding-left: 0; font-size: 1rem; line-height: 1.55; color: var(--fg); }
 .renderer-workspace .message-content p { margin: 0 0 10px; }
 .renderer-workspace .message-content .markdown > :last-child { margin-bottom: 0; }
 .renderer-workspace .message-content ul { padding-left: 18px; margin: 8px 0 12px; }
 .renderer-workspace .message-content li { padding-left: 3px; margin: 3px 0; }
 .renderer-workspace .message-content strong { font-weight: 600; color: var(--fg); }
 .renderer-workspace .markdown code { background: var(--bg-subtle); border-radius: 4px; padding: 2px 5px; font: inherit; }
+.renderer-workspace .markdown [data-streamdown="inline-code"] { font-size: .9375em; }
 .renderer-workspace .renderer-composer-wrap { padding: 6px 28px 14px; background: var(--card); border-block-start: 1px solid var(--line); }
 .renderer-workspace .renderer-composer { border: 1px solid var(--border-strong); border-radius: 10px; padding: 10px 12px; background: var(--bg-surface); transition: border-color 120ms, background-color 120ms; }
 .renderer-workspace .renderer-composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 .renderer-workspace .composer-input label { display: block; }
 .renderer-workspace .composer-input label > strong { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.renderer-workspace .composer-input textarea { display: block; width: 100%; padding: 0; border: 0; border-radius: 0; field-sizing: content; min-height: 44px; max-height: min(36dvh, 18rem); resize: none; outline: none; background: transparent; color: var(--fg); font-size: var(--body-size); line-height: 1.4; box-shadow: none; }
+.renderer-workspace .composer-input textarea { display: block; width: 100%; padding: 0; border: 0; border-radius: 0; field-sizing: content; min-height: 44px; max-height: min(36dvh, 18rem); resize: none; outline: none; background: transparent; color: var(--fg); font-size: 1rem; line-height: 1.625; box-shadow: none; }
 .renderer-workspace .composer-tools { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 12px; color: var(--muted); }
 .renderer-workspace .composer-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .renderer-workspace .composer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-left: auto; }

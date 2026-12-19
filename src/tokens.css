@@ -36,7 +36,7 @@
     --float-shadow: 0 14px 36px oklch(0.1 0.02 165 / .24);
     --font-sans: var(--font-mono);
     --font-mono: "Hack Nerd Font", Hack, "Noto Sans Mono CJK SC", "Noto Color Emoji", ui-monospace, monospace;
-    --body-size: calc(14rem / 12); /* 14pt at the default browser text size */
+    --body-size: .875rem;
     --fg: var(--fg-default); --bg: var(--bg-canvas); --card: var(--bg-surface);
     --muted: var(--fg-muted); --line: var(--border-subtle);
     --surface-tint: var(--accent-soft); --selection: var(--bg-subtle);

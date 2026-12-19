@@ -4,7 +4,7 @@
 }
 @layer base {
   :where(html) { scroll-padding-top: 6.5rem; }
-  :where(body) { font: 400 var(--body-size)/1.4 var(--font-sans); color: var(--fg-default); background: var(--bg-canvas); font-variant-numeric: tabular-nums; }
+  :where(body) { font: 400 var(--body-size)/1.55 var(--font-sans); color: var(--fg-default); background: var(--bg-canvas); font-variant-numeric: tabular-nums; }
   :where(a) { color: var(--accent); text-decoration: none; }
   :where(a:hover) { text-decoration: underline; }
   :where(button, input, select, textarea) { font: inherit; color: inherit; }
@@ -30,7 +30,7 @@
   .ui-button[data-variant="ghost"]:hover:not(:disabled) { background: var(--bg-subtle); }
   .ui-button[data-variant="link"] { color: var(--accent); text-decoration: underline; min-height: auto; padding-inline: 4px; }
   .ui-button[data-size="xs"], .ui-button[data-size="icon-sm"] { min-height: 30px; font-size: 12.5px; padding: 3px 8px; }
-  .ui-button[data-size="icon-sm"] { inline-size: 30px; padding-inline: 0; }
+  .ui-button[data-size="icon-sm"] { inline-size: 32px; min-height: 32px; padding-inline: 0; }
   .ui-button[data-size="sm"] { min-height: 32px; font-size: 13.5px; padding: 4px 10px; }
   .ui-button[data-size="lg"] { min-height: 42px; padding-inline: 16px; }
   .ui-button[data-size="icon"] { inline-size: 40px; padding-inline: 0; }
@@ -46,7 +46,7 @@
   .ui-stack { gap: 12px; }
   fieldset.ui-stack { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
   .row, .ui-input-group { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-  .muted, .quiet { color: var(--muted); font-size: .875rem; }
+  .muted, .quiet { color: var(--muted); font-size: .8125rem; }
   .error { color: var(--state-danger-fg); }
   .ok { color: var(--state-success-fg); }
   .plain { margin: 0; padding: 0; list-style: none; }
@@ -129,7 +129,7 @@
   .transcript { overflow: auto; max-height: 64vh; }
   .messages, .approval { display: grid; gap: 8px; }
   .bubble, .notification-body, .history-message { white-space: pre-wrap; overflow-wrap: anywhere; }
-  .markdown { line-height: 1.4; font-size: var(--body-size); overflow-wrap: anywhere; }
+  .markdown { line-height: 1.55; overflow-wrap: anywhere; }
   .markdown-table-preview { margin-block: 12px; min-inline-size: 0; }
   .markdown-table-scroll { max-inline-size: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
   .markdown-table-preview:has(> button) .markdown-table-scroll { border-end-start-radius: 0; border-end-end-radius: 0; }

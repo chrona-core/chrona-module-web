@@ -320,7 +320,9 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     await editor.fill('');
     await tab('Sidebar conversation 1').click();
     assert.equal(await settledTop(), historyTop);
-    await page.locator('.chat-scroller .scroll-new-content').click();
+    const jump = page.locator('.chat-scroller .scroll-new-content');
+    assert(await jump.evaluate(button => button.getBoundingClientRect().top >= button.previousElementSibling!.getBoundingClientRect().bottom), 'jump stays outside the message viewport');
+    await jump.click();
     assert(await editor.evaluate(el => document.activeElement === el), 'jump returns focus to the composer');
     await pane.getByText('History 299', { exact: true }).waitFor();
     await settledTop();
@@ -728,6 +730,12 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
         await page.waitForSelector('.chat-composer', { state: "attached" });
         await page.waitForFunction(([language, mode]) => document.documentElement.lang === language && document.documentElement.dataset.theme === mode, [lang, theme]);
         await assertWelcomeCentered();
+        if (width >= 768) {
+          assert(await page.locator('.chat-tabs .chat-tab[data-current="true"]').evaluate(tab => {
+            const strip = tab.parentElement!.getBoundingClientRect(), rect = tab.getBoundingClientRect();
+            return rect.left >= strip.left - 1 && rect.right <= strip.right + 1;
+          }), `selected tab fits the strip at ${width}`);
+        }
         const welcomeDraft = page.locator('.chat-welcome textarea');
         const draftLines = await welcomeDraft.evaluate(input => input.clientHeight / parseFloat(getComputedStyle(input).lineHeight));
         assert(Math.abs(draftLines - (width < 768 ? 2 : 3)) < 0.1, 'Empty draft lines at ' + width);
@@ -769,6 +777,8 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
         const sidebar = width < 768 ? '.chat-sidebar-sheet .chat-sidebar' : '.workspace-sidebar .chat-sidebar';
         await page.waitForSelector(`${sidebar} .chat-project summary`, { state: "visible" });
         // Verify group ordering: Pinned -> Projects -> Channels -> Recent, item height >= 38px, and runState dots
+        assert(await page.locator(`${sidebar} .chat-sidebar-top .chat-actions > button`).first().evaluate(button =>
+          button.scrollWidth <= button.clientWidth + 1 && button.scrollHeight <= button.clientHeight + 1), `new conversation label fits at ${width} ${lang}`);
         const sidebarChecks = await page.$eval(sidebar, root => {
           const groups = [...root.querySelectorAll('.chat-group')].map(el => el.getAttribute('data-group'));
           const itemHeights = [...root.querySelectorAll('.chat-group li')].slice(0, 5).map(li => li.getBoundingClientRect().height);
