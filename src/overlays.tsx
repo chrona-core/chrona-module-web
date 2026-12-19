@@ -53,8 +53,8 @@ export function ModuleModalOverlay({ request, title, loading, onClose, children 
   request: ModuleModalRequest | ModuleModalSlotRequest; title?: string; loading: boolean; onClose: () => void; children?: ReactNode;
 }) {
   const t = useTranslation();
-  const [expanded, setExpanded] = useState(false);
   const large = request.size === "xl";
+  const [expanded, setExpanded] = useState(large && 'slot' in request && request.slot === 'chat.file-preview');
   const copyText = request.fallbackCopyText ?? ("slot" in request ? request.props.path : undefined);
   return <Dialog open title={request.title ?? title ?? t("预览")} onClose={onClose} closeLabel={t("关闭")}
     headerAction={large && <Button variant="ghost" size="sm" onClick={() => setExpanded(value => !value)}>{expanded ? t("恢复窗口") : t("最大化")}</Button>}

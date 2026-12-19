@@ -717,6 +717,9 @@ test.describe("[CHAT-052] tool display", () => {
         await expect(button(page, "Stop run")).toBeEnabled();
         await expect(group(page)).toContainText("2 running");
         await expect(thread(page).locator('.chat-reply-status')).toContainText(/compile.*2 running/);
+        await expect(rows(page).first()).toBeVisible();
+        await expect(rows(page).last()).toBeVisible();
+        await group(page).click();
         await expect(group(page).locator('.chat-tool-preview:visible')).toHaveText([/Running.*compile/, /Reading.*version.txt/]);
         await group(page).click();
         await expect(rows(page)).toHaveCount(2);
@@ -734,8 +737,10 @@ test.describe("[CHAT-052] tool display", () => {
         await expect(thread(page).getByText(siblingText)).toHaveCount(0);
       } finally { nextTool.resolve(); finishStream.resolve(); }
       await finished(page);
-      await expect(group(page)).toContainText("1 failed");
+      await expect(group(page)).toContainText("1 failed during execution");
       await expect(group(page)).toContainText("1 completed");
+      await expect(rows(page).first()).toBeHidden();
+      await group(page).click();
       await expect(rows(page)).toHaveCount(2);
     });
 
@@ -996,7 +1001,7 @@ test.describe("[CHAT-052] tool display", () => {
     try {
       await show(page, instance);
       await expect(group(page)).toContainText("2 running", { timeout: 12_000 });
-      await group(page).click();
+      await expect(rows(page).first()).toBeVisible();
       await rows(page).first().click();
       await rows(page).last().click();
       await expect(thread(page).getByText("building now", { exact: true })).toBeVisible();
@@ -1005,8 +1010,9 @@ test.describe("[CHAT-052] tool display", () => {
     await finished(page);
     await expect(group(page)).toContainText("1 failed");
     await expect(group(page)).toContainText("1 completed");
-    await expect.soft(thread(page).getByText("build failed", { exact: true }), "expanded output stays readable when the Run finishes").toBeVisible();
-    if (!await rows(page).first().isVisible()) await group(page).click();
+    await expect(rows(page).first()).toBeHidden();
+    await group(page).click();
+    await expect(thread(page).getByText("build failed", { exact: true })).toBeVisible();
     await expect(rows(page)).toHaveCount(2);
     for (const row of await rows(page).all()) if (await row.getAttribute("aria-expanded") !== "true") await row.click();
     await expect(thread(page).getByText("building now", { exact: true })).toHaveCount(0);
@@ -1162,7 +1168,9 @@ test.describe("[CHAT-052] tool display", () => {
     await show(page, instance);
     await group(page).click();
     await expect(rows(page)).toHaveCount(3);
-    await expect(rows(page).first()).toContainText("Failed");
+    await expect(group(page)).toContainText("1 without results");
+    await expect(group(page)).not.toContainText("failed");
+    await expect(rows(page).first()).toContainText("No tool result received");
     for (const row of await rows(page).all()) await row.click();
     await expect(thread(page).locator("pre")).toHaveText(["No tool result received", "unpaired body", "No output"]);
   });

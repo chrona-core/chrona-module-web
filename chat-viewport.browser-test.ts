@@ -58,6 +58,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
   let inlineMode: 'review' | 'inactive' | 'active' | 'broken' | 'conflict' = 'inactive';
   let emptyWorkspace = false, largeWorkspace = false;
   let libraryRequests = 0;
+  let remoteModelReads = 0;
   let inlineHasNewMessage = false;
   let inlineContext: string | null = 'current';
   const nextUsage = Promise.withResolvers<void>();
@@ -77,7 +78,9 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
   const supplementReceipt = Promise.withResolvers<void>();
   const bothSupplements = Promise.withResolvers<void>();
   const supplements: { key: string; kind: string; input: { runId: string; text: string } }[] = [];
-  const streamConversation = () => ({ ...conversation, id: 'stream', messages: conversation.messages.slice(0, 48), active: {
+  let queued = true;
+  const streamConversation = () => ({ ...conversation, id: 'stream',
+    queue: { version: queued ? 1 : 2, items: queued ? [{ id: 'queued', text: 'Queued instruction' }] : [] }, messages: conversation.messages.slice(0, 48), active: {
     runId: 'live-tool', providerId: 'pi', transcript: [{ kind: 'tool', tool: 'bash', callId: 'live-command', args: '{"command":"fixture"}', output: toolOutput }],
   } });
   let toolOutput: string | undefined;
@@ -131,7 +134,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     providers: [provider('pi', 'Pi'), provider('remote-gpu-pi', 'GPU · Pi'), provider('remote-offline-pi', 'Offline · Pi', false)],
     configs: {
       pi: { environment: environment('local', 'Local'), models: manyModels, defaultModel: 'openai/gpt-0' },
-      'remote-gpu-pi': { environment: environment('remote', 'GPU'), models: [model('deepseek/r1', 'DeepSeek R1')] },
+      'remote-gpu-pi': { environment: environment('remote', 'GPU'), modelsPending: true, models: [] },
       'remote-offline-pi': { environment: { ...environment('remote', 'Offline'), hostId: 'offline' }, offline: true, offlineReason: 'Fixture offline', models: [] },
     },
   };
@@ -199,7 +202,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       if (target === 'chat.workspace' && args.action === 'list') {
         assert.equal(args.path, binding.path);
         assert.equal(args.providerId, 'pi');
-        return Response.json({ truncated: false, entries: emptyWorkspace ? [] : largeWorkspace && !args.relative ? Array.from({ length: 1000 }, (_, i) => ({ kind: 'file', name: 'file-' + i })) : args.relative ? [{ kind: 'file', name: 'example.md' }] : [{ kind: 'directory', name: 'notes' }] });
+        return Response.json({ truncated: false, entries: emptyWorkspace ? [] : largeWorkspace && !args.relative ? Array.from({ length: 1000 }, (_, i) => ({ kind: 'file', name: 'file-' + i })) : args.relative ? [{ kind: 'file', name: 'example.md' }] : [{ kind: 'directory', name: 'notes' }, { kind: 'file', name: '.hidden' }, { kind: 'directory', name: 'build', ignored: true }] });
       }
       if (target === 'remind.list') return Response.json({ reminders: [{ key: 'one', text: 'Check sidebar', status: 'active' }] });
       if (target === 'token-usage.overview') {
@@ -239,6 +242,10 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       }
       if (target === 'chat.execute') {
         if (args.id === 'stream') {
+          if (args.input.queueItemId === 'queued') {
+            queued = false;
+            return Response.json({ ...streamConversation(), operations: [{ key: args.key, kind: args.kind, status: 'succeeded' }] });
+          }
           supplements.push(args);
           if (supplements.length === 2) bothSupplements.resolve();
           await supplementReceipt.promise;
@@ -251,6 +258,10 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
         await sendReceipt.promise;
         conversation.revision++;
         return Response.json({ ...conversation, operations: [{ key: args.key, kind: args.kind, status: 'succeeded' }] });
+      }
+      if (target === 'chat.catalog' && args.modelsFor === 'remote-gpu-pi') {
+        remoteModelReads++;
+        return Response.json({ models: [model('deepseek/r1', 'DeepSeek R1')], defaultModel: 'deepseek/r1' });
       }
       if (target === 'chat.catalog') return Response.json(catalog);
       if (target === 'chat.project' && args.action === 'list') return Response.json({ items: catalog.projects });
@@ -283,9 +294,15 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     }
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(new URL('/chat?conversation=long&lang=en', server.url).href);
-    const pane = page.locator('.chat-scroller .renderer-scroll-area');
+    const pane = page.locator('.chat-scroller .renderer-scroll-area:visible');
     const tab = (title: string) => page.locator(`.chat-tabs .chat-tab-select[title="${title}"]`);
     await pane.locator('article').first().waitFor();
+    const editor = page.locator('.chat-composer textarea');
+    await editor.fill(Array.from({ length: 40 }, (_, i) => 'Line ' + i).join('\n'));
+    await editor.evaluate((el: HTMLTextAreaElement) => {
+      el.setSelectionRange(200, 215, 'backward');
+      el.scrollTop = 500;
+    });
     await pane.evaluate(el => { el.scrollTop = 520; });
     await page.locator('button[title="Sidebar conversation 1"]').click({ modifiers: ['Control'] });
     await pane.locator('.chat-virtual-turn').first().waitFor();
@@ -298,12 +315,23 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     assert(historyTop > 0);
     await tab('Long conversation').click();
     assert.equal(await settledTop(), 520);
+    assert.deepEqual(await editor.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd, el.selectionDirection, el.scrollTop]),
+      [200, 215, 'backward', 500], 'switching restores the draft selection and inner scroll');
+    await editor.fill('');
     await tab('Sidebar conversation 1').click();
     assert.equal(await settledTop(), historyTop);
     await page.locator('.chat-scroller .scroll-new-content').click();
+    assert(await editor.evaluate(el => document.activeElement === el), 'jump returns focus to the composer');
     await pane.getByText('History 299', { exact: true }).waitFor();
     await settledTop();
     assert(await pane.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop <= 1));
+    await pane.evaluate(el => { el.scrollTop -= 18; });
+    await settledTop();
+    assert.equal(await page.locator('.chat-scroller .scroll-new-content').count(), 0, 'minor scroll stays in follow mode');
+    await editor.fill('line\n'.repeat(15));
+    await settledTop();
+    assert(await pane.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop <= 1), 'resizing follows a near-bottom view');
+    await editor.fill('');
     await page.evaluate(() => sessionStorage.clear());
     const review = new URL('/chat?conversation=review', server.url).href;
     await page.goto(review);
@@ -403,9 +431,28 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     await checkExtensionPosition();
     await togglePanel.click();
     await page.getByRole('combobox', { name: 'Switch extension' }).getByText('Workspace files').waitFor();
+    const dot = panelBody.getByRole('button', { name: 'Show dotfiles and hidden folders' });
+    const ignored = panelBody.getByRole('button', { name: 'Show Git-ignored entries' });
+    const hiddenFile = panelBody.getByText('.hidden', { exact: true });
+    const buildDir = panelBody.getByText('build', { exact: true });
+    await panelBody.getByText('notes', { exact: true }).waitFor();
+    assert.equal(await hiddenFile.count() + await buildDir.count(), 0);
+    await dot.click();
+    await hiddenFile.waitFor();
+    assert.equal(await buildDir.count(), 0);
+    await ignored.click();
+    await buildDir.waitFor();
+    await dot.click();
+    await buildDir.waitFor();
+    assert.equal(await hiddenFile.count(), 0);
+    await ignored.click();
     await panelBody.getByText('notes', { exact: true }).click();
     await panelBody.getByText('example.md', { exact: true }).click();
     await page.getByRole('dialog', { name: 'example.md' }).getByText('First line Second line Third line', { exact: true }).waitFor();
+    const previewDialog = page.getByRole('dialog', { name: 'example.md' });
+    assert(await previewDialog.evaluate(el => el.clientWidth >= innerWidth - 24 && el.clientHeight >= innerHeight - 24));
+    await previewDialog.getByRole('button', { name: 'Restore window' }).click();
+    await previewDialog.getByRole('button', { name: 'Maximize' }).click();
     assert.equal(previewedFile?.path, 'notes/example.md');
     assert.equal(previewedFile?.providerId, 'pi');
     await page.keyboard.press('Escape');
@@ -659,6 +706,20 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       if (flags.has('lang')) localStorage.setItem('chrona.web.language', flags.get('lang')!);
       if (flags.has('theme')) localStorage.setItem('chrona.theme', flags.get('theme')!);
     });
+    const assertWelcomeCentered = async () => {
+      const centers = await page.locator('.chat-welcome').evaluate(root => {
+        const center = (element: Element) => {
+          const box = element.getBoundingClientRect();
+          return box.left + box.width / 2;
+        };
+        return [center(root), center(root.querySelector('h2')!), center(root.querySelector('.renderer-composer')!)];
+      });
+      assert(Math.max(...centers) - Math.min(...centers) <= 1, 'Welcome title and composer center in the chat pane: ' + centers);
+    };
+    await page.setViewportSize({ width: 2547, height: 1392 });
+    await page.goto(new URL('/chat?new=1&lang=zh-CN&theme=dark', server.url).href);
+    await page.locator('.chat-welcome textarea').waitFor();
+    await assertWelcomeCentered();
     for (const { width, height } of viewports) {
       for (const lang of ['zh-CN', 'en']) for (const theme of ['light', 'dark']) {
         const en = lang === 'en';
@@ -666,7 +727,10 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
         await page.goto(new URL(`/chat?new=1&lang=${lang}&theme=${theme}`, server.url).href);
         await page.waitForSelector('.chat-composer', { state: "attached" });
         await page.waitForFunction(([language, mode]) => document.documentElement.lang === language && document.documentElement.dataset.theme === mode, [lang, theme]);
+        await assertWelcomeCentered();
         const welcomeDraft = page.locator('.chat-welcome textarea');
+        const draftLines = await welcomeDraft.evaluate(input => input.clientHeight / parseFloat(getComputedStyle(input).lineHeight));
+        assert(Math.abs(draftLines - (width < 768 ? 2 : 3)) < 0.1, 'Empty draft lines at ' + width);
         assert.equal(await page.locator('.chat-prompts').count(), 0);
         await page.evaluate(() => document.fonts.ready);
         assert(await page.locator('.composer-actions').evaluate(row => {
@@ -828,13 +892,20 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     await commandInput.press('Enter');
     await page.getByRole('menuitem', { name: 'low' }).waitFor();
     await page.keyboard.press('Escape');
+    const beforeRefresh = remoteModelReads;
+    await page.clock.setFixedTime(new Date(Date.now() + 65_000));
+    const refreshed = page.waitForResponse(response => response.request().postData()?.includes('"modelsFor":"remote-gpu-pi"') === true, { timeout: 5000 });
     await page.click('.chat-model-button');
+    await refreshed;
+    assert(remoteModelReads > beforeRefresh);
+    await page.clock.setSystemTime(new Date());
     await page.waitForSelector('.ui-picker-item[data-selected]', { state: "visible" });
     assert(await page.evaluate(() => {
       const viewport = document.querySelector('.ui-picker-viewport')!.getBoundingClientRect();
       const selected = document.querySelector('.ui-picker-item[data-selected]')!.getBoundingClientRect();
       return selected.top >= viewport.top - 1 && selected.bottom <= viewport.bottom + 1;
     }), 'ModelPicker scrolls selected model into viewport');
+    assert.match(await page.locator('.ui-picker-item[data-selected]').innerText(), /GPT Late/);
     await page.keyboard.press('Escape');
     await page.waitForSelector('.ui-picker', { state: "hidden" });
     await page.getByRole('button', { name: '对话操作' }).click();
@@ -893,9 +964,18 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     assert.equal(await reading.evaluate(el => el.scrollTop), 360, 'switching back restores the reading position');
     await page.reload();
     await page.waitForFunction(selector => document.querySelector<HTMLTextAreaElement>(selector)?.value === 'Draft survives navigation', input);
+    assert.equal(await settledTop(), 360, 'reload restores the reading position before sending');
     await page.click('.chat-composer button[aria-label="发送"]');
     await page.waitForFunction(selector => document.querySelector<HTMLTextAreaElement>(selector)?.value === '', input);
+    const atBottom = () => pane.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop <= 1);
+    await page.locator('.chat-scroller').getByText('Draft survives navigation', { exact: true }).waitFor();
+    await settledTop();
+    assert(await atBottom(), 'send follows the local message before its receipt');
+    await page.keyboard.type('continue');
+    assert.equal(await editor.inputValue(), 'continue', 'mouse send keeps typing in the composer');
+    await pane.evaluate(el => { el.scrollTop = 250; });
     await page.locator(input).fill('Draft survives navigation');
+    assert.equal(await settledTop(), 250, 'editing a draft preserves the reading position');
     await page.waitForFunction(() => document.querySelector('.chat-composer button[aria-label="发送"]')?.hasAttribute('disabled'));
     const receipt = page.waitForResponse(response => response.url().endsWith('/api/web/call') && response.request().postDataJSON().target === 'chat.execute');
     sendReceipt.resolve();
@@ -903,12 +983,20 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     assert.equal(sentDraft, 'Draft survives navigation');
     await page.waitForFunction(() => !document.querySelector('.chat-composer button[aria-label="发送"]')?.hasAttribute('disabled'));
     assert.equal(await page.locator(input).inputValue(), 'Draft survives navigation');
+    assert.equal(await settledTop(), 250, 'a late receipt respects a new scroll up');
 
     inlineMode = 'active';
     await page.goto(new URL('/chat?conversation=stream', server.url).href);
     await page.getByRole('button', { name: /bash fixture/ }).click();
     await page.getByText('等待工具输出…', { exact: true }).waitFor();
     const viewport = page.locator('.chat-scroller .renderer-scroll-area');
+    await viewport.evaluate(el => { el.scrollTop = 80; });
+    assert.equal(await settledTop(), 80);
+    await page.getByRole('button', { name: '立即补充', exact: true }).click();
+    await page.getByText('1. Queued instruction', { exact: true }).waitFor({ state: 'hidden' });
+    await settledTop();
+    assert(await atBottom(), 'sending a queued instruction follows the live thread');
+    assert(await editor.evaluate(el => document.activeElement === el));
     const offset = await viewport.evaluate(async view => {
       view.scrollTop = view.scrollHeight;
       await new Promise(requestAnimationFrame);
@@ -925,6 +1013,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     assert.equal(await viewport.evaluate(view => view.scrollTop), offset, 'reading position after streaming output');
     await page.locator('.chat-scroller :is(.scroll-new-content, .chat-progress-jump):visible').click();
     assert(await viewport.evaluate(view => view.scrollHeight - view.clientHeight - view.scrollTop <= 1));
+    assert(await editor.evaluate(el => document.activeElement === el), 'live jump also restores typing focus');
     const toolBlock = page.locator('.chat-trace .ui-code').filter({ hasText: toolOutput });
     const copyButton = toolBlock.getByRole('button', { name: '复制内容', exact: true });
     await copyButton.focus();
@@ -940,13 +1029,17 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     await toolBlock.getByRole('status').filter({ hasText: '已复制' }).waitFor();
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), toolOutput);
     for (let index = 0; index < 2; index++) {
+      await viewport.evaluate(el => { el.scrollTop = 20; });
       await page.locator(input).fill('Follow up');
+      assert.equal(await settledTop(), 20);
       await page.locator(input).press('Enter');
       await page.waitForFunction(selector => document.querySelector<HTMLTextAreaElement>(selector)?.value === '', input);
     }
     const received = page.waitForResponse(response => response.url().endsWith('/api/web/call') && response.request().postDataJSON().target === 'chat.execute');
     await bothSupplements.promise;
     await page.getByText('Follow up', { exact: true }).nth(1).waitFor();
+    await settledTop();
+    assert(await atBottom(), 'Enter follows supplements before their receipts');
     assert.equal(supplements.length, 2);
     assert.notEqual(supplements[0]?.key, supplements[1]?.key);
     assert.deepEqual(supplements.map(({ kind, input }) => ({ kind, input })), [

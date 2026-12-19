@@ -151,6 +151,7 @@
 }
 .web-shell-app[data-layout="workspace"] > .shell-header .shell-title { display: none; }
 .web-shell-app[data-layout="workspace"] > .shell-header .shell-actions { pointer-events: auto; }
+.web-shell-app[data-layout="workspace"] .shell-language :is(.ui-select-value, .ui-select-arrow) { display: none; }
 .web-shell-app[data-layout="workspace"] .module-recovery { padding-block-start: 48px; max-block-size: 42dvh; overflow: auto; flex-shrink: 0; }
 .web-shell-app[data-layout="workspace"] > main { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 0; }
 .web-shell-login .shell-header { min-height: 52px; background: transparent; border: 0; position: static; }

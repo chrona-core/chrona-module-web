@@ -415,6 +415,8 @@ export type ScrollAreaProps = {
   /** When supplied, only changes to this key signal new content while scrolled up. */
   contentKey?: string;
   initialScrollTop?: number;
+  followThreshold?: number;
+  onJumpToLatest?: () => void;
   onLeave?: (scrollTop: number | undefined) => void;
 };
 export declare function ScrollArea(props: ScrollAreaProps & { children?: ReactNode }): ReactNode;

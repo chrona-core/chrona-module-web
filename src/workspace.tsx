@@ -103,6 +103,8 @@ export type ScrollAreaProps = {
   /** When supplied, only changes to this key signal new content while scrolled up. */
   contentKey?: string;
   initialScrollTop?: number;
+  followThreshold?: number;
+  onJumpToLatest?: () => void;
   onLeave?: (scrollTop: number | undefined) => void;
 };
 export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
@@ -122,7 +124,8 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
     const bottom = view.scrollHeight - view.clientHeight;
     // The next chunk can arrive between dragging to the old end and scroll delivery.
     const reachedPreviousEnd = view.scrollTop > state.top && view.scrollTop >= state.bottom - 1;
-    state.pinned = bottom - view.scrollTop <= 1 || reachedPreviousEnd;
+    const gap = bottom - view.scrollTop;
+    state.pinned = gap <= 1 || gap < (props.followThreshold ?? 0) || reachedPreviousEnd;
     state.top = view.scrollTop;
     setAway(!state.pinned);
     if (state.pinned) setUnread(false);
@@ -157,11 +160,12 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
       // A retained tab can reconnect with a reset DOM offset. Restore before tracking resizes again.
       saved.current.height = 0;
     };
-  }, [props.follow]);
+  }, [props.follow, props.followThreshold]);
   const follow = () => {
     const view = viewport.current!; saved.current.pinned = true;
     view.scrollTop = view.scrollHeight; saved.current.top = view.scrollTop; setUnread(false); setAway(false);
-    view.focus({ preventScroll: true });
+    if (props.onJumpToLatest) props.onJumpToLatest();
+    else view.focus({ preventScroll: true });
   };
   return <div className="renderer-scroll-shell">
     <div ref={viewport} className="renderer-scroll-area" role="region" aria-label={props.label ?? t("可滚动内容")} tabIndex={0} onScroll={() => {

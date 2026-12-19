@@ -34,8 +34,9 @@
     --scrim: oklch(0.18 0.02 165 / .54);
     --panel-shadow: light-dark(0 1px 2px oklch(0.18 0.02 165 / .06), 0 1px 2px oklch(0.05 0.01 165 / .38));
     --float-shadow: 0 14px 36px oklch(0.1 0.02 165 / .24);
-    --font-sans: Inter, "Noto Sans SC", system-ui, -apple-system, sans-serif;
-    --font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
+    --font-sans: var(--font-mono);
+    --font-mono: "Hack Nerd Font", Hack, "Noto Sans Mono CJK SC", "Noto Color Emoji", ui-monospace, monospace;
+    --body-size: calc(14rem / 12); /* 14pt at the default browser text size */
     --fg: var(--fg-default); --bg: var(--bg-canvas); --card: var(--bg-surface);
     --muted: var(--fg-muted); --line: var(--border-subtle);
     --surface-tint: var(--accent-soft); --selection: var(--bg-subtle);
