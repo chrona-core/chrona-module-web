@@ -115,7 +115,7 @@ test("[CLI-009] [STORE-004] interactive Setup omits retired modules from the ins
   } finally { await instance.dispose(); }
 });
 
-test("[WEB-066] [STORE-017] [DIRECT-001] [DIRECT-002] first sign-in configures a direct model and receives a Chat reply", async ({ page }, info) => {
+test("[WEB-066] [STORE-027] [STORE-017] [DIRECT-001] [DIRECT-002] first sign-in configures a direct model and receives a Chat reply", async ({ page }, info) => {
   test.skip(process.platform === "win32", "The CLI fixture uses POSIX signals");
   test.setTimeout(120_000);
   const instance = await createInitialInstallationInstance("chrona-direct-first-run-", 1);
@@ -124,9 +124,11 @@ test("[WEB-066] [STORE-017] [DIRECT-001] [DIRECT-002] first sign-in configures a
   const model = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
     if (new URL(request.url).pathname !== "/v1/chat/completions") return new Response(null, { status: 404 });
     if (request.headers.get("authorization") !== "Bearer synthetic-direct-key") return new Response(null, { status: 401 });
-    requests.push(await request.json() as typeof requests[number]);
-    const text = ["OK", "A reply from the direct provider.", "A second reply from the direct provider."][requests.length - 1];
-    if (requests.length === 2) {
+    const input = await request.json() as typeof requests[number];
+    if (input.messages.at(-1)?.content === "Reply with OK.") return Response.json({ choices: [{ message: { content: "OK" } }] });
+    requests.push(input);
+    const text = ["A reply from the direct provider.", "A second reply from the direct provider."][requests.length - 1];
+    if (requests.length === 1) {
       const encoder = new TextEncoder();
       const stream = new ReadableStream<Uint8Array>({ async start(controller) {
         const chunk = (value: string) => controller.enqueue(encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: value } }] })}\n\n`));
@@ -142,7 +144,7 @@ test("[WEB-066] [STORE-017] [DIRECT-001] [DIRECT-002] first sign-in configures a
       usage: { prompt_tokens: 10, completion_tokens: 8 } });
   } });
   try {
-    await instance.prepareReleases(Object.fromEntries(["store", "chat", "direct"].map(name =>
+    await instance.prepareReleases(Object.fromEntries(["store", "chat", "direct", "files", "notify", "remind"].map(name =>
       [name, resolve(import.meta.dir, `../../chrona-module-${name}`)])));
     await instance.prepareSetup();
     const releaseHash = async (name: string) => moduleMaterialDigest(await snapshotModuleMaterial(join(instance.root, "external"), name, { verifyTree: true }));
@@ -271,14 +273,30 @@ test("[WEB-066] [STORE-017] [DIRECT-001] [DIRECT-002] first sign-in configures a
     await page.unroute(onboardingRoute);
     await page.unroute(providersRoute);
     await page.reload();
-    await page.getByRole("button", { name: "完成设置并开始对话" }).click();
+    const next = page.getByRole("button", { name: "下一步，选择应用" });
+    await expect(next).toBeDisabled();
+    await page.getByRole("button", { name: "测试连接", exact: true }).click();
+    await next.click();
+    const submitted: string[] = [];
+    page.on("request", request => { if (/onboarding\/(install|selected)$/.test(request.url())) submitted.push(request.url()); });
+    const remind = page.getByRole("checkbox", { name: "提醒" });
+    const notify = page.getByRole("checkbox", { name: "通知" });
+    await expect(remind).not.toBeChecked();
+    await page.getByRole("button", { name: "工作与学习" }).click();
+    await expect(notify).toBeChecked();
+    await expect(notify).toBeDisabled();
+    await remind.uncheck();
+    await expect(notify).not.toBeChecked();
+    await page.getByRole("button", { name: "跳过并进入 Chat" }).click();
+    await page.waitForURL("**/chat");
+    expect(submitted).toEqual([]);
     await page.locator(".chat-composer textarea").fill("Hello from onboarding");
     await page.getByRole("button", { name: "发送", exact: true }).click();
     await expect(page.getByText('A reply from', { exact: true })).toBeVisible({ timeout: 20_000 });
     await page.locator('.chat-composer textarea').fill('A second turn');
     await page.getByRole('button', { name: '排到下一轮', exact: true }).click();
     await expect(page.locator('.chat-queue-text')).toContainText('A second turn');
-    expect(requests).toHaveLength(2);
+    expect(requests).toHaveLength(1);
     releaseStream.resolve();
     await expect(page.getByText('A second reply from the direct provider.', { exact: true })).toBeVisible({ timeout: 20_000 });
     const thread = page.locator('.chat-thread');
@@ -286,11 +304,39 @@ test("[WEB-066] [STORE-017] [DIRECT-001] [DIRECT-002] first sign-in configures a
     expect(text.indexOf('A reply from the direct provider.')).toBeGreaterThanOrEqual(0);
     expect(text.indexOf('A second turn')).toBeGreaterThan(text.indexOf('A reply from the direct provider.'));
     expect(text.indexOf('A second reply from the direct provider.')).toBeGreaterThan(text.indexOf('A second turn'));
-    expect(requests).toHaveLength(3);
-    expect(requests[2]?.messages).toEqual(expect.arrayContaining([{ role: "user", content: "Hello from onboarding" }, { role: "assistant", content: "A reply from the direct provider." }]));
-    expect(requests.map(request => request.model)).toEqual(Array(3).fill("fixture-model"));
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.messages).toEqual(expect.arrayContaining([{ role: "user", content: "Hello from onboarding" }, { role: "assistant", content: "A reply from the direct provider." }]));
+    expect(requests.map(request => request.model)).toEqual(Array(2).fill("fixture-model"));
+    // Resume a saved recommendation step and confirm a batch, then leave before the worker runs.
+    const resume = await page.request.post(api + "/onboarding", { data: { ...progress, step: "recommend", status: "incomplete" } });
+    expect(resume.ok()).toBe(true);
+    await page.goto(instance.origin + "/onboarding");
+    await page.getByRole("button", { name: "工作与学习" }).click();
+    await expect(notify).toBeChecked();
+    await page.getByRole("button", { name: "确认安装并进入 Chat" }).click();
+    await page.waitForURL("**/chat");
+    expect(submitted).toHaveLength(1);
+    const readQueue = async () => (await (await page.request.get(api + "/onboarding/catalog")).json()).items
+      .filter((item: Module) => ["files", "notify", "remind"].includes(item.name))
+      .map((item: { name: string; queue?: string; status: string }) => [item.name, item.queue ?? item.status]);
+    await expect.poll(readQueue, { timeout: 35000 }).toEqual([["files", "pending_approval"], ["notify", "pending_approval"], ["remind", "waiting"]]);
     const { stderr, code } = await server.stop();
     expect(code, stderr).toBe(0);
+    const restarted = instance.start();
+    await expect.poll(async () => {
+      try { return (await page.request.get(api + "/auth/status")).status(); } catch { return 0; }
+    }, { timeout: 10000 }).toBe(200);
+    const catalogAfterRestart = (await (await page.request.get(api + "/onboarding/catalog")).json()).items;
+    for (const [name, decision] of [["files", "approve"], ["notify", "deny"]]) {
+      const approval = catalogAfterRestart.find((item: Module) => item.name === name).approvalId;
+      expect(approval).toBeTruthy();
+      const resolved = await page.request.post(api + "/approvals/" + approval + "/resolve", { data: { decision } });
+      expect(resolved.ok()).toBe(true);
+    }
+    // The default kernel wake budget allows one delivery per module per minute, even across restarts.
+    await expect.poll(readQueue, { timeout: 75000, intervals: [1000, 5000] }).toEqual([["files", "installed"], ["notify", "rejected"], ["remind", "blocked"]]);
+    expect(submitted).toHaveLength(1);
+    expect((await restarted.stop()).code).toBe(0);
   } finally { releaseStream.resolve(); model.stop(true); await instance.dispose(); }
 });
 

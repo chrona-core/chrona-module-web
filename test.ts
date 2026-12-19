@@ -104,6 +104,9 @@ const module = await startModule(launch, { stubs: Object.fromEntries([
       before: args.before === before ? null : before };
   }),
   stub("modules.tools", args => {
+    if (args.query === "install" || args.query === "store.install") return { items: [
+      { label: "store.install", target: { moduleId: "store-id", tool: "install" } },
+    ] };
     if (JSON.stringify(args.target) === JSON.stringify({ moduleId: "m-files", tool: "settings" })) {
       return { admission: { visibility: settingsVisibility }, inputSchema: { properties: { action: { type: "string" } } }, source: { hash: "h" } };
     }
@@ -403,6 +406,10 @@ try {
   assert.equal(changedTool.ok, false);
   assert.match(await changedTool.text(), /Tool owner changed after discovery/);
   planningChanged = false;
+  for (const target of ["store.install", { moduleId: "store-id", tool: "install" }]) {
+    assert.equal((await post("/api/web/call", { target, args: {} })).status, 404);
+    assert.equal(calls.at(-1)?.[0], "modules.tools");
+  }
   assert.equal((await post("/api/web/call", { target: "approvals.resolve", args: {} })).status, 404);
   assert.equal((await post("/api/web/call", { target: "$web.resolve", args: {} })).status, 404);
   const missingApi = await get("/api/web/nope");

@@ -260,6 +260,17 @@ async function syntheticProvider(root: string, projectPath: string, stream = fal
           await finishStream.promise;
           transcript.push(text("final", siblingText));
         } else if (request.prompt === tracePrompt) {
+          if (argumentsLive && toolItems[0]?.kind === 'tool') {
+            const draft = { ...toolItems[0], id: request.runId, partial: true as const, toolPhase: 'generating' as const,
+              args: JSON.stringify({ code: 'const data =' }), argumentChars: 22 };
+            transcript.push(draft);
+            if (!remote) await emit({ kind: 'progress', value: { phase: 'thinking', tool: draft.tool } });
+            await generateTool.promise;
+            draft.args = JSON.stringify({ code: 'const data = await tools.read(' });
+            draft.argumentChars = 39;
+            await startTool.promise;
+            transcript.pop();
+          }
           transcript.push(...toolItems);
           if (toolResults.length || intermediateResults.length) {
             if (intermediateResults.length) {

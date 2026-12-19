@@ -129,7 +129,7 @@ export function ProviderSettings({ selected, onboarding = false, selectedModules
         })}
       </div>}
       <StatusBanner tone={testPassed ? "success" : firstProvider?.available ? "neutral" : "warning"}
-        title={t(testPassed ? "模型连接测试通过" : firstProvider?.available ? "模型提供方已就绪。" : remoteNeedsHost && !firstProvider
+        title={t(testPassed ? "模型连接测试通过" : firstProvider?.available ? direct ? "已配置，尚未测试所选模型。" : "模型提供方已就绪。" : remoteNeedsHost && !firstProvider
           ? "请先添加远端节点。" : !firstProvider ? "正在等待模型提供方就绪…" : direct
           ? "请保存模型地址、模型 ID 和 API Key。" : "请按下方提示启用所选模型。")}
         action={direct && <Button disabled={!firstProvider?.available || testConnection.pending} onClick={() => void testConnection.act(async () => {
@@ -145,12 +145,12 @@ export function ProviderSettings({ selected, onboarding = false, selectedModules
       {firstProvider && <ModuleSettingsPanel key={firstProvider.id} id={firstProvider.moduleId} name={firstProvider.moduleName}
         onSave={() => { setTested(undefined); providers.retry(); }} />}
       {remoteNeedsHost && <ModuleSettingsPanel id={remote.id} name={remote.name} onSave={providers.retry} />}
-      <Button variant="primary" disabled={action.pending || !chatReady || !chat || !defaultDriver?.available}
+      <Button variant="primary" disabled={action.pending || !chatReady || !chat || !defaultDriver?.available || (defaultDriver.moduleName === "direct" && tested !== defaultDriver.id)}
         onClick={() => void action.act(async () => {
           if (!chat || !defaultDriver) return;
           await action.call("module-settings-write", { id: chat.id, input: { action: "write", values: { defaultProvider: defaultDriver.id } } });
           await onComplete();
-        })}>{t("完成设置并开始对话")}</Button>
+        })}>{t("下一步，选择应用")}</Button>
     </SectionPanel>
   </PageShell>;
   return <PageShell width="standard">

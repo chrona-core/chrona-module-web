@@ -67,6 +67,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
   const refreshStarted = Promise.withResolvers<void>();
   let historyReads = 0;
   let growing = 'First fragment';
+  const growthReceipt = Promise.withResolvers<void>();
   let growthGate: ReturnType<typeof Promise.withResolvers<void>> | undefined;
   let growthReads = 0;
   const usageRequests: string[] = [];
@@ -228,7 +229,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
           await growthGate?.promise;
           return Response.json({ ...conversation, id: 'growth', title: 'Growth',
             messages: Array.from({ length: 300 }, (_, i) => ({ id: String(i), role: 'user', text: ('long ' + i + ' ').repeat(20 + i % 60) })),
-            active: { runId: 'live-tool', providerId: 'pi', transcript: [{ kind: 'text', text: growing, partial: true }] } });
+            active: growing ? { runId: 'live-tool', providerId: 'pi', transcript: [{ kind: 'text', text: growing, partial: true }] } : null });
         }
         if (args.id === 'stream') return Response.json(streamConversation());
         if (args.id === 'row-1') {
@@ -271,6 +272,10 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
           if (supplements.length === 2) bothSupplements.resolve();
           await supplementReceipt.promise;
           return Response.json({ ...streamConversation(), operations: supplements.map(({ key, kind }) => ({ key, kind, status: 'succeeded' })) });
+        }
+        if (args.id === 'growth') {
+          await growthReceipt.promise;
+          return Response.json({ ...conversation, id: 'growth', operations: [{ key: args.key, kind: args.kind, status: 'succeeded' }] });
         }
         if (args.input.snapshot.draft === 'Chat while inspecting') {
           return Response.json({ ...backgroundConversation(), operations: [{ key: args.key, kind: args.kind, status: 'succeeded' }] });
@@ -349,6 +354,26 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       await growth.locator('.chat-progress-jump').click();
       await growth.setViewportSize({ width: 1024, height: 768 });
       assert((await gap()) <= 1, 'jump resumes follow through remeasurement');
+      growing = '';
+      publish('growth');
+      await growth.locator('.chat-progress-end').waitFor({ state: 'detached', timeout: 3000 });
+      await area.evaluate(el => { el.scrollTop = 360; });
+      await growth.locator('.chat-scroller .scroll-new-content').waitFor({ timeout: 3000 });
+      const compose = growth.locator('.chat-composer textarea');
+      await compose.fill('send before receipt');
+      const firstFrame = await area.evaluateHandle(el => {
+        const frame = Promise.withResolvers<{ following: boolean; gap: number }>();
+        document.addEventListener('keydown', () => requestAnimationFrame(() => frame.resolve({ following: el.hasAttribute('data-following'), gap: el.scrollHeight - el.clientHeight - el.scrollTop })), { once: true });
+        return () => frame.promise;
+      });
+      await compose.press('Enter');
+      const sent = await firstFrame.evaluate(read => read());
+      assert(sent.following && sent.gap <= 1, JSON.stringify(sent));
+      await area.getByText('send before receipt', { exact: true }).waitFor({ timeout: 2500 });
+      const distance = await gap();
+      assert(distance <= 1, 'virtual send before receipt: gap=' + distance);
+      assert(await area.evaluate(el => el.hasAttribute('data-following')));
+      growthReceipt.resolve();
       await growth.close();
       rows.pop();
       inlineMode = 'inactive';
@@ -1161,6 +1186,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     await idle.close();
     console.log('Chat viewport and retired route regressions passed.');
   } finally {
+    growthReceipt.resolve();
     growthGate?.resolve();
     historyGate?.resolve();
     sendReceipt.resolve();

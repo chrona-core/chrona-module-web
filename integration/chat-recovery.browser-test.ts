@@ -598,6 +598,30 @@ test.describe("[CHAT-052] tool display", () => {
   });
 
   for (const [stream, remote] of [[false, false], [true, false], [true, true]] as const) {
+    test(`[CHAT-028] [CHAT-059] codemode previews and completed rows stay visible until turn end ` + stream + '/' + remote, async ({ page }) => {
+      await using instance = await createChatRecoveryInstance({ stream, remote, argumentsLive: true });
+      const { generateTool, startTool, nextTool, finishStream } = instance.provider.stream;
+      const ids = ['one', 'two', 'three'];
+      instance.provider.toolItems.push(...ids.map(id => call(id, 'codemode', { code: 'const data = await tools.read(' + id + ')' })));
+      instance.provider.intermediateResults.push(...ids.map(id => result(id, 'codemode', 'done')));
+      try {
+        await show(page, instance);
+        await expect(rows(page)).toHaveText([/codemode.*code=const data =.*Generating arguments.*22/]);
+        generateTool.resolve();
+        await expect(rows(page)).toHaveText([/codemode.*await tools.read.*Generating arguments.*39/]);
+        startTool.resolve();
+        await expect(group(page)).toContainText('3 running');
+        await expect(rows(page).last()).toBeVisible();
+        nextTool.resolve();
+        await expect(group(page)).toContainText('3 completed');
+        await expect(rows(page)).toHaveText(ids.map(id => new RegExp('codemode.*' + id + '.*Completed')));
+        await expect(rows(page).last()).toBeVisible();
+        await expect(thread(page).locator('pre:visible')).toHaveCount(0);
+      } finally { generateTool.resolve(); startTool.resolve(); nextTool.resolve(); finishStream.resolve(); }
+      await finished(page);
+      await expect(rows(page).first()).toBeHidden();
+    });
+
     test(`[CHAT-028] [CHAT-059] live tools between replies with incrementalOutput=${stream}${remote ? ' remote without progress' : ''}`, async ({ page }) => {
       await using instance = await createChatRecoveryInstance({ stream, remote, argumentsLive: true });
       const { generateTool, startTool, updateTool, nextTool, failTool, finishStream } = instance.provider.stream;

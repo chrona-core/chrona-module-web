@@ -104,6 +104,7 @@ export type ScrollAreaProps = {
   contentKey?: string;
   initialScrollTop?: number;
   followThreshold?: number;
+  followKey?: string;
   onJumpToLatest?: () => void;
   onLeave?: (scrollTop: number | undefined) => void;
 };
@@ -130,6 +131,26 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
     state.top = view.scrollTop;
     setAway(!state.pinned);
     if (state.pinned) setUnread(false);
+  }
+  const followKey = useRef(props.followKey);
+  useLayoutEffect(() => {
+    if (!props.follow || !props.followKey) return;
+    // The virtualizer can commit new heights again before the first resize notification.
+    const view = viewport.current!;
+    if (props.followKey === followKey.current) {
+      if (!saved.current.pinned || view.scrollTop !== saved.current.top || view.scrollHeight - view.clientHeight <= view.scrollTop + 1) return;
+    }
+    followKey.current = props.followKey;
+    pinToEnd();
+  });
+  function pinToEnd() {
+    const view = viewport.current!;
+    saved.current.pinned = true;
+    view.toggleAttribute('data-following', true);
+    view.scrollTop = view.scrollHeight;
+    saved.current.top = saved.current.bottom = view.scrollTop;
+    setUnread(false);
+    setAway(false);
   }
   const key = useRef(props.contentKey);
   useLayoutEffect(() => {
@@ -164,11 +185,9 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
     };
   }, [props.follow, props.followThreshold]);
   const follow = () => {
-    const view = viewport.current!; saved.current.pinned = true;
-    view.toggleAttribute('data-following', true);
-    view.scrollTop = view.scrollHeight; saved.current.top = view.scrollTop; setUnread(false); setAway(false);
+    pinToEnd();
     if (props.onJumpToLatest) props.onJumpToLatest();
-    else view.focus({ preventScroll: true });
+    else viewport.current!.focus({ preventScroll: true });
   };
   return <div className="renderer-scroll-shell">
     <div ref={viewport} className="renderer-scroll-area" role="region" aria-label={props.label ?? t("可滚动内容")} tabIndex={0} onScroll={() => {

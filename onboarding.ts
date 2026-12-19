@@ -5,7 +5,7 @@ import { z } from "zod";
 const slug = z.string().regex(/^[a-z][a-z0-9-]{1,40}$/);
 const progress = z.object({
   status: z.enum(["incomplete", "skipped", "complete"]),
-  step: z.enum(["select", "review", "configure"]),
+  step: z.enum(["select", "review", "configure", "recommend"]),
   selected: z.array(slug).max(20),
   preferred: slug.nullable(),
 }).strict().refine(value => new Set(value.selected).size === value.selected.length &&

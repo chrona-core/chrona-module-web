@@ -9470,7 +9470,7 @@ import { join as join6 } from "path";
 var slug2 = string2().regex(/^[a-z][a-z0-9-]{1,40}$/);
 var progress = object({
   status: _enum(["incomplete", "skipped", "complete"]),
-  step: _enum(["select", "review", "configure"]),
+  step: _enum(["select", "review", "configure", "recommend"]),
   selected: array(slug2).max(20),
   preferred: slug2.nullable()
 }).strict().refine((value) => new Set(value.selected).size === value.selected.length && (value.preferred === null || value.selected.includes(value.preferred)));
@@ -10154,6 +10154,7 @@ async function api2(request, path) {
     "POST /onboarding": () => saveOnboarding(chrona.paths.data, body),
     "GET /onboarding/catalog": () => onboardingStore("catalog", { official: true }),
     "POST /onboarding/install": () => onboardingStore("install", object({ name: string2(), commit: string2() }).strict().parse(body)),
+    "POST /onboarding/selected": () => onboardingStore("install-selected", object({ items: array(object({ name: string2(), commit: string2() }).strict()).min(1).max(20) }).strict().parse(body)),
     "GET /approvals": readApprovals,
     "GET /today": () => todayView(call, recentChat),
     "GET /today-content": () => todayView(call, recentChat, false),
@@ -10260,8 +10261,10 @@ async function userTool(target) {
   const query = typeof target === "string" ? target : target.tool;
   const tools = await readItems5(call, "modules.tools", { query, audience: "user", detail: true });
   const tool = tools.find((tool) => typeof target === "string" ? (tool.label ?? (typeof tool.target === "string" ? tool.target : "")) === target : typeof tool.target === "object" && tool.target.moduleId === target.moduleId && tool.target.tool === target.tool);
-  if (!tool)
+  const label = tool?.label ?? (typeof tool?.target === "string" ? tool.target : "");
+  if (!tool || label.startsWith("store.") || typeof tool.target === "object" && !label) {
     throw Object.assign(new Error(`Unknown user tool ${target}`), { code: "not_found" });
+  }
   return tool;
 }
 function validPageContentRef(ref, module) {

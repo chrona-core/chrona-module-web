@@ -13,6 +13,7 @@ import type { Approval as ApprovalData } from "./types";
 type Offer = {
   name: string; title: string; titleZh: string; category: string; commit: string; status: string;
   description?: string; descriptionEn?: string; requirements?: string; requirementsEn?: string; unavailable?: string; unavailableEn?: string;
+  scenes?: string[]; notice?: string; noticeEn?: string; missing?: string[]; queue?: string;
   approvalId?: string; submission?: { error?: string };
 };
 
@@ -29,7 +30,8 @@ function Wizard({ initial }: { initial: OnboardingProgress }) {
   const catalog = useQuery<{ items: Offer[] }>("onboarding-catalog", {}, 0, status === "incomplete" && step !== "configure");
   const approvals = useQuery<ApprovalData[]>("approvals", {}, 0, status === "incomplete" && step === "review");
   const offers = catalog.data?.items ?? [];
-  const providers = offers.filter(item => item.category === "Providers");
+  const providers = offers.filter(item => item.category === "Providers").sort((a, b) => Number(b.name === "direct") - Number(a.name === "direct"));
+  const [choices, choose] = useState<string[]>([]);
   const requested = ["chat", ...selected].map(name => offers.find(item => item.name === name));
   const ready = requested.every(item => item?.status === "installed");
   const title = (item: Offer) => zh ? item.titleZh : item.title;
@@ -48,6 +50,7 @@ function Wizard({ initial }: { initial: OnboardingProgress }) {
   }
   function install() {
     void action.act(async () => {
+      if (ready) return save({ ...progress, step: "configure" });
       await save({ ...progress, step: "review" });
       const results = await Promise.allSettled(requested.filter((item): item is Offer => item?.status === "available")
         .map(item => action.call("onboarding-install", { name: item.name, commit: item.commit })));
@@ -69,7 +72,43 @@ function Wizard({ initial }: { initial: OnboardingProgress }) {
   </PageShell>;
   if (step === "configure") return <ProviderSettings onboarding selected={preferred} selectedModules={selected}
     onBack={() => save({ ...progress, step: "review" })} onSkip={skip}
-    onComplete={async () => { await save({ ...progress, status: "complete" }); navigate("/chat"); }} />;
+    onComplete={() => save({ ...progress, step: "recommend" })} />;
+
+  if (step === "recommend") {
+    const available = offers.filter(item => item.scenes?.length && item.status === "available" && !item.queue && !item.unavailable);
+    const names = new Set(choices);
+    const required = new Set<string>();
+    let blocked = false;
+    for (const name of names) {
+      const item = available.find(entry => entry.name === name);
+      if (!item) { blocked = true; continue; }
+      for (const dep of item.missing ?? []) { required.add(dep); names.add(dep); }
+    }
+    const final = available.filter(item => names.has(item.name));
+    const finish = (submit: boolean) => void action.act(async () => {
+      if (submit) await action.call("onboarding-selected", { items: final.map(({ name, commit }) => ({ name, commit })) });
+      await save({ ...progress, status: "complete" });
+      navigate("/chat");
+    });
+    return <PageShell width="narrow">
+      <PageHeader level={1} title={t("选择可选应用")} actions={<Button disabled={action.pending} onClick={() => finish(false)}>{t("跳过并进入 Chat")}</Button>} />
+      <QueryStatus query={catalog} />
+      {action.error && <Alert>{action.error}</Alert>}
+      <SectionPanel title={t("自定义选择")} headingRef={heading} subtitle={t("按场景选择后仍可修改。安装在后台继续，进度和审批可在商店查看。") }>
+        <div className="ui-actions">{Object.entries({ daily: "日常助理", study: "工作与学习", development: "编程与开发", custom: "自定义选择" }).map(([scene, label]) =>
+          <Button key={scene} disabled={action.pending || !catalog.data || !!catalog.error} onClick={() => choose(available.filter(item => item.scenes?.includes(scene)).map(item => item.name))}>{t(label)}</Button>)}</div>
+        {available.map(item => <ItemRow key={item.name} title={<label htmlFor={item.name}>{title(item)}</label>}
+          subtitle={[zh ? item.description : item.descriptionEn, zh ? item.notice : item.noticeEn, required.has(item.name) && t("需一并安装")].filter(Boolean).join(" · ")}
+          primaryAction={<Input type="checkbox" id={item.name} checked={names.has(item.name)} disabled={action.pending || required.has(item.name)}
+            onChange={() => choose(names.has(item.name) ? choices.filter(name => name !== item.name) : [...choices, item.name])} />} />)}
+        {blocked && <Alert>{t("所选应用需要暂不可用的依赖。请调整选择。")}</Alert>}
+        {final.length > 0 && <StatusBanner title={t("确认安装清单")}>
+          {final.map(title).join(zh ? "、" : ", ")} · {t("推荐应用不额外调用模型。使用外部服务可能产生费用。")}
+        </StatusBanner>}
+        <Button variant="primary" disabled={action.pending || !!catalog.error || blocked || !final.length} onClick={() => finish(true)}>{t("确认安装并进入 Chat")}</Button>
+      </SectionPanel>
+    </PageShell>;
+  }
 
   const selecting = step === "select";
   const activated = requested.filter(item => item?.status === "installed").length;
@@ -86,7 +125,7 @@ function Wizard({ initial }: { initial: OnboardingProgress }) {
         const available = ["installed", "available", "pending_approval", "checking"].includes(item.status);
         const id = `onboarding-choice-${item.name}`;
         return <ItemRow key={item.name} title={<label htmlFor={id}>{title(item)}</label>}
-          subtitle={<><span>{zh ? item.description : item.descriptionEn}</span><br />
+          subtitle={<><span>{t(item.name === "direct" ? "使用 API Key 直连" : item.name === "remote" ? "远端节点连接" : "本机已登录的 AI 工具")} · {zh ? item.description : item.descriptionEn}</span><br />
             <span id={`${id}-requirements`}>{[zh ? item.requirements : item.requirementsEn, zh ? item.unavailable : item.unavailableEn].filter(Boolean).join(" · ")}</span></>}
           primaryAction={<Input id={id} name={item.name} type="checkbox" checked={checked} aria-describedby={`${id}-requirements`}
             disabled={action.pending || !available && !checked} onChange={() => setProgress({ ...progress,
@@ -96,7 +135,7 @@ function Wizard({ initial }: { initial: OnboardingProgress }) {
       })}
     </SectionPanel>
       <Button variant="primary" type="button" disabled={action.pending || !catalog.data || !selected.length}
-        onClick={install}>{t("安装 Chat 和所选应用")}</Button>
+        onClick={install}>{t(ready && selected.length ? "继续使用已安装的应用" : "安装 Chat 和所选应用")}</Button>
     </> : <SectionPanel title={t("2. 安装并启用应用")} headingRef={heading}
       subtitle={t("已启用 {{value1}} / {{value2}} 个应用。检查下方权限并批准，各应用才会启用。", { value1: String(activated), value2: String(requested.length) })}
       action={<Button type="button" disabled={action.pending} onClick={back}>{t("返回选择")}</Button>}>

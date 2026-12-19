@@ -416,6 +416,7 @@ export type ScrollAreaProps = {
   contentKey?: string;
   initialScrollTop?: number;
   followThreshold?: number;
+  followKey?: string;
   onJumpToLatest?: () => void;
   onLeave?: (scrollTop: number | undefined) => void;
 };

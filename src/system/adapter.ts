@@ -43,6 +43,7 @@ export function systemCall(host: SystemHost) {
     "recent-chat": () => host.web("/recent-chat"),
     onboarding: () => host.web("/onboarding"),
     "onboarding-save": args => post("/onboarding", args),
+    "onboarding-selected": args => post("/onboarding/selected", args),
     "onboarding-catalog": () => host.web("/onboarding/catalog"),
     "onboarding-install": args => post("/onboarding/install", args),
     approvals: () => host.web("/approvals"),
