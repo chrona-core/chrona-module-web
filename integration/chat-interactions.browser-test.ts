@@ -453,14 +453,14 @@ test('[CHAT-078] resource suggestions are scoped to the active context and never
 
 test('[CHAT-077] actions on a different conversation offer copy only and never change the active draft', async ({ page }) => {
   await using instance = await createChatRecoveryInstance();
-  const artifact = await buildChronaPage({ entry: import.meta.dir + '/draft-action.fixture.tsx', module: 'file-viewer' });
+  const artifact = await buildChronaPage({ entry: import.meta.dir + '/draft-action.fixture.tsx', module: 'files' });
   await instance.registerViewerAction({ ...artifact, id: 'note', title: 'Note', surface: 'modal', match: { slot: 'chat.conversation-actions' } });
   await existing(page, instance.origin);
   await button(page, 'New tab').click();
   await composer(page).fill('keep this draft');
   const original = page.url();
   await more(page).click();
-  await item(page, 'Note · file-viewer').click();
+  await item(page, 'Note · files').click();
   await button(page, 'Use in conversation').click();
   await expect(page.getByText(/Copy the text you need/)).toBeVisible();
   await expect(button(page, 'Insert into draft')).toHaveCount(0);
@@ -472,7 +472,7 @@ test('[CHAT-077] actions on a different conversation offer copy only and never c
 
 test('[CHAT-077] app commands and menu offer text only after confirmation and version check', async ({ page }) => {
   await using instance = await createChatRecoveryInstance();
-  const artifact = await buildChronaPage({ entry: import.meta.dir + '/draft-action.fixture.tsx', module: 'file-viewer' });
+  const artifact = await buildChronaPage({ entry: import.meta.dir + '/draft-action.fixture.tsx', module: 'files' });
   const definition = { ...artifact, id: 'weekly', title: 'Weekly', surface: 'modal',
     match: { slot: 'chat.commands', command: 'weekly', conversationAction: true } };
   await instance.registerViewerAction(definition);
@@ -497,12 +497,12 @@ test('[CHAT-077] app commands and menu offer text only after confirmation and ve
   await expect(reply(page)).toBeVisible();
   await input.fill('left right');
   await input.evaluate(el => (el as HTMLTextAreaElement).setSelectionRange(5, 5));
-  await action(page, 'Weekly · file-viewer');
+  await action(page, 'Weekly · files');
   await button(page, 'Use in conversation').click();
   await button(page, 'Insert into draft').click();
   await expect(input).toHaveValue('left Weekly summaryright');
   await more(page).click();
-  await item(page, 'Weekly · file-viewer').click();
+  await item(page, 'Weekly · files').click();
   await button(page, 'Use in conversation').click();
   await instance.registerViewerAction({ ...definition, title: 'New version' });
   await button(page, 'Insert into draft').click();

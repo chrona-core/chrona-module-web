@@ -18,7 +18,9 @@ export type ChatFilePreviewInput = {
   path: string; name?: string; providerId?: string; baseDir?: string; startLine?: number; endLine?: number;
 };
 export type ModalMatch = { slot: "chat.file-preview" };
+export type FileHandler = { module: string; id: string; title: string; extensions: string[]; modes: ('preview' | 'edit')[] };
 export type InlineMatch =
+  | { slot: 'files.open'; extensions: string[]; modes: ('preview' | 'edit')[] }
   | { slot: "chat.markdown-code"; language: string }
   | { slot: "chat.tool-result"; tool: string }
   | { slot: "chat.markdown-table" | "chat.composer-footer" | "chat.turn-footer" | "chat.model-output-footer" | "chat.floating-actions" | "workspace.sidebar" };
@@ -43,6 +45,7 @@ export type SidebarOptions = {
   conversationId?: string; contextId?: string; drawer?: boolean; onClose(): void;
 };
 export type InlineInput =
+  | { slot: 'files.open'; module: string; id: string; name: string; mime: string; url?: string; text?: string; mode: 'preview' | 'edit'; onChange?: (draft: string) => void }
   | { slot: "chat.markdown-code"; language: string; source: string }
   | { slot: "chat.tool-result"; tool: string; callId?: string; text: string; error: boolean }
   | MarkdownTableInput
@@ -77,6 +80,7 @@ export type ModuleHost = {
   chatActions?: readonly ChatAction[];
   offerDraftText?: (text: string) => void;
   renderSidebar?: (options: SidebarOptions) => ReactNode;
+  fileHandlers?: FileHandler[];
   renderInline?: (input: InlineInput, fallback: ReactNode) => ReactNode;
 };
 
@@ -340,6 +344,7 @@ export declare function SplitPane(props: { sidebar: ReactNode; children: ReactNo
 export declare function Markdown(props: {
   content: string; onLinkClick?: (href: string, event: React.MouseEvent<HTMLAnchorElement>) => boolean | void;
   renderCode?: (language: string, source: string, fallback: ReactNode) => ReactNode;
+  renderImage?: (path: string, alt: string) => ReactNode;
   renderTable?: (input: MarkdownTableInput, fallback: ReactNode) => ReactNode;
 }): ReactNode;
 export declare function Badge(props: {

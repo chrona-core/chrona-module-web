@@ -6464,6 +6464,11 @@ var additiveInlineSlots = [
 ];
 function resolveModalSlot(pages, slot) {
   const matches = pages?.filter((page) => page.match?.slot === slot);
+  if (matches?.length === 2 && matches.every((p) => p.id === "preview") && matches.some((p) => p.module === "file-viewer")) {
+    const unified = matches.find((p) => p.module === "files");
+    if (unified)
+      return unified;
+  }
   return matches?.length === 1 ? matches[0] : undefined;
 }
 
@@ -6540,6 +6545,11 @@ function shareVendorImports(javascript, vendors) {
 // pages.ts
 var slug = string2().regex(/^[a-z][a-z0-9-]{0,40}$/);
 var pageMatch = discriminatedUnion("slot", [
+  object({
+    slot: literal("files.open"),
+    extensions: array(string2().regex(/^\.[a-z0-9_+-]{1,64}$/)).min(1).max(128),
+    modes: array(_enum(["preview", "edit"])).min(1).max(2)
+  }).strict(),
   object({ slot: literal("chat.commands"), command: slug, conversationAction: boolean2().optional() }).strict(),
   object({ slot: literal("chat.conversation-actions") }).strict(),
   object({ slot: literal("chat.markdown-code"), language: string2().regex(/^[a-z0-9_+-]{1,64}$/) }).strict(),
@@ -6900,7 +6910,7 @@ async function describeCatalog(options = {}) {
     "To report one degraded capability for ten minutes, declare web.publish and send topic app.health with payload {state:'degraded', capability:'sync', reason:'disconnected'}. Use a lowercase slug and reason unconfigured, disconnected, unavailable or failed. Clear with {state:'clear'}. Reporting does not change kernel policy.",
     "Use useModuleRoute for standalone subroutes and useModuleTranslation for a module dictionary. Declare transfer: { tool } to upload and read module files via the authenticated page endpoint.",
     "Register Chat actions as surface:modal with match {slot:'chat.commands',command:'weekly',conversationAction:true} or {slot:'chat.conversation-actions'}. The action may offer plain text for user review with host.offerDraftText.",
-    "Use surface:modal with match.slot chat.file-preview for the Chat file preview. Use surface:inline for Chat Markdown code, tool results, Markdown tables, composer footer, turn footer, model output footer and floating actions. See docs/web-executable-components.md for exact slot IDs, payloads and fallback behavior."
+    "Use surface:inline with match.slot files.open, extensions (lowercase dot suffixes) and modes (preview or edit) for selectable file handlers. Use surface:modal with match.slot chat.file-preview for the Chat file preview. Use surface:inline for Chat Markdown code, tool results, Markdown tables, composer footer, turn footer, model output footer and floating actions. See docs/web-executable-components.md for exact slot IDs, payloads and fallback behavior."
   ] };
   if (!options.sdk)
     return base;

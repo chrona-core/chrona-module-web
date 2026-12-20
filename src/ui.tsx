@@ -90,12 +90,20 @@ export function SplitPane({ sidebar, children }: { sidebar: ReactNode; children:
 const markdownSanitizer = defaultRehypePlugins.sanitize;
 if (!Array.isArray(markdownSanitizer)) throw new Error('Streamdown sanitizer configuration is missing');
 const [sanitizeMarkdown, markdownSchema] = markdownSanitizer;
+function filePlugins(images: boolean) {
 const markdownWithFileLinks: NonNullable<React.ComponentProps<typeof Streamdown>['rehypePlugins']> = [
   () => tree => {
     // File URIs are callback targets. Keep them out of the browser's href.
     function visit(node: typeof tree.children[number]) {
       if (node.type !== 'element') return;
-      const { href } = node.properties;
+      const { href, src, alt } = node.properties;
+      if (images && node.tagName === 'img' && typeof src === 'string' && src &&
+          !/^(?:[a-z][a-z\d+.-]*:|[/\\]{2}|\/api\/)|[\p{Cc}\p{Cf}]/iu.test(src)) {
+        // No browser URL until the owning application has resolved the file.
+        node.tagName = 'span';
+        node.properties = { dataImagePath: src, dataImageAlt: String(alt ?? '') };
+        return;
+      }
       if (node.tagName === 'a' && typeof href === 'string' && /^file:\/\//i.test(href)) {
         node.properties.dataFileHref = href;
         node.properties.href = '#file-preview';
@@ -104,10 +112,22 @@ const markdownWithFileLinks: NonNullable<React.ComponentProps<typeof Streamdown>
     }
     tree.children.forEach(visit);
   },
-  [sanitizeMarkdown, { ...markdownSchema, attributes: { ...markdownSchema.attributes, a: [...markdownSchema.attributes.a, 'dataFileHref'] } }],
+  [sanitizeMarkdown, { ...markdownSchema, attributes: { ...markdownSchema.attributes, a: [...markdownSchema.attributes.a, 'dataFileHref'], span: [...(markdownSchema.attributes.span ?? []), 'dataImagePath', 'dataImageAlt'] } }],
   defaultRehypePlugins.undoubleClobberPrefix,
   defaultRehypePlugins.harden,
 ];
+return markdownWithFileLinks;
+}
+const markdownWithFileLinks = filePlugins(false);
+const markdownWithImages = filePlugins(true);
+type ImageRenderer = (path: string, alt: string) => ReactNode;
+const markdownImageRenderer = createContext<ImageRenderer | undefined>(undefined);
+function MarkdownSpan({node, children, ...props}: React.ComponentProps<'span'> & {node?: {properties: Record<string, unknown>}}) {
+  const render = useContext(markdownImageRenderer);
+  const path = node?.properties.dataImagePath;
+  if (render && typeof path === 'string') return <>{render(path, String(node?.properties.dataImageAlt ?? ''))}</>;
+  return <span {...props}>{children}</span>;
+}
 
 type MarkdownCodeRenderer = (language: string, source: string, fallback: ReactNode) => ReactNode;
 type MarkdownTableRenderer = (input: MarkdownTableInput, fallback: ReactNode) => ReactNode;
@@ -181,11 +201,12 @@ function MarkdownPre({ children }: React.ComponentProps<"pre"> | (Record<string,
   return language && renderCode ? renderCode(language, code, fallback) : fallback;
 }
 
-export function Markdown({ content, onLinkClick, renderCode, renderTable }: {
+export function Markdown({ content, onLinkClick, renderCode, renderTable, renderImage }: {
+  renderImage?: ImageRenderer;
   content: string; onLinkClick?: (href: string, event: React.MouseEvent<HTMLAnchorElement>) => boolean | void;
   renderCode?: MarkdownCodeRenderer; renderTable?: MarkdownTableRenderer;
 }) {
-  return <markdownCodeRenderer.Provider value={renderCode}><markdownTableRenderer.Provider value={renderTable}><Streamdown className="markdown" controls={false} linkSafety={{ enabled: false }} skipHtml rehypePlugins={onLinkClick ? markdownWithFileLinks : undefined} urlTransform={(url, key) => {
+  return <markdownImageRenderer.Provider value={renderImage}><markdownCodeRenderer.Provider value={renderCode}><markdownTableRenderer.Provider value={renderTable}><Streamdown className="markdown" controls={false} linkSafety={{ enabled: false }} skipHtml rehypePlugins={renderImage ? markdownWithImages : onLinkClick ? markdownWithFileLinks : undefined} urlTransform={(url, key) => {
     if (key === "src") return url.startsWith("/api/web/") ? url : "";
     if (!onLinkClick) return /^https?:\/\/|^\/(?!\/)/.test(url) ? url : "";
     if (!url || /[\p{Cc}\p{Cf}]/u.test(url) || /^[\s\\]|^\/[/\\]/.test(url)) return "";
@@ -193,7 +214,7 @@ export function Markdown({ content, onLinkClick, renderCode, renderTable }: {
     if (/^(?:https?:\/\/|mailto:|tel:)/i.test(url)) return url;
     if (/^[A-Za-z]:[/\\]/.test(url) || /^[^:?#]+:\d+(?::\d+|-\d+)?(?:#.*)?$/.test(url)) return url;
     return /^[a-z][a-z\d+.-]*:/i.test(url) ? "" : url;
-  }} components={{ pre: MarkdownPre, table: MarkdownTable, strong: ({ children }) => <strong>{children}</strong>, h1: ({ children }) => <h3>{children}</h3>, a: ({ children, href, node }) => {
+  }} components={{ span: MarkdownSpan, pre: MarkdownPre, table: MarkdownTable, strong: ({ children }) => <strong>{children}</strong>, h1: ({ children }) => <h3>{children}</h3>, a: ({ children, href, node }) => {
     if (!href) return <span>{children}</span>;
     const fileHref = node?.properties.dataFileHref;
     const target = typeof fileHref === 'string' ? fileHref : href;
@@ -202,5 +223,5 @@ export function Markdown({ content, onLinkClick, renderCode, renderTable }: {
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       if (onLinkClick(target, event) === true || localOnly) event.preventDefault();
     } : undefined}>{children}</a>;
-  } }}>{content}</Streamdown></markdownTableRenderer.Provider></markdownCodeRenderer.Provider>;
+  } }}>{content}</Streamdown></markdownTableRenderer.Provider></markdownCodeRenderer.Provider></markdownImageRenderer.Provider>;
 }

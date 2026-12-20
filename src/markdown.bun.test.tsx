@@ -1,6 +1,24 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Markdown } from "./ui";
+import { resolveModalSlot, matchesInlineSlot } from '../extension-slots';
+
+test('[FILES-104] project images resolve through the owner only',()=>{
+  const paths:string[]=[];
+  const html=renderToStaticMarkup(<Markdown content={'![ATLAS](docs/atlas-ui/overview.webp) ![web](https://example.org/p.png) ![net](//example.org/x)'}
+    renderImage={(src,alt)=>{paths.push(src);return <strong>{alt}</strong>}}/>);
+  expect(paths).toEqual(['docs/atlas-ui/overview.webp']);
+  expect(html).toContain('<strong>ATLAS</strong>');
+  expect(html).not.toContain('src="https:');
+});
+test('[FILES-103/105] handler modes and legacy preview coexistence',()=>{
+  const input={slot:'files.open',name:'Data.CSV',module:'table',id:'main',mode:'preview',mime:'text/csv'} as const;
+  expect(matchesInlineSlot({slot:'files.open',extensions:['.csv'],modes:['preview']},input)).toBe(true);
+  expect(matchesInlineSlot({slot:'files.open',extensions:['.csv'],modes:['edit']},input)).toBe(false);
+  const pages=['file-viewer','files'].map(module=>({module,id:'preview',match:{slot:'chat.file-preview' as const}}));
+  expect(resolveModalSlot(pages,'chat.file-preview')?.module).toBe('files');
+  expect(resolveModalSlot([...pages,{...pages[0]!,module:'third'}],'chat.file-preview')).toBeUndefined();
+});
 import type { MarkdownTableInput } from "../extension-slots";
 
 test("shared Markdown preserves headings, tasks, lists, code and safe inline formatting", () => {

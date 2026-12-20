@@ -26,8 +26,8 @@ const transcript = [
     conversationId: 'delegated', runId: 'child-run', pendingApproval: { id: 'approval', tool: 'fixture.write' },
   } },
 ];
-const fileViewer = join(root, '../chrona-module-file-viewer/dist');
-const filePage = { module: 'file-viewer', moduleId: 'file-viewer', id: 'preview', title: 'File preview', layout: 'document', surface: 'modal', match: { slot: 'chat.file-preview' }, revision: '1', hash: 'fixture', hasVendorJavascript: true, tools: [], keyed: [], props: {} };
+const fileViewer = join(root, '../chrona-module-files/dist');
+const filePage = { module: 'files', moduleId: 'files', id: 'preview', title: 'File preview', layout: 'document', surface: 'modal', match: { slot: 'chat.file-preview' }, revision: '1', hash: 'fixture', hasVendorJavascript: true, tools: [], keyed: [], props: {} };
 const mermaid = join(root, '../chrona-module-mermaid/dist');
 const diagram = 'graph TD\n  A[Start] --> B[Finish]';
 test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069] Chat preserves viewport, task and conversation behavior', async ({ page }, testInfo) => {
@@ -66,6 +66,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
   let historyGate: ReturnType<typeof Promise.withResolvers<void>> | undefined;
   const refreshStarted = Promise.withResolvers<void>();
   let historyReads = 0;
+  let windowCount = 105;
   let growing = 'First fragment';
   const growthReceipt = Promise.withResolvers<void>();
   let growthGate: ReturnType<typeof Promise.withResolvers<void>> | undefined;
@@ -104,7 +105,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       ? { id: String(i), role: 'assistant', at: '2026-01-01T00:01:00Z', run: { runId: 'run', providerId: 'pi', contextId: 'current', events: [
         { kind: 'usage', payload: { value: { ...usage, contextTokens: 42, contextWindow: 200 } } },
         { kind: 'usage', payload: { value: { ...usage, contextTokens: null, contextWindow: null } } },
-      ], transcript: [...transcript, { kind: 'text', text: `[Absolute path](/tmp/absolute.ts#L2) · [File URI](file:///tmp/source.ts#L3)\n\n${table}` }], ended: true } }
+      ], transcript: [...transcript, { kind: 'text', text: `[Absolute path](/tmp/absolute.ts#L2) · [File URI](file:///tmp/source.ts#L3)\n\n![ATLAS](docs/atlas-ui/overview.webp)\n\n${table}` }], ended: true } }
       : { id: String(i), role: 'user', at: '2026-01-01T00:00:00Z', text: `Message ${i}`, attachments: i === 48 ? [{ id: 'attachment', name: 'fixture.png' }] : [] }),
   };
   const backgroundConversation = () => ({ ...conversation,
@@ -151,7 +152,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     const path = new URL(request.url).pathname;
     if (path.startsWith('/runtime/') || path === '/style.css') return webAsset(request);
     if (path === '/api/web/pages/chat/main/source') return new Response(Bun.file(join(chat, 'ui.js')));
-    if (path === '/api/web/pages/chat/main/file') return new Response(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ZsAAAAASUVORK5CYII=', 'base64'), { headers: { 'content-type': 'image/png' } });
+    if (path === '/api/web/pages/chat/main/file' || path === '/api/web/file-preview/11111111-1111-4111-8111-111111111111') return new Response(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ZsAAAAASUVORK5CYII=', 'base64'), { headers: { 'content-type': 'image/png' } });
     if (path === '/api/web/pages/chat/main/style') {
       const css = await Bun.file(join(chat, 'ui.css')).text();
       return new Response(`@layer module-custom { @scope ([data-chrona-app="chat"][data-chrona-revision="1"]) { ${css} } }`, { headers: { 'content-type': 'text/css' } });
@@ -175,6 +176,11 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     if (path === '/api/web/file-preview' && request.method === 'POST') {
       const args = await request.json();
       if (args.action === 'stat') {
+        if (args.path === 'docs/atlas-ui/overview.webp') {
+          assert.equal(args.providerId,'pi');
+          assert.deepEqual(args.run,{id:'long',runId:'run'});
+          return Response.json({kind:'image',name:'overview.webp',path:'/work/docs/atlas-ui/overview.webp',url:'/api/web/file-preview/11111111-1111-4111-8111-111111111111'});
+        }
         previewedFile = args;
         return Response.json({ kind: 'text', path: args.path, name: args.path.split('/').at(-1), url: '/api/web/file-preview/fixture' });
       }
@@ -186,9 +192,9 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       if (asset === 'source' || asset === 'vendor-0.js') return new Response(Bun.file(join(mermaid, asset === 'source' ? 'page.js' : asset)));
       if (asset === 'style') return new Response(Bun.file(join(mermaid, 'page.css')));
     }
-    if (path.startsWith('/api/web/pages/file-viewer/preview/')) {
+    if (path.startsWith('/api/web/pages/files/preview/')) {
       const asset = path.split('/').at(-1);
-      if (asset === 'source' || asset === 'vendor-0.js') return new Response(Bun.file(join(fileViewer, asset === 'source' ? 'page.js' : asset)));
+      if (asset === 'source' || (asset && /^vendor-\d+\.js$/.test(asset))) return new Response(Bun.file(join(fileViewer, asset === 'source' ? 'page.js' : asset)));
     }
     if (path === '/api/web/bootstrap') return Response.json({ authenticated: true, authStatus: { authenticated: true, passwordSet: true }, pages: [registered], modules: [] });
     if (path === '/api/web/events') {
@@ -224,6 +230,15 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
         if (args.id === 'delegated' || args.id === 'orphan') return Response.json({ ...conversation, id: args.id, title: 'Verify child', messages: [],
           delegation: { parentConversationId: args.id === 'orphan' ? 'missing-parent' : 'long' } });
         if (args.id === 'missing-parent') return Response.json({ message: 'Conversation not found' }, { status: 404 });
+        if (args.id === 'window-test') {
+          if (args.detailSeq) return Response.json({ text: args.offset ? 'section two' : 'section one', next: args.offset ? null : 10 });
+          const end = args.afterSeq ? Math.min(windowCount, args.afterSeq + 50) : (args.beforeSeq ?? windowCount + 1) - 1;
+          const first = args.afterSeq ? args.afterSeq + 1 : Math.max(1, end - 49);
+          const versions = Array.from({ length: end - first + 1 }, (_, i) => String(first + i));
+          const known = new Set(args.known?.split(','));
+          return Response.json({ ...conversation, id: args.id, window: { first, total: windowCount, versions },
+            messages: versions.filter(token => !known.has(token)).map(id => ({ id, seq: Number(id), role: 'user', text: 'entry ' + id, abbreviated: id === '105' })) });
+        }
         if (args.id === 'growth') {
           growthReads++;
           await growthGate?.promise;
@@ -320,6 +335,35 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     }
     await page.setViewportSize({ width: 1440, height: 900 });
     {
+      // [CHAT-090] Updating the live tail must not replace the detached history window.
+      inlineMode = 'active';
+      const isolated = await page.context().browser()!.newPage();
+      isolated.setDefaultTimeout(6000);
+      rows.push({ id: 'window-test', title: 'Window', pinned: false, archived: false, updatedAt: '2025-12-31T00:00:00Z' });
+      try {
+        await isolated.goto(new URL('/chat?conversation=window-test&lang=en', server.url).href);
+        const entry = (n: number) => isolated.getByText('entry ' + n, { exact: true });
+        const click = (name: string) => isolated.getByRole('button', { name, exact: true }).click();
+        await entry(105).waitFor();
+        await click('Read full content in sections');
+        await isolated.getByText('section one').waitFor();
+        await click('Next section');
+        await isolated.getByText('section two').waitFor();
+        await click('Earlier messages');
+        await entry(55).waitFor();
+        const patch = isolated.waitForResponse(r => r.url().endsWith('/api/web/call') && !!r.request().postDataJSON()?.args?.known);
+        windowCount++;
+        publish('window-test');
+        assert.equal((await (await patch).json()).messages.length, 1);
+        assert.equal(await entry(106).count(), 0);
+        await click('Newer messages');
+        await entry(105).waitFor();
+        await click('Jump to latest message');
+        await entry(106).waitFor();
+        assert.equal(await entry(105).count(), 1);
+      } finally { await isolated.close(); rows.pop(); }
+    }
+    {
       inlineMode = 'active';
       rows.push({ id: 'growth', title: 'Growth', pinned: false, archived: false, updatedAt: '2025-12-31T00:00:00Z' });
       const growth = await page.context().newPage();
@@ -379,6 +423,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       inlineMode = 'inactive';
     }
     await page.goto(new URL('/chat?conversation=long&lang=en', server.url).href);
+    await page.waitForFunction(()=>Array.from(document.images).some(image=>image.alt==='ATLAS' && image.naturalWidth>0));
     const pane = page.locator('.chat-scroller .renderer-scroll-area:visible');
     const tab = (title: string) => page.locator(`.chat-tabs .chat-tab-select[title="${title}"]`);
     await pane.locator('article').first().waitFor();
@@ -389,7 +434,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       el.scrollTop = 500;
     });
     await pane.evaluate(el => { el.scrollTop = 520; });
-    await page.locator('button[title="Sidebar conversation 1"]').click({ modifiers: ['Control'] });
+    await page.getByRole('complementary', { name: 'Conversations' }).locator('button[title="Sidebar conversation 1"]').click({ modifiers: ['Control'] });
     await pane.locator('.chat-virtual-turn').first().waitFor();
     await pane.evaluate(el => { el.scrollTop = 4000; });
     const settledTop = () => pane.evaluate(async el => {
@@ -644,6 +689,10 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       await page.goto(new URL('/chat?new=1', server.url).href);
       await page.waitForSelector('.chat-welcome .chat-composer', { state: "visible" });
       await assertFits(`${width}×${height} welcome`);
+      // Each viewport checks the default disclosure, not the preceding viewport's explicit choice.
+      await page.evaluate(() => {
+        for (const key of Object.keys(sessionStorage)) if (key.startsWith('chrona.chat.tool-group.')) sessionStorage.removeItem(key);
+      });
       await page.goto(new URL('/chat?session=retired&conversation=long', server.url).href);
       await page.waitForFunction(() => document.querySelectorAll('.chat-thread article').length === 50);
       const hud = await page.$eval('.chat-composer .chat-provider-hud', node => node.textContent);

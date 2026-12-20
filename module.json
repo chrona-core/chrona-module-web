@@ -355,6 +355,11 @@
           "match": {
             "description": "apps.tab contributes a page tab at /apps?tab=<module>/<id> and requires surface page or omission.",
             "anyOf": [
+              { "type": "object", "properties": {
+                "slot": {"type":"string","enum":["files.open"]},
+                "extensions": {"type":"array","items":{"type":"string"}},
+                "modes": {"type":"array","items":{"type":"string","enum":["preview","edit"]}}
+              }, "required":["slot","extensions","modes"],"additionalProperties":false },
               { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.markdown-code"] }, "language": { "type": "string" } }, "required": ["slot", "language"], "additionalProperties": false },
               { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.tool-result"] }, "tool": { "type": "string" } }, "required": ["slot", "tool"], "additionalProperties": false },
               { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.commands"] }, "command": { "type": "string", "description": "2-41 lowercase letters, digits or hyphens, beginning with a letter" }, "conversationAction": { "type": "boolean" } }, "required": ["slot", "command"], "additionalProperties": false },

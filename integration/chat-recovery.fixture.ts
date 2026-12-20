@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
-import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { cp, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { createServerApp } from "../../Chrona/apps/server/src/app";
@@ -392,15 +392,15 @@ export async function createChatRecoveryInstance({ withNotify = false, mailCerti
   ] });
   await installTestModuleVersion(ports, backend, manifest);
   const webRoot = resolve(import.meta.dir, "..");
-  const fileViewer = await realpath(join(webRoot, "../chrona-module-file-viewer"));
+  const fileViewer = await realpath(join(webRoot, "../chrona-module-files"));
   const modules = new Map<string, { id: string; hash: string }>();
   const directories = [webRoot, await realpath(join(webRoot, "../chrona-module-chat")), fileViewer];
   if (withNotify || mailCertificate) directories.push(await realpath(join(webRoot, "../chrona-module-notify")));
   if (mailCertificate) directories.push(mailRoot);
   for (const directory of directories) {
     const manifest = moduleManifestSchema.parse(await Bun.file(join(directory, "module.json")).json());
-    const files = directory === fileViewer && !await Bun.file(join(directory, "chrona-material.json")).exists()
-      ? await fileViewerMaterial(directory) : await snapshotModuleMaterial(dirname(directory), basename(directory));
+    const files = await snapshotModuleMaterial(dirname(directory), basename(directory));
+
     const hash = await storeVersionMaterial(join(dataDir, "platform"), files);
     const { id } = await db.module.create({ data: { workspaceId, name: manifest.name, status: "active", activeHash: hash } });
     await db.moduleVersion.create({ data: { moduleId: id, hash, manifest, source: "user", status: "approved", intent: {}, report: {} } });
@@ -409,7 +409,7 @@ export async function createChatRecoveryInstance({ withNotify = false, mailCerti
   const config = join(dataDir, "platform", "data", modules.get("web")!.id);
   await mkdir(config, { recursive: true, mode: 0o700 });
   await writeFile(join(config, "web-host.json"), JSON.stringify({ apiKey: setupKey }), { mode: 0o600 });
-  const viewer = modules.get("file-viewer")!;
+  const viewer = modules.get("files")!;
   const activation = withNotify ? await recordModuleActivation(moduleContext(ports, workspaceId), db,
     { moduleId: viewer.id, hash: viewer.hash, previousHash: null }) : null;
   cleanup.defer(() => steward.stop());
@@ -462,7 +462,7 @@ export async function createChatRecoveryInstance({ withNotify = false, mailCerti
       return reconnect.resolve;
     },
     async registerViewerAction(definition: Record<string, unknown>) {
-      return callSync(ports, { ...kernelOrigin(workspaceId), caller: { kind: 'module', module: 'file-viewer', moduleId: viewer.id, hash: viewer.hash } },
+      return callSync(ports, { ...kernelOrigin(workspaceId), caller: { kind: 'module', module: 'files', moduleId: viewer.id, hash: viewer.hash } },
         { moduleId: modules.get('web')!.id, tool: 'page-set' }, definition);
     },
     async registerAsChat(definition: Record<string, unknown>) {
@@ -488,14 +488,4 @@ export async function createChatRecoveryInstance({ withNotify = false, mailCerti
       }
     },
     [Symbol.asyncDispose]: () => resources.disposeAsync() };
-}
-
-async function fileViewerMaterial(directory: string) {
-  // File Viewer can be built locally without a release record. Describe the unchanged built bytes for this instance.
-  const source = ["module.json", "index.ts"];
-  const artifacts = ["page.js", "page.css", "page.vendor.css", "vendor-0.js"].map(name => `dist/${name}`);
-  const files = await Promise.all([...source, ...artifacts].map(async path => ({ path, bytes: await readFile(join(directory, path)) })));
-  const record = { schema: 1, source, artifacts: files.slice(source.length).map(({ path, bytes }) => ({ path, sha256: createHash("sha256").update(bytes).digest("hex") })),
-    build: { commands: ["bun run build"], toolchain: "File Viewer checkout", target: "browser" } };
-  return [...files, { path: "chrona-material.json", bytes: Buffer.from(JSON.stringify(record)) }];
 }

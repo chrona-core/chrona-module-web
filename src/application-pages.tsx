@@ -54,7 +54,8 @@ export function WorkspaceSidebar({ panels: registered, workspaceFiles, pages, de
 }
 
 export function renderInlineSlot(pages: Page[] | undefined, input: InlineInput, fallback: ReactNode, deps: (page: Page) => Deps) {
-  const matches = pages?.filter(page => matchesInlineSlot(page.match, input)) ?? [];
+  const matches = pages?.filter(page => matchesInlineSlot(page.match, input) &&
+    (input.slot !== 'files.open' || (page.module === input.module && page.id === input.id))) ?? [];
   const render = (page: Page, unavailable: ReactNode) => <PageView key={pageKey(page)}
     page={{ ...page, props: { ...page.props, input } }} fallback={unavailable} deps={deps(page)} />;
   if (additiveInlineSlots.some(slot => slot === input.slot)) {

@@ -8,6 +8,8 @@
 
 需要分开交付 npm 依赖时，在 `package.json` 的 `chronaPageVendorJavascript` 中按导入路径列出所需导出，例如 `{ "some-package": ["default", "namedExport"] }`，可用 `["*"]` 导出模块的全部命名导出。直接依赖须由 `bun.lock` 锁定。构建时将包根目录传入 `vendorRoot`，把返回的 `vendorJavascript` 保存为 `dist/` 下对应的文件，并在 `page-set` 同时传入这些文件的内容。使用动态 `import()` 时，浏览器在执行导入后再请求对应依赖文件。依赖样式可通过 `vendorStyles` 构建，随 `vendorCss` 注册，并以 `chronaPageVendorStyles` 记录对应的包入口供 Author 校验。
 
+需要在多个 vendor 入口之间共享类身份（例如 CodeMirror）时，在 package.json 声明 `"chronaPageSharedChunks": true`。构建器生成的共享依赖也放在 vendorJavascript 中，一起登记。其他应用保持原来的单入口构建。
+
 在清单声明 `register: true`，用 `registrationKeys: { "web.page-set": ["main"] }` 列出必须存在的页面 ID，在可重复执行的 `register` 处理器中调用 `web.page-set`，声明 `id`、`title`、`layout: "document" | "workspace"`、所用的应用 `tools` 及构建结果。可附 `description`、`icon`、JSON `props` 和 `content: { tool }`。用可选的 `localizations: { en: { title, description }, "zh-CN": { title, description } }` 提供入口文案。Web 按当前语言逐字段选择，缺少的字段使用顶层 `title` 或 `description`。模块管理设置通过 owner `settings` 工具提供。构建器合并 CSS 并拒绝 `@import`，Web 在样式响应中统一加上 `module-custom` 层及应用和修订号作用域。CSS 使用组件类和语义 token。
 
 主页面的图标和双语入口文案可从应用自己的 `meta.json` 读取，字段约定见 [Author 开发说明](../chrona-module-author/DEVELOPMENT.md#应用展示元数据)。

@@ -1519,13 +1519,13 @@ test("[JOURNEY-005] [WEB-040] Today opens real approvals, diagnostics, notificat
   const { approval, conversation } = await instance.seedToday();
   await page.goto(`${instance.origin}/today`);
   const decision = () => page.getByRole("article").filter({ has: page.getByRole("heading", { name: approval.title, exact: true }) });
-  const problem = () => page.getByRole("article").filter({ has: page.getByRole("heading", { name: "file-viewer", exact: true }) });
+  const problem = () => page.getByRole("article").filter({ has: page.getByRole("heading", { name: "files", exact: true }) });
   const currentChat = () => page.getByRole("link", { name: /Continue the existing report/ });
   for (const viewport of viewports) {
     await page.setViewportSize(viewport);
     await expect(page.getByRole("heading", { name: "Today", exact: true })).toBeVisible();
     await expect(decision()).toBeVisible();
-    await expect(problem().getByRole("link")).toHaveAttribute("href", `/modules/${instance.modules.get("file-viewer")!.id}`);
+    await expect(problem().getByRole("link")).toHaveAttribute("href", `/modules/${instance.modules.get("files")!.id}`);
     await expect(page.getByRole("region", { name: "Recent notifications" }).getByText("Report delivered", { exact: true })).toBeVisible();
     await expect(currentChat()).toHaveAttribute("href", `/p/chat/main?conversation=${conversation.id}`);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
@@ -1579,7 +1579,7 @@ test("[WEB-025] [WEB-033] Web keeps a registered file transfer private while ser
   expect(download.ok()).toBe(true);
   expect(await download.body()).toEqual(bytes);
   const wrongOwner = new URLSearchParams(query);
-  wrongOwner.set("ref", `file-viewer/${asset!.id}`);
+  wrongOwner.set("ref", `files/${asset!.id}`);
   expect((await page.request.get(`${file}?${wrongOwner}`)).status()).toBe(400);
   const stale = new URLSearchParams(query);
   stale.set("revision", "stale");
@@ -1615,8 +1615,8 @@ for (const viewport of viewports) {
       await button(page, "Sign in").click();
       expect((await events).headers()["content-type"]).toContain("text/event-stream");
       const chat = await registration("chat", "main");
-      const viewer = await registration("file-viewer", "preview");
-      for (const [name, id, pageRegistration] of [["chat", "main", chat], ["file-viewer", "preview", viewer]] as const) {
+      const viewer = await registration("files", "preview");
+      for (const [name, id, pageRegistration] of [["chat", "main", chat], ["files", "preview", viewer]] as const) {
         const module = instance.modules.get(name)!;
         expect(pageRegistration).toMatchObject({ module: name, id, moduleId: module.id, hash: module.hash });
       }

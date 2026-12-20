@@ -11,7 +11,7 @@ type Registration = { module: string; moduleId: string; id: string; hash: string
 const pages = [
   { module: "mermaid", id: "markdown", surface: "inline", match: { slot: "chat.markdown-code", language: "mermaid" } },
   { module: "mermaid", id: "tool-result", surface: "inline", match: { slot: "chat.tool-result", tool: "m_mermaid_preview" } },
-  { module: "file-viewer", id: "preview", surface: "modal", match: { slot: "chat.file-preview" } },
+  { module: "files", id: "preview", surface: "modal", match: { slot: "chat.file-preview" } },
 ] as const;
 
 async function readJson<T = unknown>(response: APIResponse): Promise<T> {
@@ -22,7 +22,7 @@ async function readJson<T = unknown>(response: APIResponse): Promise<T> {
 
 const resourcePath = ({ module, id, revision }: Registration) => `/pages/${module}/${id}/${encodeURIComponent(revision)}/source`;
 
-test("[WEB-026] [HOST-042] I11 opens, restarts and upgrades registered Mermaid and File Viewer applications", async ({ page }) => {
+test("[WEB-026] [HOST-042] I11 opens, restarts and upgrades registered Mermaid and Files applications", async ({ page }) => {
   test.skip(process.platform === "win32", "The shared CLI fixture uses POSIX signals and an offline Bun launcher");
   test.setTimeout(180_000);
   const instance = await createToolAppsInstance();
@@ -72,14 +72,14 @@ test("[WEB-026] [HOST-042] I11 opens, restarts and upgrades registered Mermaid a
   };
   const inventory = async (active: Module[]) => {
     const registered: Registration[] = [];
-    expect((await get<Registration[]>("/pages")).filter(row => row.module === "mermaid" || row.module === "file-viewer")).toEqual([]);
+    expect((await get<Registration[]>("/pages")).filter(row => row.module === "mermaid" || (row.module === "files" && row.id === "preview"))).toEqual([]);
     for (const surface of ["inline", "modal"]) {
       const expected = pages.filter(row => row.surface === surface).map(row => {
         const module = active.find(module => module.name === row.module)!;
         return expect.objectContaining({ ...row, moduleId: module.id, hash: module.activeHash, revision: expect.any(String), hasVendorJavascript: true });
       });
       const registrations = async () => (await get<Registration[]>(`/pages?surface=${surface}`))
-        .filter(row => row.module === "mermaid" || row.module === "file-viewer").sort((a, b) => a.id.localeCompare(b.id));
+        .filter(row => row.module === "mermaid" || (row.module === "files" && row.id === "preview")).sort((a, b) => a.id.localeCompare(b.id));
       await expect.poll(registrations, { timeout: 15_000 }).toEqual(expected);
       registered.push(...await registrations());
     }
@@ -105,9 +105,9 @@ test("[WEB-026] [HOST-042] I11 opens, restarts and upgrades registered Mermaid a
       await start();
       await stop();
       const releases = await catalog();
-      expect(releases.map(release => release.name).sort()).toEqual(["chat", "example-notes", "file-viewer", "mermaid", instance.providerName, "web"].sort());
+      expect(releases.map(release => release.name).sort()).toEqual(["chat", "example-notes", "files", "mermaid", instance.providerName, "web"].sort());
       const installed = [];
-      for (const name of ["web", "chat", instance.providerName, "mermaid", "file-viewer"]) {
+      for (const name of ["web", "chat", instance.providerName, "mermaid", "files"]) {
         const release = releases.find(release => release.name === name);
         expect(release, `Installable release for ${name}: ${release?.error ?? "no catalog error"}`).toMatchObject({ available: true, releaseHash: expect.stringMatching(/^[a-f0-9]{64}$/) });
         const hash = release?.releaseHash;
@@ -198,7 +198,7 @@ test("[WEB-026] [HOST-042] I11 opens, restarts and upgrades registered Mermaid a
           expect(metadata.status()).toBe(200);
           expect(await metadata.json()).toMatchObject({ kind: "text", url: expect.stringMatching(/^\/api\/web\/file-preview\/[a-f0-9-]+$/) });
           for (const line of contents.trim().split("\n")) await expect(report.getByText(line, { exact: true })).toBeVisible();
-          await expect(report.getByRole("button", { name: marker("file-viewer"), exact: true })).toBeVisible();
+          await expect(report.getByRole("button", { name: marker("files"), exact: true })).toBeVisible();
           await noOverflow();
           await closePreview();
 
@@ -211,18 +211,18 @@ test("[WEB-026] [HOST-042] I11 opens, restarts and upgrades registered Mermaid a
           expect(await empty.text()).toBe("");
           await expect(directory.locator("pre code")).toHaveCount(1);
           await expect(directory.locator("pre code")).toHaveText("");
-          await directory.getByRole("button", { name: "返回", exact: true }).click();
+          await directory.getByRole("button", { name: "Back", exact: true }).click();
           await entry("raw.bin").click();
-          await expect(directory.getByText("此文件类型暂不支持预览。", { exact: true })).toBeVisible();
+          await expect(directory.getByText("Preview unavailable for this file type.", { exact: true })).toBeVisible();
           await noOverflow();
           await closePreview();
 
           const missingPath = join(instance.project, "recover.txt");
           try {
             const missing = await openPreview("Open missing file", "recover.txt");
-            await expect(missing.getByRole("alert")).toContainText("执行节点找不到该文件或目录。");
+            await expect(missing.getByRole("alert")).toContainText("File or folder not found on this host.");
             await writeFile(missingPath, "Recovered local file");
-            await missing.getByRole("button", { name: "重试", exact: true }).click();
+            await missing.getByRole("button", { name: "Retry", exact: true }).click();
             await expect(missing.getByText("Recovered local file", { exact: true })).toBeVisible();
             await expect(missing.getByRole("alert")).toHaveCount(0);
             await noOverflow();
@@ -246,33 +246,32 @@ test("[WEB-026] [HOST-042] I11 opens, restarts and upgrades registered Mermaid a
     };
     await checkBrowser(false);
 
-    await test.step("Restart the host and serve the same page revisions before starting either app", async () => {
+    await test.step("Restart the host and serve the same revisions without starting extra processes", async () => {
       await stop();
       await start();
       await expect.poll(async () => (await instance.get("/api/web/auth/status")).status, { timeout: 15_000 }).toBe(200);
       expect(await inventory(active)).toEqual(original);
       await revisions(original);
-      const runtime = async (name: string) => {
-        const app = (await get<Array<Module & { health: { runtime: unknown } }>>("/modules")).find(module => module.name === name);
-        return app?.health.runtime;
-      };
-      expect(await runtime("file-viewer")).toEqual({ state: "idle", pid: null });
-      expect(await runtime("mermaid")).toEqual({ state: "idle", pid: null });
+      const status = async () => (await get<Array<Module & {health:{registration?:{state:string};runtime:unknown}}>>('/modules'))
+        .filter(m=>m.name==='files'||m.name==='mermaid').sort((a,b)=>a.name.localeCompare(b.name));
+      // Both apps refresh their registration on startup. Opening static resources must not start another process.
+      await expect.poll(async()=> (await status()).map(m=>m.health.registration?.state),{timeout:15000}).toEqual(['ready','ready']);
+      const runtimes = async () => (await status()).map(m=>m.health.runtime);
+      const beforePreview = await runtimes();
       await page.goto(conversationUrl);
       await expect(thread.getByRole("img", { name: "Mermaid diagram" })).toBeVisible();
       const preview = await openPreview("Open report", "report.txt");
       await expect(preview.getByText("Read this line", { exact: true })).toBeVisible();
       await closePreview();
-      expect(await runtime("file-viewer")).toEqual({ state: "idle", pid: null });
-      expect(await runtime("mermaid")).toEqual({ state: "idle", pid: null });
+      expect(await runtimes()).toEqual(beforePreview);
       expect(await readJson(await previewTool(toolDiagram))).toEqual({ source: toolDiagram });
-      expect(await runtime("mermaid")).toEqual({ state: "running", pid: expect.any(Number) });
+      expect((await runtimes())[1]).toEqual({ state: "running", pid: expect.any(Number) });
     });
 
     const upgraded = await test.step("Update both native releases and bind the same routes to the new revisions", async () => {
       await stop();
       const versions = [];
-      for (const name of ["mermaid", "file-viewer"] as const) {
+      for (const name of ["mermaid", "files"] as const) {
         const previous = active.find(module => module.name === name)!;
         const hash = await instance.stageUpgrade(name);
         expect(hash).not.toBe(previous.activeHash);

@@ -32,6 +32,7 @@ export type ModuleHost = {
   chatActions?: readonly import("../extension-slots").ChatAction[];
   offerDraftText?: (text: string) => void;
   renderSidebar?: (options: import("../extension-slots").SidebarOptions) => ReactNode;
+  fileHandlers?: import("../extension-slots").FileHandler[];
   renderInline?: (input: InlineInput, fallback: ReactNode) => ReactNode;
 };
 export const ModuleHostContext = createContext<ModuleHost | null>(null);

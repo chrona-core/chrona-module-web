@@ -48,6 +48,7 @@
     "integration/draft-action.fixture.tsx",
     "integration/external-isolation-gated-write.browser-test.ts",
     "integration/external-isolation-gated-write.fixture.ts",
+    "integration/files-unified.browser-test.ts",
     "integration/files-workspace.browser-test.ts",
     "integration/initial-installation.browser-test.ts",
     "integration/initial-installation.fixture.ts",
@@ -203,7 +204,7 @@
   "artifacts": [
     {
       "path": "sdk/build-page.js",
-      "sha256": "c81c65e8e8437013259ad100bc78f306e95596b64a4145496000816f73057c25",
+      "sha256": "5793c8de35b15602e83cf6f73725842cc4ccfae47050083e2e3eb9aba6730163",
       "executable": false
     },
     {
@@ -213,22 +214,7 @@
     },
     {
       "path": "web-runtime.js",
-      "sha256": "021635f27bea71a09163c36a1373c16cfcc267aded62d1f4e20cbb47e993aedc",
-      "executable": false
-    },
-    {
-      "path": "runtime/chunk-16vk53a2.js",
-      "sha256": "2b45b9f0494eeb59ac99aa33a58176485009f5c452bcb10866efb4bbce655ada",
-      "executable": false
-    },
-    {
-      "path": "runtime/chunk-1j41ns57.js",
-      "sha256": "b2980c08790f2b2cd78f985b0cf43d3025945563a20684aadd7889a6b79c1a11",
-      "executable": false
-    },
-    {
-      "path": "runtime/chunk-2e51r3ey.js",
-      "sha256": "5ec9c8e48a3d9181e374f713e66d2927d893037aab595fcfac194d8e94d873eb",
+      "sha256": "c9885cd17b3dc7813bc8701f210b6ecf17a1cfb8bc1350f58ab75fb97ae83e34",
       "executable": false
     },
     {
@@ -252,6 +238,16 @@
       "executable": false
     },
     {
+      "path": "runtime/chunk-88v0qw4k.js",
+      "sha256": "b33e163fd1e7e3d60d009c95fa2ae0c41514fb82ca01db808091aa0c830d6b30",
+      "executable": false
+    },
+    {
+      "path": "runtime/chunk-br823rac.js",
+      "sha256": "1c33e04154a5d49c65922ca0f30c9fd173e0d090b58040438905270b00e851ea",
+      "executable": false
+    },
+    {
       "path": "runtime/chunk-f18266wc.js",
       "sha256": "5fc10280a80815cbdd4374003ff5918802067e629c743f87e4b2705c93eca443",
       "executable": false
@@ -272,6 +268,11 @@
       "executable": false
     },
     {
+      "path": "runtime/chunk-qzfchabx.js",
+      "sha256": "b69e6f9b41ac6b915b60e59c3fe740fea7e178de0b6601acf8034ab8ae8f8dd4",
+      "executable": false
+    },
+    {
       "path": "runtime/icons.js",
       "sha256": "3c23ac2cc4df40588dc78ed0c1af35c88d867923ab71bb566f29c4e6a428d895",
       "executable": false
@@ -283,7 +284,7 @@
     },
     {
       "path": "runtime/main.js",
-      "sha256": "36fcc2a775ad573872fb17ea73f16be5cb640d223a54b40573069b610db8cc5c",
+      "sha256": "227225e4a3fe1afa4b693877dd9807bc9ab38ad8c6e312f678beb872bf61b792",
       "executable": false
     },
     {
@@ -308,7 +309,7 @@
     },
     {
       "path": "runtime/web-ui.js",
-      "sha256": "43744565c9111bc9a4ddf00060df65403a1e041ca8599e94a993b2ed83eb85b5",
+      "sha256": "80ebb2134e2fc0d08195ae122dbcc533a6783fdf1e05fb4931160b6cbaf09f92",
       "executable": false
     }
   ],

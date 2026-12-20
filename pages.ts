@@ -16,6 +16,8 @@ export type PageTool = { readOnly?: boolean; inputSchema: Schema; moduleId: stri
 export type Deps = { dataDir: string; moduleDir?: string; modules: () => Promise<ModuleState[]>; tools: (module: string) => Promise<Map<string, PageTool>>; toolInventory?: () => Promise<(PageTool & { target: string | { moduleId: string; tool: string }; label?: string })[]>; now?: () => Date };
 const slug = z.string().regex(/^[a-z][a-z0-9-]{0,40}$/);
 const pageMatch = z.discriminatedUnion("slot", [
+  z.object({ slot: z.literal('files.open'), extensions: z.array(z.string().regex(/^\.[a-z0-9_+-]{1,64}$/)).min(1).max(128),
+    modes: z.array(z.enum(['preview', 'edit'])).min(1).max(2) }).strict(),
   z.object({ slot: z.literal("chat.commands"), command: slug, conversationAction: z.boolean().optional() }).strict(),
   z.object({ slot: z.literal("chat.conversation-actions") }).strict(),
   z.object({ slot: z.literal("chat.markdown-code"), language: z.string().regex(/^[a-z0-9_+-]{1,64}$/) }).strict(),
@@ -302,7 +304,7 @@ export async function describeCatalog(options: { sdk?: boolean; moduleDir?: stri
     "To report one degraded capability for ten minutes, declare web.publish and send topic app.health with payload {state:'degraded', capability:'sync', reason:'disconnected'}. Use a lowercase slug and reason unconfigured, disconnected, unavailable or failed. Clear with {state:'clear'}. Reporting does not change kernel policy.",
     "Use useModuleRoute for standalone subroutes and useModuleTranslation for a module dictionary. Declare transfer: { tool } to upload and read module files via the authenticated page endpoint.",
     "Register Chat actions as surface:modal with match {slot:'chat.commands',command:'weekly',conversationAction:true} or {slot:'chat.conversation-actions'}. The action may offer plain text for user review with host.offerDraftText.",
-    "Use surface:modal with match.slot chat.file-preview for the Chat file preview. Use surface:inline for Chat Markdown code, tool results, Markdown tables, composer footer, turn footer, model output footer and floating actions. See docs/web-executable-components.md for exact slot IDs, payloads and fallback behavior.",
+    "Use surface:inline with match.slot files.open, extensions (lowercase dot suffixes) and modes (preview or edit) for selectable file handlers. Use surface:modal with match.slot chat.file-preview for the Chat file preview. Use surface:inline for Chat Markdown code, tool results, Markdown tables, composer footer, turn footer, model output footer and floating actions. See docs/web-executable-components.md for exact slot IDs, payloads and fallback behavior.",
   ] };
   if (!options.sdk) return base;
   const root = options.moduleDir ?? import.meta.dirname;

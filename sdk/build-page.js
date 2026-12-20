@@ -36,7 +36,7 @@ async function buildChronaVendorJavascript(root, imports) {
     return {};
   if (!await Bun.file(join(root, "bun.lock")).exists())
     throw new Error("Vendor JavaScript requires bun.lock");
-  const { dependencies, devDependencies } = await Bun.file(join(root, "package.json")).json();
+  const { dependencies, devDependencies, chronaPageSharedChunks } = await Bun.file(join(root, "package.json")).json();
   const dependencyRoot = join(await realpath(root), "node_modules") + "/";
   const files = {};
   for (const [index, [specifier, names]] of entries.entries()) {
@@ -51,11 +51,23 @@ async function buildChronaVendorJavascript(root, imports) {
     const binding = names[0] === "*" ? "*" : `{ ${names.join(", ")} }`;
     files[join(root, vendorEntry(index))] = `export ${binding} from ${JSON.stringify(specifier)};`;
   }
-  const result = await Bun.build({ ...browserBuild, entrypoints: Object.keys(files), files, root, naming: { entry: "[name].js" } });
-  if (!result.success || result.outputs.length !== entries.length || result.outputs.some((output) => output.kind !== "entry-point" || !javascriptLoaders.has(output.loader))) {
-    throw new Error("Vendor JavaScript must build to one browser module per dependency entry");
+  const result = await Bun.build({
+    ...browserBuild,
+    entrypoints: Object.keys(files),
+    files,
+    root,
+    splitting: chronaPageSharedChunks === true && entries.length > 1,
+    naming: { entry: "[name].js", chunk: "chunk-[hash].js" }
+  });
+  if (!result.success || result.outputs.some((output) => !["entry-point", "chunk"].includes(output.kind) || !javascriptLoaders.has(output.loader))) {
+    throw new AggregateError(result.logs, "Vendor JavaScript must build to browser modules");
   }
-  return Object.fromEntries(await Promise.all(result.outputs.map(async (output) => [basename(output.path), await output.text()])));
+  const names = new Map(result.outputs.filter((o) => o.kind === "chunk").map((o) => basename(o.path)).sort().map((name, index) => [name, vendorEntry(entries.length + index)]));
+  return Object.fromEntries(await Promise.all(result.outputs.map(async (output) => {
+    const name = basename(output.path);
+    const source = (await output.text()).replace(/"\.\/(chunk-[\w-]+\.js)"/g, (original, chunk) => names.has(chunk) ? JSON.stringify("./" + names.get(chunk)) : original);
+    return [names.get(name) ?? name, source];
+  })));
 }
 async function buildChronaPage({ entry, module, css, vendorStyles = [], vendorRoot }) {
   if (!/^[a-z][a-z0-9-]{0,40}$/.test(module))

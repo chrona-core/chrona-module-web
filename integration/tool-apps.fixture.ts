@@ -20,7 +20,7 @@ export const providerId = "i11-synthetic";
 
 export const applications = {
   mermaid: { entry: "page.tsx", before: "Source", after: "Diagram source", marker: "'Source'" },
-  "file-viewer": { entry: "src/page.tsx", before: "复制路径", after: "复制文件路径", marker: ">复制路径</Button>" },
+  "files": { entry: "preview.tsx", before: "Copy path", after: "Copy file path", marker: "'Copy path'" },
 } as const;
 export type ToolApp = keyof typeof applications;
 
@@ -39,7 +39,7 @@ async function buildRelease(directory: string, name: ToolApp) {
   const build = Bun.spawn([process.execPath, "--no-env-file", "run", "build"], { cwd: directory, stdout: "pipe", stderr: "pipe", timeout: 45_000 });
   const [code, stdout, stderr] = await Promise.all([build.exited, new Response(build.stdout).text(), new Response(build.stderr).text()]);
   assert.equal(code, 0, `${name} build failed:\n${stdout}\n${stderr}`);
-  if (name === "file-viewer") {
+  if (name === "files") {
     const { source, artifacts } = await applicationMaterial(name);
     await material(directory, source, artifacts.map(({ path }) => path));
   }
@@ -61,6 +61,7 @@ async function copyApplication(root: string, name: ToolApp) {
   await mkdir(dirname(sdk), { recursive: true });
   await rm(sdk, { recursive: true, force: true });
   await symlink(resolve(import.meta.dir, "../sdk"), sdk, "dir");
+  if (name === 'files') await copyFile(join(source,'chrona-material.json'),join(target,'chrona-material.json'));
   await buildRelease(target, name);
   return target;
 }
@@ -123,8 +124,8 @@ export async function createToolAppsInstance() {
       ...instance, reports, project, providerName: testProviderManifest.name,
       async prepare() {
         const mermaid = await copyApplication(instance.root, "mermaid");
-        const viewer = await copyApplication(instance.root, "file-viewer");
-        await instance.prepareReleases({ mermaid, "file-viewer": viewer, chat: applicationRoot("chat"), [testProviderManifest.name]: provider });
+        const viewer = await copyApplication(instance.root, "files");
+        await instance.prepareReleases({ mermaid, "files": viewer, chat: applicationRoot("chat"), [testProviderManifest.name]: provider });
       },
       async stageUpgrade(name: ToolApp) {
         const directory = join(instance.root, name);

@@ -43,23 +43,14 @@ const moduleRoot = (name: string) => resolve(webRoot, `../chrona-module-${name}`
 export const sha256 = (value: Uint8Array | string) => createHash("sha256").update(value).digest("hex");
 
 async function releaseFiles(directory: string) {
-  if (basename(directory) !== "chrona-module-file-viewer" || await Bun.file(join(directory, "chrona-material.json")).exists()) {
-    // Parallel browser work can change checkout directory metadata during an otherwise valid read.
-    for (let attempt = 0; ; attempt++) {
-      try { return await snapshotModuleMaterial(dirname(directory), basename(directory)); }
-      catch (error) {
-        if (attempt === 2 || !(error instanceof Error) || error.message !== "Module material changed during snapshot") throw error;
-        await Bun.sleep(100 * (attempt + 1));
-      }
+  // Parallel browser work can change checkout directory metadata during an otherwise valid read.
+  for (let attempt = 0; ; attempt++) {
+    try { return await snapshotModuleMaterial(dirname(directory), basename(directory)); }
+    catch (error) {
+      if (attempt === 2 || !(error instanceof Error) || error.message !== "Module material changed during snapshot") throw error;
+      await Bun.sleep(100 * (attempt + 1));
     }
   }
-  // Some checkouts contain a local File Viewer build without its release record.
-  const source = ["module.json", "index.ts"];
-  const artifacts = ["page.js", "page.css", "page.vendor.css", "vendor-0.js"].map(name => `dist/${name}`);
-  const files = await Promise.all([...source, ...artifacts].map(async path => ({ path, bytes: await readFile(join(directory, path)) })));
-  const record = { schema: 1, source, artifacts: files.slice(source.length).map(({ path, bytes }) => ({ path, sha256: sha256(bytes) })),
-    build: { commands: ["bun run build"], toolchain: "Bun", target: "browser" } };
-  return [...files, { path: "chrona-material.json", bytes: Buffer.from(JSON.stringify(record)) }];
 }
 
 async function fixtureProvider(root: string, { reply, dropToolReplyKey }: Options) {

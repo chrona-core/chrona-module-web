@@ -48,6 +48,7 @@ await chrona.call({ moduleId: chrona.dependencies.web, tool: 'page-set' }, {
 | `modal` | `{ slot: "chat.commands", command: "weekly", conversationAction: true }` | 输入 `/weekly` 选择，`conversationAction` 可省略，开启后也显示在会话操作菜单 |
 | `modal` | `{ slot: "chat.conversation-actions" }` | 仅在会话操作菜单中展示，目标可以是侧栏中未选中的会话 |
 | `modal` | `{ slot: "chat.file-preview" }` | `host.props` 中的 `path`、`name?`、`providerId?`、`baseDir?`、`run?: { id, runId }`、`startLine?`、`endLine?` |
+| `inline` | `{ slot: "files.open", extensions: [".csv"], modes: ["preview", "edit"] }` | Files 按页面选择，host.props.input 提供 name、mime、mode、可用的 url 或 text。编辑模式通过 onChange(text) 更新草稿。仅可信应用，见统一文件契约 FILES-103。 |
 | `inline` | `{ slot: "chat.markdown-code", language: "mermaid" }` | `host.props.input` 中的 `slot`、`language`、`source` |
 | `inline` | `{ slot: "chat.tool-result", tool: "m_example_read" }` | `slot`、`tool`、`callId?`、`text`、`error`，工具名匹配执行记录中的完整值 |
 | `inline` | `{ slot: "chat.markdown-table" }` | `MarkdownTableInput` 的 `slot`、`headers`、`rows` 和 `alignments`，单元格为纯文本，未指定的对齐方式为 `null` |
@@ -56,7 +57,7 @@ await chrona.call({ moduleId: chrona.dependencies.web, tool: 'page-set' }, {
 | `inline` | `{ slot: "chat.model-output-footer" }` | `slot`、`conversationId?`、`runId`、`outputId`、`text`，`text` 是该次输出的正文 |
 | `inline` | `{ slot: "chat.floating-actions" }` | `slot`、`conversationId?` |
 
-Chat 通过 `useModuleModal().openModalSlot?.({ slot: "chat.file-preview", props, title, size: "xl" })` 打开预览。`file-viewer` 使用相同的普通弹窗登记并加上文件预览匹配条件。预览与其 HTTP 路由都要求唯一的活动匹配项。弹窗组件缺失、冲突或加载失败时，弹窗提供复制路径操作。通用 `openModal({ module, id, ... })` 继续按显式目标打开弹窗。
+Chat 通过 `useModuleModal().openModalSlot?.({ slot: "chat.file-preview", props, title, size: "xl" })` 打开预览。统一 Files 登记 preview 弹窗。迁移期间仅有 files/preview 与旧 file-viewer/preview 同时注册时选择前者。其他情况下预览与 HTTP 路由都要求唯一的活动匹配项。弹窗组件缺失、冲突或加载失败时，弹窗提供复制路径操作。通用 `openModal({ module, id, ... })` 继续按显式目标打开弹窗。
 
 代码、工具结果和表格通过 `<InlineRenderer input={input} fallback={fallback} />` 渲染唯一匹配项。表格通过 `Markdown` 的 `renderTable(input, fallback)` 回调传入 `InlineRenderer`，每张表独立调用。没有唯一匹配项或制品加载失败时，继续渲染原内容，表格保留 `<table>`、`<thead>`、`<tbody>` 和 `<th>`。
 

@@ -89,7 +89,7 @@ test("[JOURNEY-001] [JOURNEY-010] research, reopen, and revise one saved artifac
   const third = `${second}Ticket price still needs verification.\n`;
   let reportPath: string;
   const unknownKey = "research-ticket-price";
-  await using instance = await createJourneyInstance({ releases: ["files", "file-viewer"], dropToolReplyKey: unknownKey, async reply(request, invoke) {
+  await using instance = await createJourneyInstance({ releases: ["files"], dropToolReplyKey: unknownKey, async reply(request, invoke) {
     const write = (content: string, key = "report") => invoke("m_files_write", { path: reportName, content }, key);
     const openReport = (label: string) => `\n\n [${label}](${reportPath})`;
     if (request.prompt === research) {

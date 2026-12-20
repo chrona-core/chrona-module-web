@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+
 import { appendFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -28,15 +28,7 @@ const root = resolve(import.meta.dir, '../..');
 const fileName = 'evidence.md';
 const asText = { type: 'string' } as const;
 
-async function viewerMaterial() {
-  const source = ['module.json', 'index.ts'];
-  const paths = ['page.js', 'page.css', 'page.vendor.css', 'vendor-0.js'].map(name => `dist/${name}`);
-  const files = await Promise.all([...source, ...paths].map(async path => ({ path, bytes: await readFile(join(root, 'chrona-module-file-viewer', path)) })));
-  return [...files, { path: 'chrona-material.json', bytes: Buffer.from(JSON.stringify({ schema: 1, source,
-    artifacts: files.slice(source.length).map(({ path, bytes }) => ({ path, sha256: createHash('sha256').update(bytes).digest('hex') })),
-    build: { commands: ['bun run build'], toolchain: 'File Viewer checkout', target: 'browser' },
-  })) }];
-}
+
 
 export async function externalIsolationFixture(certificate: string, beacon: string) {
   await using cleanup = new AsyncDisposableStack();
@@ -147,8 +139,8 @@ chrona.call = async (target, args, options) => {
       properties: { query: asText, args: { type: 'object', properties: {}, additionalProperties: true }, version: { type: 'number' }, providerId: asText, operationId: asText, configurationRevision: asText } }, output: {} },
   ] }));
   const modules = new Map<string, { id: string; hash: string; manifest: ReturnType<typeof moduleManifestSchema.parse> }>();
-  for (const name of ['web', 'chat', 'notify', 'mail', 'file-viewer', 'mermaid', 'mcp']) {
-    const files = name === 'file-viewer' ? await viewerMaterial() : await snapshotModuleMaterial(root, `chrona-module-${name}`);
+  for (const name of ['web', 'chat', 'notify', 'mail', 'files', 'mermaid', 'mcp']) {
+    const files = await snapshotModuleMaterial(root, `chrona-module-${name}`);
     if (name === 'mcp' && !files.some(file => file.path === 'authentication.ts')) {
       const metadata = files.find(file => file.path === 'chrona-material.json')!;
       const record = JSON.parse(Buffer.from(metadata.bytes).toString());

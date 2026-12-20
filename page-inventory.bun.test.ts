@@ -28,6 +28,19 @@ async function fixture(register = true) {
   return { dataDir, modules, state, deps, pages };
 }
 
+test('[FILES-103] selectable handlers share a suffix and disappear on deactivation', async () => {
+  const {pages,modules}=await fixture(false);
+  const match={slot:'files.open',extensions:['.csv'],modes:['preview','edit']};
+  for (const {name:module,id:moduleId} of modules) {
+    const caller={kind:'module',module,moduleId,hash:'approved'};
+    await pages.tool('page-set',{...input,surface:'inline',match},caller);
+    await expect(pages.tool('page-set',{...input,surface:'inline',match:{...match,extensions:['*']}},caller)).rejects.toThrow();
+  }
+  expect(await pages.list(true,'inline','files.open')).toHaveLength(2);
+  modules[0]!.status='paused';
+  expect(await pages.list(true,'inline','files.open')).toMatchObject([{module:'beta',match}]);
+});
+
 test("[WEB-026] inline registration requires a slot match and follows the active version", async () => {
   const f = await fixture(false);
   const caller = { kind: "module", module: "alpha", moduleId: "alpha-id", hash: "approved" };

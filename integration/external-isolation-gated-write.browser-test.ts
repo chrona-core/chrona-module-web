@@ -91,7 +91,7 @@ test('[JOURNEY-017] isolated read-only previews and single-use writes through We
     await expect(mermaid.locator('pre')).toContainText(`${external}/diagram`);
     await thread.getByRole('link', { name: 'Open evidence', exact: true }).click();
     const file = page.getByRole('dialog', { name: 'evidence.md' });
-    await file.getByRole('button', { name: '源码', exact: true }).click();
+    await file.getByRole('button', { name: 'Source', exact: true }).click();
     await expect(file.locator('pre')).toContainText(`${external}/file`);
     await file.getByRole('button', { name: 'Markdown', exact: true }).click();
     await expect(file.getByRole('heading', { name: reportTitle })).toBeVisible();

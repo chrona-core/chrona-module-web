@@ -262,7 +262,11 @@ function App() {
         }];
       }).sort((a, b) => a.module.localeCompare(b.module, 'en') || a.key.localeCompare(b.key, 'en')),
       openModalSlot: request => setModal({ origin: pageInstance, request }),
-      renderInline: (input, fallback) => renderInlineSlot(inlinePages, input, fallback, page => registeredDeps(page, request, navigate)),
+    }),
+    ...((activePage.module === 'files' || activePage.module === 'chat') && {
+      fileHandlers: inlinePages?.flatMap(page => page.match?.slot === 'files.open' ? [{ ...page.match,
+        module: page.module, id: page.id, title: localizePage(page, locale).title }] : []),
+      renderInline: (input, fallback) => activePage.module === 'files' && input.slot !== 'files.open' ? fallback : renderInlineSlot(inlinePages, input, fallback, page => registeredDeps(page, request, navigate)),
     }),
   } : null, [activePage, pageInstance, selected, pageRoot, location, inlinePages, modalPages, locale, sidebars, pages]);
   const launchers = home && pages.filter(page => !page.match).map(page => {
@@ -299,7 +303,7 @@ function App() {
     {maintenance && <div role="status" className="kernel-maintenance">{t("内核正在更新，恢复后将自动重连。请保留此页面。")}</div>}
     <AppShell authenticated={authenticated} path={path} pageTitle={selected?.title} pageActions={activePage && <SystemProviders host={host}><WorkPageSettings key={pageLocation(activePage)} page={activePage} open={pageInstance !== undefined && settingsLocation === pageInstance} setOpen={open => setSettingsLocation(open ? pageInstance : undefined)} /></SystemProviders>} layout={selected?.layout ?? "document"} navigationPages={pages.filter(page => page.match?.slot !== "apps.home")} links={links} logout={async () => { try { await host.auth!("/logout", { method: "POST", body: {} }); } catch (error) { log("logout_failed", error); } }}>{content}{activeModal && <ModuleModalOverlay request={activeModal} title={modalPage && localizePage(modalPage, locale).title} loading={modalInventory.isPending} onClose={() => setModal(null)}>
     {modalPage && <PageView key={`${modalPage.revision}:${JSON.stringify(activeModal.props)}`} page={{ ...modalPage, props: { ...modalPage.props, ...activeModal.props } }}
-      deps={{ ...registeredDeps(modalPage, request, navigate), closeModal: () => { if (currentModal.current === modal) setModal(null); },
+      deps={{ ...registeredDeps(modalPage, request, navigate), fileHandlers: deps?.fileHandlers, renderInline: deps?.renderInline, closeModal: () => { if (currentModal.current === modal) setModal(null); },
         ...(modal?.action && { offerDraftText(text: string) {
           if (currentModal.current !== modal || typeof text !== 'string' || !text.trim() || text.length > 100_000) return;
           currentModal.current = null;

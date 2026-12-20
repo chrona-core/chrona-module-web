@@ -130,26 +130,29 @@ test("[WEB-072] [FILES-010] [FILES-011] [FILES-012] Files browses, edits and mov
     await page.setViewportSize(viewports[0]);
 
     await open("Edit");
-    const editor = page.getByRole("textbox", { name: "Content" });
-    await editor.fill(updated);
+    const editor = page.locator('.cm-content');
+    const replaceText = async (value:string) => {
+      await editor.click(); await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.insertText(value);
+    };
+    await replaceText(updated);
     await open("Cancel editing");
     await expect(page.getByRole("alertdialog", { name: "Discard unsaved changes?" })).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(editor).toHaveValue(updated);
+    await expect(editor).toHaveText(updated);
     await open("folder");
     await expect(page.getByRole("alertdialog", { name: "Discard unsaved changes?" })).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(editor).toHaveValue(updated);
+    await expect(editor).toHaveText(updated);
     const beforeSave = calls.length;
     writeGate = Promise.withResolvers<void>();
     rejectWrite = true;
     try {
       await open("Save");
-      await expect(editor).toHaveAttribute("readonly", "");
+      await expect(page.locator('[inert] .cm-content')).toHaveCount(1);
       await open("folder");
-      await expect(editor).toHaveValue(updated);
+      await expect(editor).toHaveText(updated);
       await expect.poll(() => calls.slice(beforeSave, beforeSave + 2)).toEqual([
-        { tool: "read", args: { path: file } }, { tool: "write", args: { path: file, content: updated } },
+        { tool: "read", args: { path: file } }, { tool: "write", args: { path: file, content: updated, expectedContent: initial } },
       ]);
     } finally { writeGate.resolve(); writeGate = undefined; }
     await expect(page.getByText("The operation failed. Try again.")).toBeVisible();
@@ -160,12 +163,12 @@ test("[WEB-072] [FILES-010] [FILES-011] [FILES-012] Files browses, edits and mov
 
     for (const changed of [{ content: "External edit" }, { content: updated, truncated: true }, {}]) {
       await open("Edit");
-      await editor.fill("Keep the conflicting draft");
+      await replaceText("Keep the conflicting draft");
       const writes = calls.filter(call => call.tool === "write").length;
       simulatedFile = changed;
       await open("Save");
       await expect(page.getByText("This file changed. Copy your draft, cancel editing, and review the current file.")).toBeVisible();
-      await expect(editor).toHaveValue("Keep the conflicting draft");
+      await expect(editor).toHaveText("Keep the conflicting draft");
       expect(calls.filter(call => call.tool === "write")).toHaveLength(writes);
       await open("Cancel editing");
       await page.getByRole("alertdialog", { name: "Discard unsaved changes?" }).getByRole("button", { name: "Discard changes" }).click();
