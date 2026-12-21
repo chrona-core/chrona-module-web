@@ -1,4 +1,4 @@
-import { Disclosure } from "../controls";
+import { Button, Disclosure } from "../controls";
 import { Activity, ArrowLeft, ArrowUpRight, LayoutList, Pause, Play, Settings2, Wrench } from "lucide-react";
 import { ModuleSettingsPanel, useModuleSettings } from "./declarative-settings";
 import { PinAppButton } from "../pinned-apps";
@@ -229,7 +229,7 @@ export function Detail({ route, system = false, overlay }: {
         const Icon = tabIcons[key as keyof typeof tabIcons];
         const content = <><Icon size={16} aria-hidden="true" />{t(label)}</>;
         return overlay
-          ? <button key={key} type="button" aria-current={tab === key ? "page" : undefined} onClick={() => { if (tab !== key) overlay.setTab(key); }}>{content}</button>
+          ? <Button variant="ghost" key={key} type="button" aria-current={tab === key ? "page" : undefined} onClick={() => { if (tab !== key) overlay.setTab(key); }}>{content}</Button>
           : <a key={key} href={`${base}?tab=${key}`} aria-current={tab === key ? "page" : undefined} className={tab === key ? "selected" : undefined}>{content}</a>;
       })}
     </nav>

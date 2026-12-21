@@ -543,7 +543,7 @@ test.describe("[CHAT-052] tool display", () => {
     kind: "result" as const, id: `result-${callId}`, at, callId, tool, text, error,
   });
   const rows = (page: Page) => thread(page).locator(".chat-trace-trigger");
-  const group = (page: Page) => thread(page).locator(".chat-tool-group > summary");
+  const group = (page: Page) => thread(page).locator(".chat-tool-group > .chat-tool-summary");
   async function finished(page: Page) {
     await expect(thread(page).getByText(siblingText, { exact: true })).toBeVisible();
     await expect(button(page, "Stop run")).toHaveCount(0);
@@ -995,7 +995,7 @@ test.describe("[CHAT-052] tool display", () => {
     const content = "example source line\n".repeat(1800);
     instance.provider.toolItems.push(call("write", "write", { path: "src/example.ts", content }), result("write", "write", "File saved"));
     await show(page, instance);
-    await expect(rows(page).locator("strong")).toHaveText("write");
+    await expect(rows(page).locator('[data-slot="trace-title"]')).toHaveText("write");
     await expect.soft(rows(page).locator("code"), "the path survives long serialized arguments").toHaveText("src/example.ts");
     await rows(page).click();
     await expect(thread(page).locator("pre")).toHaveText("File saved");
@@ -1126,8 +1126,8 @@ test.describe("[CHAT-052] tool display", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     const row = rows(page);
     await row.scrollIntoViewIfNeeded();
-    await expect(row.locator("strong")).toHaveText(tool);
-    await expect.soft(row.getByText("Failed", { exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(row.locator('[data-slot="trace-title"]')).toHaveText(tool);
+    await expect.soft(row.getByText(/Failed/)).toBeInViewport({ ratio: 1 });
     await expect.soft(row.locator(":scope > svg")).toBeInViewport({ ratio: 1 });
     await row.click();
     await expect(thread(page).getByText("No matching document", { exact: true })).toBeVisible();
@@ -1377,9 +1377,9 @@ test.describe("[CHAT-024] stop lifecycle", () => {
       await page.reload();
       await expect(interrupted).toHaveCount(1);
       const tools = thread(page).locator('.chat-tool-group');
-      await expect(tools.locator('summary')).toContainText('2 interrupted');
-      await expect(tools.locator('summary')).toContainText('1 without results');
-      await tools.locator('summary').click();
+      await expect(tools.locator('.chat-tool-summary')).toContainText('2 interrupted');
+      await expect(tools.locator('.chat-tool-summary')).toContainText('1 without results');
+      await tools.locator('.chat-tool-summary').click();
       await expect(tools.locator('.chat-trace-trigger')).toHaveText([/Argument generation interrupted/, /Tool execution interrupted/, /No tool result received/]);
       await expect(partial).toHaveCount(1);
       await expect(composer(page)).toHaveValue(draft);
@@ -1724,7 +1724,7 @@ for (const viewport of viewports) {
           else if (viewport.width < 1280) await page.locator(".chat-sidebar-toggle").click();
           await catalogStarted.promise;
           const sidebar = page.locator(mobile ? ".chat-sidebar-sheet" : ".workspace-sidebar");
-          await expect(sidebar.locator(".chat-project summary").getByText(project, { exact: true })).toBeVisible();
+          await expect(sidebar.locator(".chat-project .chat-folder-trigger").getByText(project, { exact: true })).toBeVisible();
           if (viewport.width < 1280) await page.keyboard.press("Escape");
         } finally {
           releaseCatalog.resolve();

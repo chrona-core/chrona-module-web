@@ -42,7 +42,7 @@
   .provider-badges { display: inline-flex; align-items: center; flex-wrap: wrap; gap: .35rem .5rem; max-inline-size: 100%; overflow-wrap: anywhere; }
   .provider-badges + .provider-badges { margin-block-start: .35rem; }
   .provider-models-disclosure { margin-block-start: .6rem; }
-  .provider-models-disclosure summary { cursor: pointer; }
+  .provider-models-disclosure .ui-disclosure { cursor: pointer; }
   .provider-models-disclosure ul { max-block-size: 24rem; overflow: auto; }
 /* Shared renderer primitives: no module-specific selectors or unvalidated class props. */
 .chrona-app-surface[data-layout="workspace"] { display: flex; flex-direction: column; flex: 1 1 0%; min-height: 0; overflow: hidden; }
@@ -142,7 +142,7 @@
 .ui-item-row:hover { background: var(--bg-header); }
 .ui-item-main { display: flex; align-items: center; gap: 10px; min-inline-size: 0; color: var(--fg); text-align: start; }
 .ui-item-main:is(a):hover { text-decoration: none; }
-.ui-item-main:is(button) { border: 0; padding: 0; background: transparent; cursor: pointer; width: 100%; }
+.ui-item-main:is(button) { white-space: normal; justify-content: start; font: inherit; border: 0; padding: 0; background: transparent; cursor: pointer; width: 100%; }
 .ui-item-icon { display: grid; place-items: center; flex: none; inline-size: 28px; block-size: 28px; border-radius: 6px; background: var(--bg-subtle); color: var(--accent); }
 .ui-item-text { display: grid; gap: 1px; min-inline-size: 0; flex: 1; }
 .ui-item-title-line { display: flex; align-items: center; gap: 8px; min-inline-size: 0; }
@@ -164,7 +164,6 @@
 .ui-setting-label { font-size: 14px; font-weight: 550; color: var(--fg); }
 .ui-setting-desc { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
 .ui-setting-control { display: grid; gap: 8px; min-inline-size: 0; justify-items: stretch; }
-.ui-checkbox-input { inline-size: 18px; block-size: 18px; justify-self: start; accent-color: var(--accent); cursor: pointer; }
 .ui-bordered-list { border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-surface); overflow: hidden; }
 .declarative-settings-item-actions .ui-item-row { display: flex; flex-wrap: wrap; }
 .declarative-settings-item-actions .ui-item-main { flex: 1 1 12rem; }
@@ -289,11 +288,12 @@
 .renderer-workspace .markdown code { background: var(--bg-subtle); border-radius: 4px; padding: 2px 5px; font: inherit; }
 .renderer-workspace .markdown [data-streamdown="inline-code"] { font-size: .9375em; }
 .renderer-workspace .renderer-composer-wrap { padding: 6px 28px 14px; background: var(--card); border-block-start: 1px solid var(--line); }
-.renderer-workspace .renderer-composer { border: 1px solid var(--border-strong); border-radius: 10px; padding: 10px 12px; background: var(--bg-surface); transition: border-color 120ms, background-color 120ms; }
+.renderer-workspace .renderer-composer { display: flex; flex-direction: column; border: 1px solid var(--border-strong); border-radius: 10px; padding: 10px 12px; background: var(--bg-surface); transition: border-color 120ms, background-color 120ms; }
 .renderer-workspace .renderer-composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 .renderer-workspace .composer-input label { display: block; }
 .renderer-workspace .composer-input label > strong { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .renderer-workspace .composer-input textarea { display: block; width: 100%; padding: 0; border: 0; border-radius: 0; field-sizing: content; min-height: 44px; max-height: min(36dvh, 18rem); resize: none; outline: none; background: transparent; color: var(--fg); font-size: 1rem; line-height: 1.625; box-shadow: none; }
+.renderer-composer [data-align="block-start"] { order: -1; }
 .renderer-workspace .composer-tools { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 12px; color: var(--muted); }
 .renderer-workspace .composer-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .renderer-workspace .composer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-left: auto; }

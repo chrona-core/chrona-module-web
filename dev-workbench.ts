@@ -330,14 +330,14 @@ export default defineChronaPage(function GoldenSettingsPage() {
   </PageShell>;
 });`;
 
-const chatSlotsFixture = `import { InlineRenderer, Markdown, useModuleModal } from "@chrona/web-ui";
+const chatSlotsFixture = `import { Button, InlineRenderer, Markdown, useModuleModal } from "@chrona/web-ui";
 export default function ChatSlotsFixture() {
   const { openModal, openModalSlot } = useModuleModal();
   return <>
-    <button onClick={() => openModalSlot({ slot: "chat.file-preview", title: "Report preview", props: {
+    <Button onClick={() => openModalSlot({ slot: "chat.file-preview", title: "Report preview", props: {
       providerId: "provider-1", baseDir: "/workspace", path: "report.txt", startLine: 4, endLine: 6,
-    } })}>Preview report</button>
-    <button onClick={() => openModal({ module: "workbench", id: "generic-modal", props: { message: "Explicit modal" } })}>Open generic modal</button>
+    } })}>Preview report</Button>
+    <Button onClick={() => openModal({ module: "workbench", id: "generic-modal", props: { message: "Explicit modal" } })}>Open generic modal</Button>
     <Markdown content={${JSON.stringify("| Name | Value |\n| :--- | ---: |\n| **Report** | 12 |\n\n```mermaid\ngraph TD\n```")}}
       renderTable={(input, fallback) => <InlineRenderer input={input} fallback={fallback} />}
       renderCode={(language, source, fallback) => <InlineRenderer input={{ slot: "chat.markdown-code", language, source }} fallback={fallback} />} />

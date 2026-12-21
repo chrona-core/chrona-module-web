@@ -118,13 +118,6 @@
 .web-shell-app { --rail-width: 212px; --shell-header-height: 48px; display: grid; grid-template: var(--shell-header-height) 1fr / var(--rail-width) minmax(0, 1fr); min-height: 100dvh; }
 .web-shell-app[data-compact="true"] { --rail-width: 56px; }
 .shell-rail {
-  --fg: #eef0fe;
-  --muted: #c1c7df;
-  --bg-rail: light-dark(#20253e, #15192b);
-  --bg-subtle: #343a57;
-  --border-subtle: #444a66;
-  --accent: #fff;
-  --accent-soft: #514995;
   grid-column: 1; grid-row: 1 / -1; position: sticky; inset-block-start: 0; height: 100dvh; display: flex; flex-direction: column; padding: 8px; border-inline-end: 1px solid var(--border-subtle); background: var(--bg-rail); }
 .shell-brand { display: flex; align-items: center; gap: 9px; min-height: 36px; padding: 6px 10px; color: var(--accent); font-size: 15px; font-weight: 700; border-radius: 6px; }
 .shell-brand:hover { text-decoration: none; background: var(--bg-subtle); }

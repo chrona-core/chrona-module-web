@@ -6,7 +6,7 @@ import { createRegistrationTest } from './registration-test';
 
 const root = import.meta.dir;
 const chat = join(root, '../chrona-module-chat/dist');
-const registered = { module: 'chat', moduleId: 'chat', id: 'main', title: 'Chat', layout: 'workspace', revision: '1', hash: 'fixture', hasStyle: true, content: { tool: 'attachment-content' }, transfer: { tool: 'file-transfer' }, tools: ['catalog', 'list', 'read', 'project', 'browse-directories', 'workspace', 'draft', 'execute'], keyed: [], props: {} };
+const registered = { module: 'chat', moduleId: 'chat', id: 'main', title: 'Chat', layout: 'workspace', revision: '1', hash: 'fixture', hasStyle: true, content: { tool: 'attachment-content' }, transfer: { tool: 'file-transfer' }, tools: ['catalog', 'list', 'read', 'transcript-page', 'project', 'browse-directories', 'workspace', 'draft', 'execute'], keyed: [], props: {} };
 const transcript = [
   { kind: 'tool', tool: 'fixture.read', callId: 'read', args: JSON.stringify({ command: 'read example.txt\n  --check' }) },
   { kind: 'result', tool: 'fixture.read', callId: 'read', text: 'Expanded output\n'.repeat(40) },
@@ -31,7 +31,7 @@ const filePage = { module: 'files', moduleId: 'files', id: 'preview', title: 'Fi
 const workspacePage = { ...filePage, id:'workspace', surface:'inline', match:{slot:'files.workspace'}, hasStyle:true };
 const mermaid = join(root, '../chrona-module-mermaid/dist');
 const diagram = 'graph TD\n  A[Start] --> B[Finish]';
-test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069] Chat preserves viewport, task and conversation behavior', async ({ page }, testInfo) => {
+test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069] [CHAT-090] Chat preserves viewport, task and conversation behavior', async ({ page }, testInfo) => {
   test.slow();
   const registration = await createRegistrationTest(join(mermaid, '../index.ts'));
   const renderers = await (async () => {
@@ -68,6 +68,9 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
   const refreshStarted = Promise.withResolvers<void>();
   let historyReads = 0;
   let windowCount = 105;
+  const archiveGate = Promise.withResolvers<void>();
+  let archiveAttempts = 0;
+  const growthMessages = Array.from({ length: 300 }, (_, i) => ({ id: String(i), role: 'user', text: ('long ' + i + ' ').repeat(20 + i % 60) }));
   let growing = 'First fragment';
   const growthReceipt = Promise.withResolvers<void>();
   let growthGate: ReturnType<typeof Promise.withResolvers<void>> | undefined;
@@ -228,6 +231,23 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       }
       if (target === 'chat.list') return Response.json({ items: rows.filter(row => !args?.query || row.title.toLowerCase().includes(args.query)).map(row => row.id === 'long'
         ? { ...row, runState: backgroundStatus === 'completed' ? undefined : backgroundStatus } : row) });
+      if (target === 'chat.transcript-page' && args.runId === 'oversized-final') {
+        return Response.json({ status: 'available', gaps: ['oversized:1'], nextCursor: null,
+          items: [{ kind: 'text', text: 'Earlier note' }] });
+      }
+      if (target === 'chat.transcript-page' && args.runId === 'archived-run') {
+        assert.equal(args.archive, true);
+        assert.equal(args.id, 'window-test');
+        if (!args.cursor) return Response.json({ status: 'available', gaps: [], nextCursor: 'archive:104:1:50', items: [
+          { kind: 'text', text: 'First progress' }, { kind: 'tool', tool: 'read', callId: 'file', args: '{"path":"note.md"}' },
+        ] });
+        assert.equal(args.cursor, 'archive:104:1:50');
+        await archiveGate.promise;
+        if (++archiveAttempts === 1) return Response.json({ status: 'expired' });
+        return Response.json({ status: 'available', gaps: [], nextCursor: null, items: [
+          { kind: 'result', callId: 'file', text: 'Archived output' }, { kind: 'text', text: 'Final response' },
+        ] });
+      }
       if (target === 'chat.read') {
         if (args.id === 'delegated' || args.id === 'orphan') return Response.json({ ...conversation, id: args.id, title: 'Verify child', messages: [],
           delegation: { parentConversationId: args.id === 'orphan' ? 'missing-parent' : 'long' } });
@@ -239,13 +259,16 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
           const versions = Array.from({ length: end - first + 1 }, (_, i) => String(first + i));
           const known = new Set(args.known?.split(','));
           return Response.json({ ...conversation, id: args.id, window: { first, total: windowCount, versions },
-            messages: versions.filter(token => !known.has(token)).map(id => ({ id, seq: Number(id), role: 'user', text: 'entry ' + id, abbreviated: id === '105' })) });
+            messages: versions.filter(token => !known.has(token)).map(id => id === '104'
+              ? { id, seq: 104, role: 'assistant', text: 'Final response', abbreviated: true, run: { runId: 'archived-run', ended: true } }
+              : id === '103' ? { id, seq: 103, role: 'assistant', text: 'Long final preview', abbreviated: true, run: { runId: 'oversized-final', ended: true } }
+              : { id, seq: Number(id), role: 'user', text: 'entry ' + id, abbreviated: id === '105' }) });
         }
         if (args.id === 'growth') {
           growthReads++;
           await growthGate?.promise;
           return Response.json({ ...conversation, id: 'growth', title: 'Growth',
-            messages: Array.from({ length: 300 }, (_, i) => ({ id: String(i), role: 'user', text: ('long ' + i + ' ').repeat(20 + i % 60) })),
+            messages: growthMessages,
             active: growing ? { runId: 'live-tool', providerId: 'pi', transcript: [{ kind: 'text', text: growing, partial: true }] } : null });
         }
         if (args.id === 'stream') return Response.json(streamConversation());
@@ -292,7 +315,8 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
         }
         if (args.id === 'growth') {
           await growthReceipt.promise;
-          return Response.json({ ...conversation, id: 'growth', operations: [{ key: args.key, kind: args.kind, status: 'succeeded' }] });
+          growthMessages.push({ id: 'sent', role: 'user', text: args.input.snapshot.draft });
+          return Response.json({ ...conversation, id: 'growth', title: 'Growth', messages: growthMessages, operations: [{ key: args.key, kind: args.kind, status: 'succeeded' }] });
         }
         if (args.input.snapshot.draft === 'Chat while inspecting') {
           return Response.json({ ...backgroundConversation(), operations: [{ key: args.key, kind: args.kind, status: 'succeeded' }] });
@@ -347,7 +371,18 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
         const entry = (n: number) => isolated.getByText('entry ' + n, { exact: true });
         const click = (name: string) => isolated.getByRole('button', { name, exact: true }).click();
         await entry(105).waitFor();
-        await click('Read full content in sections');
+        await isolated.getByText('Loading execution history…').waitFor();
+        await isolated.getByText('Final response', { exact: true }).waitFor();
+        archiveGate.resolve();
+        await click('Retry');
+        await isolated.getByText('First progress', { exact: true }).waitFor();
+        await isolated.getByText('Earlier note', { exact: true }).waitFor();
+        await isolated.getByText('Long final preview', { exact: true }).waitFor();
+        await isolated.getByText('There are 1 unreadable gaps in the history.').waitFor();
+        assert.equal(await isolated.getByText('Final response', { exact: true }).count(), 1);
+        await isolated.getByText('read', { exact: true }).click();
+        await isolated.getByText('Archived output', { exact: true }).waitFor();
+        await entry(105).locator('xpath=ancestor::article').getByRole('button', { name: 'Read full content in sections' }).click();
         await isolated.getByText('section one').waitFor();
         await click('Next section');
         await isolated.getByText('section two').waitFor();
@@ -363,7 +398,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
         await click('Jump to latest message');
         await entry(106).waitFor();
         assert.equal(await entry(105).count(), 1);
-      } finally { await isolated.close(); rows.pop(); }
+      } finally { archiveGate.resolve(); await isolated.close(); rows.pop(); }
     }
     {
       inlineMode = 'active';
@@ -472,6 +507,12 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     const result = page.locator('.chat-thread');
     await result.getByText('Review complete.').waitFor();
     await page.locator('.chat-tab[data-current="true"]').getByText('Workspace review').waitFor();
+    await page.getByRole('button', { name: 'All tabs', exact: true }).click();
+    const switcher = page.locator('.chat-all-tabs');
+    await switcher.getByRole('textbox').fill('Workspace review');
+    assert.equal(await switcher.locator('.chat-tab').count(), 1);
+    await switcher.locator('.chat-tab-select').click();
+    await switcher.waitFor({ state: 'hidden' });
     assert.equal(await result.locator('tbody tr').count(), 12);
     assert.equal(await result.locator('.markdown-table-preview button').count(), 0);
     assert.equal(await result.locator('.chat-model-output-footer:visible').count(), 0);
@@ -481,22 +522,53 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     assert(gap >= 0 && gap <= 12, 'adjacent tools without an extension: ' + gap);
     await page.screenshot({ path: testInfo.outputPath('review.png') });
     await page.setViewportSize({ width: 1280, height: 633 });
+    await page.waitForFunction(() => {
+      const thread = document.querySelector('.chat-thread')!.getBoundingClientRect();
+      const composer = document.querySelector('.chat-composer')!.getBoundingClientRect();
+      const space = document.querySelector('.chat-layout')!.clientWidth;
+      const sidebar = document.querySelector('.workspace-sidebar')!.getBoundingClientRect();
+      return sidebar.width === Math.min(280, Math.max(224, Math.round(space * .18))) &&
+        Math.abs(thread.x - composer.x) <= 1 && Math.abs(thread.width - composer.width) <= 1;
+    }, undefined, { timeout: 3000 });
     await assertFits('short desktop with tool calls and table');
     const rail = await page.locator('.shell-rail').boundingBox();
     const sidebar = await page.locator('.workspace-sidebar').boundingBox();
     const thread = await result.boundingBox();
     const composer = await page.locator('.chat-composer').boundingBox();
     assert(rail && rail.width === 56 && sidebar && sidebar.width >= 224 && sidebar.width <= 280);
-    assert(thread && composer && thread.width <= 864 && Math.abs(thread.x - composer.x) <= 1);
+    const columnWidth = await result.evaluate(el => {
+      const available = el.closest('.chat-main')!.clientWidth;
+      return Math.min(available, 1600, Math.max(56 * parseFloat(getComputedStyle(document.documentElement).fontSize), available * .74));
+    });
+    assert(thread && composer && Math.abs(thread.width - columnWidth) <= 1 && Math.abs(thread.x - composer.x) <= 1, JSON.stringify({ thread, composer, columnWidth }));
     await page.screenshot({ path: testInfo.outputPath('short-desktop.png') });
+    for (const width of [1680, 2554]) {
+      await page.setViewportSize({ width, height: width === 2554 ? 1366 : 900 });
+      await page.waitForFunction(() => {
+        const main = document.querySelector('.chat-main')!.clientWidth;
+        const thread = document.querySelector('.chat-thread')!.getBoundingClientRect();
+        const composer = document.querySelector('.chat-composer')!.getBoundingClientRect();
+        return Math.abs(thread.width - Math.min(1600, main * .74)) <= 1 && Math.abs(thread.x - composer.x) <= 1;
+      }, undefined, { timeout: 3000 });
+      await assertFits(`wide desktop ${width}`);
+      await page.screenshot({ path: testInfo.outputPath(`workspace-${width}.png`) });
+      if (width === 2554) {
+        await page.emulateMedia({ colorScheme: 'dark' });
+        await page.waitForFunction(() => getComputedStyle(document.querySelector('.renderer-composer')!).backgroundColor === 'rgb(35, 36, 49)');
+        await page.screenshot({ path: testInfo.outputPath('workspace-night.png') });
+        await page.emulateMedia({ colorScheme: 'light' });
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 633 });
+    await page.waitForFunction(width => document.querySelector('.workspace-sidebar')?.getBoundingClientRect().width === width, sidebar.width, { timeout: 3000 });
     const listPane = page.locator('.workspace-sidebar');
     const resize = page.locator('.chat-rail-resize');
     const grip = (await resize.boundingBox())!;
     await page.mouse.move(grip.x + 4, grip.y + 80);
     await page.mouse.down(); await page.mouse.move(grip.x + 56, grip.y + 80); await page.mouse.up();
-    assert.equal((await listPane.boundingBox())?.width, 300);
+    assert.equal((await listPane.boundingBox())?.width, sidebar.width + 52);
     await resize.dblclick();
-    assert.equal((await listPane.boundingBox())?.width, 248);
+    assert.equal((await listPane.boundingBox())?.width, await listPane.evaluate(el => Math.min(280, Math.max(224, Math.round(el.closest('.chat-layout')!.clientWidth * .18)))));
     await page.setViewportSize({ width: 1024, height: 768 });
     await listPane.waitFor({ state: 'hidden' });
     const main = page.locator('.chat-main');
@@ -589,14 +661,14 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     await page.waitForFunction(()=>Object.keys(sessionStorage).some(key=>key.startsWith('chat.files.') && sessionStorage.getItem(key)?.includes('notes/example.md')));
     await page.setViewportSize({width:390,height:844});
     await page.locator('.chat-file-pane').waitFor();
-    assert(await page.locator('.chat-task-main').first().isHidden());
+    await page.locator('.chat-task-main').first().waitFor({ state: 'hidden', timeout: 3000 });
     await page.setViewportSize({width:1440,height:900});
     assert.equal(previewedFile?.path, 'notes/example.md');
     assert.equal(previewedFile?.providerId, 'pi');
     await page.getByRole('button', {name:'Full width',exact:true}).click();
-    assert(await page.locator('.chat-task-main').first().isHidden());
+    await page.locator('.chat-task-main').first().waitFor({ state: 'hidden', timeout: 3000 });
     await page.getByRole('button', {name:'Split',exact:true}).click();
-    assert(await page.locator('.chat-task-main').first().isVisible());
+    await page.locator('.chat-task-main').first().waitFor({ state: 'visible', timeout: 3000 });
     await page.getByRole('button', {name:'Close example.md'}).click();
     assert.equal(libraryRequests, 0);
     await page.screenshot({ path: testInfo.outputPath('sidebar-files.png') });
@@ -704,7 +776,12 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       });
       await page.goto(new URL('/chat?session=retired&conversation=long', server.url).href);
       await page.waitForFunction(() => document.querySelectorAll('.chat-thread article').length === 50);
-      const hud = await page.$eval('.chat-composer .chat-provider-hud', node => node.textContent);
+      const meter = page.locator('.chat-composer [role=meter]');
+      assert.equal(await meter.getAttribute('aria-valuenow'), '42');
+      assert.equal(await meter.getAttribute('aria-valuemax'), '200');
+      await page.locator('.chat-composer .chat-provider-hud button').click();
+      const hud = await page.locator('.chat-context-details').innerText();
+      await page.keyboard.press('Escape');
       assert.match(hud ?? '', /42 \/ 200 \(21%\)/);
       assert.match(hud ?? '', /\$0/);
       assert.match(await page.$eval('.chat-thread .chat-provider-hud', node => node.textContent) ?? '', /42 tokens/i);
@@ -735,8 +812,8 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       }
       const toolGroup = page.locator('.chat-tool-group');
       assert.equal(await toolGroup.locator('.chat-trace-trigger:visible').count(), 0);
-      await toolGroup.locator('summary').click();
-      assert.match(await toolGroup.locator('summary').innerText(), /1 (completed|项完成)/);
+      await toolGroup.locator('.chat-tool-summary').click();
+      assert.match(await toolGroup.locator('.chat-tool-summary').innerText(), /1 (completed|项完成)/);
       const firstTool = toolGroup.locator('.chat-trace-trigger').first();
       assert.equal(await firstTool.locator('code').innerText(), 'read example.txt --check');
       await firstTool.click();
@@ -918,14 +995,14 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
         if (width < 768) await page.click('.chat-mobile-toggle');
         else if (width < 1280) await page.click('.chat-sidebar-toggle');
         const sidebar = width < 768 ? '.chat-sidebar-sheet .chat-sidebar' : '.workspace-sidebar .chat-sidebar';
-        await page.waitForSelector(`${sidebar} .chat-project summary`, { state: "visible" });
+        await page.waitForSelector(`${sidebar} .chat-project .chat-folder-trigger`, { state: "visible" });
         // Verify group ordering: Pinned -> Projects -> Channels -> Recent, item height >= 38px, and runState dots
         assert(await page.locator(`${sidebar} .chat-sidebar-top .chat-actions > button`).first().evaluate(button =>
           button.scrollWidth <= button.clientWidth + 1 && button.scrollHeight <= button.clientHeight + 1), `new conversation label fits at ${width} ${lang}`);
         const sidebarChecks = await page.$eval(sidebar, root => {
           const groups = [...root.querySelectorAll('.chat-group')].map(el => el.getAttribute('data-group'));
-          const itemHeights = [...root.querySelectorAll('.chat-group li')].slice(0, 5).map(li => li.getBoundingClientRect().height);
-          const channelSummary = root.querySelector('.chat-channel summary')?.textContent ?? '';
+          const itemHeights = [...root.querySelectorAll('.chat-group li')].filter(li => li.getClientRects().length).slice(0, 5).map(li => li.getBoundingClientRect().height);
+          const channelSummary = root.querySelector('.chat-channel .chat-folder-trigger')?.textContent ?? '';
           const groupStates = [...root.querySelectorAll('.chat-group-state')].map(el => el.getAttribute('data-state'));
           const pinnedDot = root.querySelector('[data-group="pinned"] .chat-run-dot')?.getAttribute('data-state');
           return { groups, minHeight: Math.min(...itemHeights), channelSummary, groupStates, pinnedDot };
@@ -941,6 +1018,13 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
           scroll.scrollWidth === scroll.clientWidth && [...scroll.querySelectorAll('.chat-row-meta, .chat-row-title')].some(label => label.scrollWidth > label.clientWidth)),
         `long sidebar labels fit their rows at ${width}×${height}`);
         if (en && theme === 'light') {
+          const grouping = page.locator(`${sidebar} .chat-filters`).getByRole('combobox', { name: 'Group by' });
+          for (const mode of ['provider', 'time', 'state', 'source']) {
+            await grouping.click();
+            await page.locator(`[data-option="${mode}"]`).click();
+            await page.locator(`${sidebar} [data-group="${mode === 'source' ? 'recent' : mode}"]`).first().waitFor();
+            assert.equal(await page.evaluate(() => localStorage.getItem('chrona.chat.groupBy')), mode);
+          }
           const search = page.locator(`${sidebar} .chat-search-box input`);
           await search.fill('Sidebar conversation 39');
           const results = page.locator(`${sidebar} [data-group="results"]`);
@@ -953,12 +1037,12 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
           assert.equal(await recent.locator('li').count(), 41);
           assert.equal(await recent.getByRole('button', { name: 'Show more conversations' }).count(), 0);
         }
-        const failedProject = page.locator(`${sidebar} .chat-project details`).filter({ has: page.locator('summary').filter({ hasText: 'Failed project' }) });
-        await failedProject.locator('summary').waitFor({ state: 'visible' });
-        assert.equal(await failedProject.locator('summary .chat-group-state').count(), 0);
-        await failedProject.locator('summary').click();
+        const failedProject = page.locator(`${sidebar} .chat-project .chat-folder`).filter({ has: page.locator('.chat-folder-trigger').filter({ hasText: 'Failed project' }) });
+        await failedProject.locator('.chat-folder-trigger').waitFor({ state: 'visible' });
+        assert.equal(await failedProject.locator('.chat-folder-trigger .chat-group-state').count(), 0);
+        await failedProject.locator('.chat-folder-trigger').click();
         await failedProject.locator('li .chat-run-dot[data-state="error"]').waitFor({ state: 'visible' });
-        for (const marker of ['[data-group="pinned"] button > .chat-unread-dot:first-child', '.chat-project:not(.chat-channel) summary .chat-unread-dot', '.chat-channel summary .chat-unread-dot']) {
+        for (const marker of ['[data-group="pinned"] button > .chat-unread-dot:first-child', '.chat-project:not(.chat-channel) .chat-folder-trigger .chat-unread-dot', '.chat-channel .chat-folder-trigger .chat-unread-dot']) {
           await page.waitForSelector(`${sidebar} ${marker}`, { state: 'visible' });
         }
         assert(await page.$eval(sidebar, root => {
@@ -971,7 +1055,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
         await page.click(`${sidebar} .chat-sidebar-footer button`);
         await page.waitForFunction(selector => document.querySelector(selector)?.textContent?.includes('Archived fixture'), sidebar);
         await page.click(`${sidebar} .chat-sidebar-top [role="status"] button`);
-        await page.waitForSelector(`${sidebar} .chat-project summary`, { state: "attached" });
+        await page.waitForSelector(`${sidebar} .chat-project .chat-folder-trigger`, { state: "attached" });
         if (width < 768) await page.click(`.chat-sidebar-sheet button[aria-label="${en ? 'Close conversation list' : '关闭会话列表'}"]`);
         else {
           if (width < 1280) await page.keyboard.press('Escape');
@@ -1043,7 +1127,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     const commandInput = page.locator('.chat-composer textarea');
     await commandInput.fill('/thinking');
     await commandInput.press('Enter');
-    await page.getByRole('menuitem', { name: 'low' }).waitFor();
+    await page.getByRole('menuitemradio', { name: 'low' }).waitFor();
     await page.keyboard.press('Escape');
     const beforeRefresh = remoteModelReads;
     await page.clock.setFixedTime(new Date(Date.now() + 65_000));

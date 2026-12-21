@@ -1,8 +1,11 @@
+import { Checkbox } from "@base-ui/react/checkbox";
+import { Meter } from "@base-ui/react/meter";
+import { Progress as BaseProgress } from "@base-ui/react/progress";
 import { Collapsible } from "@base-ui/react/collapsible";
-import { ChevronRight } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import { Button as HeadlessButton } from "@base-ui/react/button";
 import { Input as HeadlessInput } from "@base-ui/react/input";
-import type { ComponentProps, ReactNode } from "react";
+import { useId, type ComponentProps, type ReactNode } from "react";
 
 export function Button({ variant, size = "md", loading = false, className = "", disabled, ...props }: Omit<ComponentProps<typeof HeadlessButton>, "className"> & { className?: string;
   variant?: "primary" | "secondary" | "outline" | "ghost" | "danger" | "link" | "default" | "destructive";
@@ -27,10 +30,47 @@ export function Textarea({ label, className = "", ...props }: ComponentProps<"te
 export { Tabs } from "@base-ui/react/tabs";
 
 export function Disclosure({ title, children, className = "", ...props }: {
-  title: ReactNode; children: ReactNode; className?: string; open?: boolean; onOpenChange?: (open: boolean) => void;
+  defaultOpen?: boolean; title: ReactNode; children: ReactNode; className?: string; open?: boolean; onOpenChange?: (open: boolean) => void;
 }) {
-  return <Collapsible.Root className={className} {...props}>
+  return <Collapsible.Root data-slot="collapsible" className={className} {...props}>
     <Collapsible.Trigger className="ui-disclosure"><ChevronRight size={15} aria-hidden="true" />{title}</Collapsible.Trigger>
-    <Collapsible.Panel>{children}</Collapsible.Panel>
+    <Collapsible.Panel keepMounted>{children}</Collapsible.Panel>
   </Collapsible.Root>;
 }
+
+export function CheckControl({ children, className, ...props }: { children?: ReactNode; className?: string } & Pick<ComponentProps<typeof Checkbox.Root>, 'name' | 'checked' | 'defaultChecked' | 'disabled' | 'onCheckedChange' | 'id' | 'aria-label' | 'aria-describedby'>) {
+  const generated = useId();
+  const id = props.id ?? generated;
+  const control = <Checkbox.Root {...props} id={id} nativeButton render={<HeadlessButton type="button" />} className="ui-check"><Checkbox.Indicator><Check size={14} aria-hidden /></Checkbox.Indicator></Checkbox.Root>;
+  return children ? <span className={className}>{control}<label htmlFor={id}>{children}</label></span> : control;
+}
+export function Progress({ value, max, ...props }: { value: number; max: number; 'aria-label': string }) {
+  return <BaseProgress.Root {...props} max={max || 1} value={max > 0 ? Math.min(max, value) : null}>
+    <BaseProgress.Track className="ui-progress"><BaseProgress.Indicator /></BaseProgress.Track>
+  </BaseProgress.Root>;
+}
+export function ContextMeter({ value, max, ...props }: { value: number; max: number; 'aria-label': string }) {
+  if (!(max > 0)) return null;
+  const percent = Math.round(100 * value / max);
+  return <Meter.Root {...props} className="ui-meter" value={Math.min(max, value)} max={max} aria-valuetext={percent + '%'}>
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden><circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="9" pathLength="100" strokeDasharray={Math.min(100, percent) + ' 100'} /></svg>{percent}%
+  </Meter.Root>;
+}
+
+export function InputGroup({ className = 'ui-input-group', ...props }: ComponentProps<'div'>) {
+  return <div role="group" data-slot="input-group" className={className} {...props} />;
+}
+export function InputGroupAddon({ align = 'inline-start', ...props }: ComponentProps<'div'> & { align?: 'inline-start' | 'inline-end' | 'block-start' | 'block-end' }) {
+  return <div role="group" data-slot="input-group-addon" data-align={align} onMouseDown={event => {
+    if ((event.target as Element).closest('button,a,input,textarea,[role=button]')) return;
+    event.preventDefault();
+    event.currentTarget.parentElement?.querySelector<HTMLElement>('[data-slot=input-group-control]')?.focus();
+  }} {...props} />;
+}
+export function InputGroupButton(props: ComponentProps<typeof Button>) {
+  return <Button type="button" variant="ghost" size="sm" data-slot="input-group-button" {...props} />;
+}
+export function InputGroupText(props: ComponentProps<'span'>) { return <span data-slot="input-group-text" {...props} />; }
+export function InputGroupInput(props: ComponentProps<typeof ControlInput>) { return <ControlInput data-slot="input-group-control" {...props} />; }
+export function InputGroupTextarea(props: ComponentProps<typeof Textarea>) { return <Textarea data-slot="input-group-control" {...props} />; }

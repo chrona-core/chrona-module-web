@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { OnboardingProgress } from "../../onboarding";
 import { useLocale, useTranslation } from "../locale";
 import { navigate } from "../router";
-import { Button, Input, PageHeader, PageShell, SectionPanel, StatusBanner } from "../ui";
+import { Button, CheckControl, PageHeader, PageShell, SectionPanel, StatusBanner } from "../ui";
 import { Alert, Badge, ItemRow } from "../steward-ui";
 import { useAction } from "./action";
 import { Approval } from "./components";
@@ -99,8 +99,8 @@ function Wizard({ initial }: { initial: OnboardingProgress }) {
           <Button key={scene} disabled={action.pending || !catalog.data || !!catalog.error} onClick={() => choose(available.filter(item => item.scenes?.includes(scene)).map(item => item.name))}>{t(label)}</Button>)}</div>
         {available.map(item => <ItemRow key={item.name} title={<label htmlFor={item.name}>{title(item)}</label>}
           subtitle={[zh ? item.description : item.descriptionEn, zh ? item.notice : item.noticeEn, required.has(item.name) && t("需一并安装")].filter(Boolean).join(" · ")}
-          primaryAction={<Input type="checkbox" id={item.name} checked={names.has(item.name)} disabled={action.pending || required.has(item.name)}
-            onChange={() => choose(names.has(item.name) ? choices.filter(name => name !== item.name) : [...choices, item.name])} />} />)}
+          primaryAction={<CheckControl id={item.name} checked={names.has(item.name)} disabled={action.pending || required.has(item.name)}
+            onCheckedChange={() => choose(names.has(item.name) ? choices.filter(name => name !== item.name) : [...choices, item.name])} aria-label={title(item)} />} />)}
         {blocked && <Alert>{t("所选应用需要暂不可用的依赖。请调整选择。")}</Alert>}
         {final.length > 0 && <StatusBanner title={t("确认安装清单")}>
           {final.map(title).join(zh ? "、" : ", ")} · {t("推荐应用不额外调用模型。使用外部服务可能产生费用。")}
@@ -127,8 +127,8 @@ function Wizard({ initial }: { initial: OnboardingProgress }) {
         return <ItemRow key={item.name} title={<label htmlFor={id}>{title(item)}</label>}
           subtitle={<><span>{t(item.name === "direct" ? "使用 API Key 直连" : item.name === "remote" ? "远端节点连接" : "本机已登录的 AI 工具")} · {zh ? item.description : item.descriptionEn}</span><br />
             <span id={`${id}-requirements`}>{[zh ? item.requirements : item.requirementsEn, zh ? item.unavailable : item.unavailableEn].filter(Boolean).join(" · ")}</span></>}
-          primaryAction={<Input id={id} name={item.name} type="checkbox" checked={checked} aria-describedby={`${id}-requirements`}
-            disabled={action.pending || !available && !checked} onChange={() => setProgress({ ...progress,
+          primaryAction={<CheckControl id={id} name={item.name} checked={checked} aria-describedby={`${id}-requirements`} aria-label={title(item)}
+            disabled={action.pending || !available && !checked} onCheckedChange={() => setProgress({ ...progress,
               selected: checked ? selected.filter(name => name !== item.name) : [...selected, item.name],
               preferred: checked && preferred === item.name ? null : preferred,
             })} />} />;

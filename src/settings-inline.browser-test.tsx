@@ -107,15 +107,19 @@ async function run() {
     await until(() => !!element.querySelector('a[href="https://provider.test/authorize"]'), "authorization link");
     assert((requests.at(-1)?.body as { account?: string }).account === "account_fixture", "OAuth uses the row account identifier");
     button("编辑")!.click();
-    const auth = () => document.querySelector<HTMLSelectElement>('select[name="auth"]');
+    const auth = () => document.querySelector<HTMLButtonElement>('button[aria-label="Auth"]');
     await until(() => !!auth(), "account editor");
     assert(!document.querySelector('[data-settings-credential]'), "OAuth mode hides the password");
-    auth()!.value = "password";
-    auth()!.dispatchEvent(new Event("change", { bubbles: true }));
+    const choose = async (value: string) => {
+      auth()!.click();
+      const option = () => document.querySelector<HTMLElement>(`[data-option="${value}"]`);
+      await until(() => !!option(), value);
+      option()!.click();
+    };
+    await choose('password');
     await until(() => !!document.querySelector('[data-settings-credential]'), "conditional password");
     assert(document.querySelector<HTMLInputElement>('[data-settings-credential]')?.required, "switching to password requires a missing password");
-    auth()!.value = "oauth";
-    auth()!.dispatchEvent(new Event("change", { bubbles: true }));
+    await choose('oauth');
     await until(() => !document.querySelector('[data-settings-credential]'), "OAuth selected again");
     auth()!.form!.requestSubmit();
     await until(() => !auth(), "editor closed");

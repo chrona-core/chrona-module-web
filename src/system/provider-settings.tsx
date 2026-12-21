@@ -6,7 +6,7 @@ import { useTranslation } from "../locale";
 import { Sheet } from "../overlays";
 import { confirmDiscard } from "../router";
 import { Badge, ItemRow } from "../steward-ui";
-import { Button, PageHeader, PageShell, SectionPanel, Select, StatusBanner } from "../ui";
+import { Disclosure, Button, PageHeader, PageShell, SectionPanel, Select, StatusBanner } from "../ui";
 import { Alert } from "../steward-ui";
 import { useAction } from "./action";
 import { ModuleSettingsPanel } from "./declarative-settings";
@@ -44,13 +44,12 @@ function DriverCard({ driver: initial, hash, preferred, selected, pending, confi
         <Button size="sm" onClick={configure}>{t("配置")}</Button>
       </div>
     </div>
-    {driver.models.length > 0 && <details className="provider-models-disclosure">
-      <summary>{t("查看可用模型（{{value1}}）", { value1: String(driver.models.length) })}</summary>
+    {driver.models.length > 0 && <Disclosure className="provider-models-disclosure" title={t("查看可用模型（{{value1}}）", { value1: String(driver.models.length) })}>
       <ul>{driver.models.map(model => <li key={model.id}>
         <div className="provider-badges"><strong>{model.label}</strong>{model.label !== model.id && <code>{model.id}</code>}{model.id === driver.defaultModel && <Badge variant="info">{t("默认模型")}</Badge>}</div>
         {model.effort && <div className="provider-badges"><span className="muted">{t("思考强度")}</span>{model.effort.options.map(option => <Badge key={option} variant={option === model.effort?.default ? "info" : "neutral"}>{option}{option === model.effort?.default && ` · ${t("默认")}`}</Badge>)}</div>}
       </li>)}</ul>
-    </details>}
+    </Disclosure>}
   </li>;
 }
 

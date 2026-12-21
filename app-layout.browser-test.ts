@@ -69,7 +69,7 @@ for (const { name, tool, ready, result } of apps) test(`[WEB-072] ${name} regist
         }
         if (name === 'resource-monitor') {
           await expect(app.getByRole('heading', { level: 1 })).toHaveText(language === 'zh-CN' ? '资源监控' : 'Resource Monitor');
-          await app.locator('.resource-runs summary').click();
+          await app.locator('.resource-runs .ui-disclosure').click();
           await expect(app.locator('.resource-runs .resource-metrics')).toBeVisible();
         }
         if (name === 'remind') {

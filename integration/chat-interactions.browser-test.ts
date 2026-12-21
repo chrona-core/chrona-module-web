@@ -1432,7 +1432,7 @@ test("[CHAT-029] [CHAT-052] truncated tool history offers recovery and keeps the
   await page.reload();
   await expect(button(page, "View execution history")).toBeVisible();
   await expect(thread(page)).not.toContainText("[Pi transcript gap]");
-  await thread(page).locator(".chat-tool-group > summary").click();
+  await thread(page).locator(".chat-tool-group > .chat-tool-summary").click();
   const rows = thread(page).locator(".chat-trace-trigger");
   await expect(rows).toHaveCount(40);
   await rows.first().click();

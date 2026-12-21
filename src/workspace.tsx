@@ -1,8 +1,12 @@
+import { ScrollArea as BaseScrollArea } from "@base-ui/react/scroll-area";
+import { Collapsible } from "@base-ui/react/collapsible";
+import { ChevronRight } from "lucide-react";
+import { MessageScroller as Scroller } from "@shadcn/react/message-scroller";
 import { useTranslation } from "./locale";
 // Shared React primitives; applications own their state and operations.
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Time } from "./display";
-import { Button } from "./controls";
+import { Button, InputGroup, InputGroupAddon } from "./controls";
 import { Tabs } from "@base-ui/react/tabs";
 
 type Props<P> = P & { children?: ReactNode };
@@ -82,15 +86,16 @@ export function ViewTabs(props: Props<ViewTabsProps>) {
   </Tabs.Root>;
 }
 
-export type ComposerProps = { hint?: string; footnote?: string; disabled?: boolean; onSubmit: () => void; actions?: ReactNode };
+export type ComposerProps = { attachments?: ReactNode; hint?: string; footnote?: string; disabled?: boolean; onSubmit: () => void; actions?: ReactNode };
 export function Composer({ children, ...props }: Props<ComposerProps>) {
-  return <div className="renderer-composer-wrap"><div className="renderer-composer" onKeyDown={event => {
+  return <div className="renderer-composer-wrap"><InputGroup className="renderer-composer" onKeyDown={event => {
     if (props.disabled || event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || !(event.target instanceof HTMLTextAreaElement)) return;
     event.preventDefault(); props.onSubmit();
   }}>
     <div className="composer-input">{children}</div>
-    <div className="composer-tools">{props.hint ? <span className="composer-hint">{props.hint}</span> : null}<div className="composer-actions">{props.actions}</div></div>
-  </div>{props.footnote ? <div className="composer-footnote">{props.footnote}</div> : null}</div>;
+    {props.attachments && <InputGroupAddon align="block-start">{props.attachments}</InputGroupAddon>}
+    <InputGroupAddon align="block-end" className="composer-tools">{props.hint ? <span className="composer-hint">{props.hint}</span> : null}<div className="composer-actions">{props.actions}</div></InputGroupAddon>
+  </InputGroup>{props.footnote ? <div className="composer-footnote">{props.footnote}</div> : null}</div>;
 }
 
 export type PanelProps = { tone?: "default" | "question" | "muted" };
@@ -108,7 +113,25 @@ export type ScrollAreaProps = {
   onJumpToLatest?: () => void;
   onLeave?: (scrollTop: number | undefined) => void;
 };
-export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
+export function ScrollList(props: Props<{ label: string; viewportClassName?: string }>) {
+  return <BaseScrollArea.Root className="ui-scroll-root">
+    <BaseScrollArea.Viewport className={`ui-scroll-viewport ${props.viewportClassName ?? ''}`} aria-label={props.label}>
+      <BaseScrollArea.Content style={{ minWidth: 0 }}>{props.children}</BaseScrollArea.Content>
+    </BaseScrollArea.Viewport>
+    <BaseScrollArea.Scrollbar className="ui-scroll-bar"><BaseScrollArea.Thumb className="ui-scroll-thumb" /></BaseScrollArea.Scrollbar>
+  </BaseScrollArea.Root>;
+}
+export function ScrollArea(props: Props<ScrollAreaProps>) {
+  return <ScrollSurface {...props} />;
+}
+export function MessageScroller(props: Props<ScrollAreaProps>) {
+  // The virtualizer and the saved reading position own offset corrections.
+  return <ScrollSurface {...props} messages />;
+}
+function ScrollSurface({ children, messages, ...props }: Props<ScrollAreaProps> & { messages?: boolean }) {
+  const Root = messages ? Scroller.Root : 'div';
+  const Viewport = messages ? Scroller.Viewport : 'div';
+  const Content = messages ? Scroller.Content : 'div';
   const t = useTranslation();
   const viewport = useRef<HTMLDivElement>(null), content = useRef<HTMLDivElement>(null);
   const saved = useRef({ top: props.initialScrollTop ?? 0, pinned: !!props.follow && props.initialScrollTop === undefined, height: 0, bottom: 0 });
@@ -189,23 +212,86 @@ export function ScrollArea({ children, ...props }: Props<ScrollAreaProps>) {
     if (props.onJumpToLatest) props.onJumpToLatest();
     else viewport.current!.focus({ preventScroll: true });
   };
-  return <div className="renderer-scroll-shell">
-    <div ref={viewport} className="renderer-scroll-area" role="region" aria-label={props.label ?? t("可滚动内容")} tabIndex={0} onScroll={() => {
+  const surface = <Root data-slot={messages ? 'message-scroller' : undefined} className="renderer-scroll-shell">
+    <Viewport {...(messages && { preserveScrollOnPrepend: false, 'data-slot': 'message-scroller-viewport' })} ref={viewport} className="renderer-scroll-area" role="region" aria-label={props.label ?? t("可滚动内容")} tabIndex={0} onScroll={() => {
       const view = viewport.current!;
       // A resize can hide the mobile pane; retain both its offset and follow preference.
       if (!view.clientHeight) return;
       // A scroll event queued by our own previous bottom write can arrive after more output.
       if (!saved.current.pinned || view.scrollTop !== saved.current.top) recordScroll(view);
-    }}><div ref={content} className="renderer-scroll-content">{children}</div></div>
+    }}><Content data-slot={messages ? 'message-scroller-content' : undefined} ref={content} className="renderer-scroll-content">{children}</Content></Viewport>
     {props.follow && (unread || away) ? <Button variant="outline" type="button" className="scroll-new-content" onClick={follow}>{t(unread ? "有新内容 · 跳到最新" : "跳到最新")}</Button> : null}
-  </div>;
+  </Root>;
+  // Mount the provider below the restoration effect so it initializes first.
+  return messages ? <Scroller.Provider autoScroll={false} defaultScrollPosition={props.follow && props.initialScrollTop === undefined ? 'end' : 'start'}>
+    {surface}
+  </Scroller.Provider> : surface;
+}
+
+// Base Nova message, bubble, attachment and code block slots.
+export function MessageGroup(props: ComponentProps<'div'>) { return <div data-slot="message-group" {...props} />; }
+export function MessageAvatar(props: ComponentProps<'div'>) { return <div data-slot="message-avatar" {...props} />; }
+export function MessageHeader(props: ComponentProps<'div'>) { return <div data-slot="message-header" {...props} />; }
+export function MessageContent(props: ComponentProps<'div'>) { return <div data-slot="message-content" {...props} />; }
+export function MessageFooter(props: ComponentProps<'div'>) { return <div data-slot="message-footer" {...props} />; }
+export function BubbleGroup(props: ComponentProps<'div'>) { return <div data-slot="bubble-group" {...props} />; }
+export function BubbleContent(props: ComponentProps<'div'>) { return <div data-slot="bubble-content" {...props} />; }
+export function BubbleReactions(props: ComponentProps<'div'>) { return <div data-slot="bubble-reactions" {...props} />; }
+export function AttachmentGroup(props: ComponentProps<'div'>) { return <div data-slot="attachment-group" {...props} />; }
+export function AttachmentMedia(props: ComponentProps<'div'>) { return <div data-slot="attachment-media" {...props} />; }
+export function AttachmentContent(props: ComponentProps<'div'>) { return <div data-slot="attachment-content" {...props} />; }
+export function AttachmentTitle(props: ComponentProps<'div'>) { return <div data-slot="attachment-title" {...props} />; }
+export function AttachmentDescription(props: ComponentProps<'div'>) { return <div data-slot="attachment-description" {...props} />; }
+export function AttachmentActions(props: ComponentProps<'div'>) { return <div data-slot="attachment-actions" {...props} />; }
+export function CodeBlockHeader(props: ComponentProps<'div'>) { return <div data-slot="code-block-header" {...props} />; }
+export function CodeBlockTitle(props: ComponentProps<'div'>) { return <div data-slot="code-block-title" {...props} />; }
+export function CodeBlockActions(props: ComponentProps<'div'>) { return <div data-slot="code-block-actions" {...props} />; }
+export function CodeBlockFooter(props: ComponentProps<'div'>) { return <div data-slot="code-block-footer" {...props} />; }
+
+export function Bubble({ variant = 'secondary', ...props }: ComponentProps<'div'> & { variant?: 'secondary' | 'outline' | 'default' }) {
+  return <div data-slot="bubble" data-variant={variant} {...props} />;
+}
+export function Attachment({ orientation = 'horizontal', state, ...props }: ComponentProps<'div'> & { orientation?: 'horizontal' | 'vertical'; state?: string }) {
+  return <div data-slot="attachment" data-state={state} data-orientation={orientation} {...props} />;
+}
+export function AttachmentAction(props: ComponentProps<typeof Button>) {
+  return <Button data-slot="attachment-action" type="button" variant="ghost" size="icon-sm" {...props} />;
+}
+export function AttachmentTrigger(props: ComponentProps<typeof Button>) {
+  return <Button data-slot="attachment-trigger" type="button" variant="outline" size="sm" {...props} />;
+}
+export function CodeBlockContent({ children, ...props }: ComponentProps<'pre'>) {
+  return <pre data-slot="code-block-content" tabIndex={0} {...props}><code>{children}</code></pre>;
+}
+export function CodeBlockLine(props: ComponentProps<'span'>) { return <span data-slot="code-block-line" {...props} />; }
+
+// Base Nova Trace, adapted to Web semantic styles.
+export function Trace(props: ComponentProps<'div'>) {
+  return <div data-slot="trace" className="chat-trace" {...props} />;
+}
+export function TraceLine({ status, ...props }: ComponentProps<'span'> & { status?: 'running' | 'error' | 'pending' }) {
+  return <span data-slot="trace-line" data-status={status} className="chat-trace-line" {...props} />;
+}
+export function TraceIcon(props: ComponentProps<'span'>) { return <span data-slot="trace-icon" {...props} />; }
+export function TraceTitle(props: ComponentProps<'span'>) { return <span data-slot="trace-title" {...props} />; }
+export function TraceDescription(props: ComponentProps<'span'>) { return <span data-slot="trace-description" {...props} />; }
+export function TraceCollapsible(props: ComponentProps<typeof Collapsible.Root>) {
+  return <Collapsible.Root data-slot="trace-collapsible" {...props} />;
+}
+export function TraceCollapsibleTrigger({ children, ...props }: ComponentProps<typeof Collapsible.Trigger>) {
+  return <Collapsible.Trigger data-slot="trace-collapsible-trigger" className="chat-trace-trigger" {...props}>
+    {children}<ChevronRight aria-hidden="true" />
+  </Collapsible.Trigger>;
+}
+export function TraceCollapsibleContent(props: ComponentProps<typeof Collapsible.Panel>) {
+  return <Collapsible.Panel data-slot="trace-collapsible-content" {...props} />;
 }
 
 export type MessageProps = { author: string; time?: string; tone?: "default" | "user" | "notice"; actions?: ReactNode };
 export function Message({ children, ...props }: Props<MessageProps>) {
-  return <article className={`renderer-message message-${props.tone ?? "default"}`} aria-label={props.author}>
-    <div className="message-meta"><span className="message-avatar" aria-hidden="true" hidden>{Array.from(props.author)[0]}</span><strong>{props.author}</strong>{props.time ? <Time value={props.time} /> : null}{props.actions ? <span className="message-actions">{props.actions}</span> : null}</div>
-    <div className="message-content">{children}</div>
+  return <article data-slot="message" data-align={props.tone === 'user' ? 'end' : 'start'} className={`renderer-message message-${props.tone ?? "default"}`} aria-label={props.author}>
+    <MessageHeader className="message-meta"><MessageAvatar className="message-avatar" aria-hidden="true" hidden>{Array.from(props.author)[0]}</MessageAvatar><strong>{props.author}</strong>{props.time ? <Time value={props.time} /> : null}{props.actions ? <span className="message-actions">{props.actions}</span> : null}</MessageHeader>
+    <MessageContent className="message-content">{props.tone === 'user' ? <Bubble><BubbleContent>{children}</BubbleContent></Bubble> : children}</MessageContent>
   </article>;
 }
 

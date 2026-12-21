@@ -206,7 +206,9 @@ test("[WEB-072] [FILES-010] [FILES-011] [FILES-012] Files browses, edits and mov
 
     const binary = Buffer.alloc(2 * 1024 * 1024, 0xa5);
     const upload = page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/file"));
-    await page.getByLabel("Upload file").setInputFiles({ name: "binary.bin", mimeType: "application/octet-stream", buffer: binary });
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Upload file", exact: true }).click();
+    await (await chooser).setFiles({ name: "binary.bin", mimeType: "application/octet-stream", buffer: binary });
     expect((await upload).status()).toBe(200);
     await open("binary.bin");
     const download = page.waitForEvent("download");
@@ -240,7 +242,7 @@ test("[WEB-072] [FILES-010] [FILES-011] [FILES-012] Files browses, edits and mov
       await expect(buttons("binary.bin")).toBeVisible();
       for (const viewport of viewports) {
         await page.setViewportSize(viewport);
-        await expect(page.getByLabel(language === "en" ? "Upload file" : "上传文件")).toBeVisible();
+        await expect(page.getByRole("button", { name: language === "en" ? "Upload file" : "上传文件", exact: true })).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
       }
     }

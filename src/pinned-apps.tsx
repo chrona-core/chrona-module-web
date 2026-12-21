@@ -90,9 +90,9 @@ export function PinAppButton({ pages }: { pages: RegisteredPage[] }) {
   </Menu.Root>;
   const item = choices[0]!;
   const pinned = shortcuts.some(pin => samePin(pin, item));
-  return <button className="pin-app-button" type="button" aria-pressed={pinned} onClick={() => save(pinned ? pins.filter(pin => !samePin(pin, item)) : [...pins, item])}>
+  return <Button variant="ghost" className="pin-app-button" type="button" aria-pressed={pinned} onClick={() => save(pinned ? pins.filter(pin => !samePin(pin, item)) : [...pins, item])}>
     <Pin size={14} aria-hidden="true" />{t(pinned ? "取消固定" : "固定到导航")}
-  </button>;
+  </Button>;
 }
 
 export function PinnedAppsDialog({ open, onClose, pages, shortcuts }: {
@@ -157,7 +157,7 @@ export function PinnedApps({ pages, active, shortcuts, onOpenManage }: {
       })}</ul>
     </>}
     <Tooltip.Root>
-      <Tooltip.Trigger render={<button className="shell-pin-add" ref={trigger} type="button" aria-label={t("添加应用到导航")} onClick={onOpenManage}><Plus size={16} aria-hidden="true" /><span>{t("添加应用到导航")}</span></button>} />
+      <Tooltip.Trigger render={<Button variant="ghost" className="shell-pin-add" ref={trigger} type="button" aria-label={t("添加应用到导航")} onClick={onOpenManage}><Plus size={16} aria-hidden="true" /><span>{t("添加应用到导航")}</span></Button>} />
       <Tooltip.Portal><Tooltip.Positioner side="right" sideOffset={8} className="ui-menu-position"><Tooltip.Popup className="ui-tooltip">{t("添加应用到导航")}</Tooltip.Popup></Tooltip.Positioner></Tooltip.Portal>
     </Tooltip.Root>
   </div>;

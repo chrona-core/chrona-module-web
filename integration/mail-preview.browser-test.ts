@@ -98,7 +98,9 @@ test("[WEB-072] [MAIL-003] [MAIL-012] [MAIL-023] Mail opens a sandboxed preview 
   await draft.getByLabel("Message body", { exact: true }).fill("Draft from the Mail page");
   const binary = Buffer.alloc(2 * 1024 * 1024, 0x5a);
   const upload = page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/file"));
-  await draft.getByLabel("Add attachments").setInputFiles({ name: "attachment.bin", mimeType: "application/octet-stream", buffer: binary });
+  const chooser = page.waitForEvent("filechooser");
+  await draft.getByRole("button", { name: "Add attachments" }).click();
+  await (await chooser).setFiles({ name: "attachment.bin", mimeType: "application/octet-stream", buffer: binary });
   expect((await upload).status()).toBe(200);
   const attachment = draft.getByRole("listitem").filter({ hasText: "attachment.bin" });
   await expect(attachment).toBeVisible();

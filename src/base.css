@@ -41,6 +41,28 @@
   .ui-control:is(textarea) { width: 100%; resize: vertical; line-height: 1.55; }
   .ui-card { padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); box-shadow: var(--panel-shadow); }
   .ui-card > h2, .ui-card > h3, .ui-card > p { margin: 0 0 8px; }
+  .chat-trace { margin: 8px 0; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-surface); overflow: hidden; }
+  .chat-trace-line, .chat-trace-trigger { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .chat-trace-line { padding: 6px 10px; font-size: 13px; }
+  .chat-trace-line code { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-trace-line [data-slot=trace-title] { font-weight: 600; max-inline-size: 40%; text-overflow: ellipsis; overflow: hidden; }
+  .chat-trace-line span { flex: none; white-space: nowrap; }
+  .chat-trace-line svg, .chat-trace-trigger > svg { width: 14px; height: 14px; flex: none; transition: transform 150ms ease; }
+  .chat-trace .ui-code pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .chat-trace-trigger { width: 100%; justify-content: space-between; padding-inline-end: 10px; border: 0; background: var(--bg-header); text-align: start; cursor: pointer; }
+  .chat-trace-trigger:hover { background: var(--bg-subtle); }
+  .chat-trace > div + div { border-block-start: 1px solid var(--line); }
+  .chat-trace-trigger[data-panel-open] > svg { transform: rotate(90deg); }
+  .ui-scroll-root { position: relative; flex: 1 1 0; min-block-size: 0; overflow: hidden; }
+  .ui-scroll-viewport { block-size: 100%; overscroll-behavior: contain; padding-inline-end: 7px; }
+  .ui-scroll-root::before, .ui-scroll-root::after { position: absolute; inset-inline: 0 8px; block-size: 10px; pointer-events: none; z-index: 1; background: linear-gradient(var(--bg-rail), transparent); }
+  .ui-scroll-root[data-overflow-y-start]::before { content: ''; inset-block-start: 0; }
+  .ui-scroll-root[data-overflow-y-end]::after { content: ''; inset-block-end: 0; rotate: 180deg; }
+  .ui-scroll-bar { display: flex; justify-content: center; inline-size: 8px; opacity: .45; }
+  .ui-scroll-thumb { inline-size: 5px; border-radius: 4px; background: var(--fg-muted); }
+  .ui-scroll-root:is(:hover, :focus-within) .ui-scroll-bar, .ui-scroll-bar[data-scrolling] { opacity: 1; }
+  @media (prefers-reduced-motion: no-preference) { .ui-scroll-bar { transition: opacity 150ms; } }
+  @media (forced-colors: active) { .ui-scroll-thumb { background: CanvasText; } .ui-scroll-bar { opacity: 1; } }
   .ui-field, .ui-stack { display: grid; min-width: 0; gap: 6px; }
   .ui-field { font-size: .875rem; font-weight: 550; }
   .ui-stack { gap: 12px; }
@@ -162,6 +184,18 @@
   .ui-select-popup { min-inline-size: var(--anchor-width); max-block-size: var(--available-height); overflow: auto; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-elevated); color: var(--fg); box-shadow: var(--float-shadow); }
   .ui-select-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-block-size: 36px; padding: 5px 8px; border-radius: 5px; cursor: pointer; }
   .ui-select-item[data-highlighted] { background: var(--accent-soft); outline: none; }
+  .ui-check, .ui-radio { padding: 0; display: inline-grid; place-items: center; flex: none; inline-size: 18px; block-size: 18px; border: 1px solid var(--border-strong); border-radius: 5px; background: var(--bg-surface); vertical-align: middle; cursor: pointer; }
+  .ui-check [data-checked], .ui-check svg { display: block; }
+  .ui-check[data-checked] { background: var(--primary-fill); color: var(--on-accent); border-color: var(--primary-fill); }
+  .ui-radio { appearance: none; border-radius: 50%; margin: 2px 0; }
+  .ui-radio:checked { border: 5px solid var(--primary-fill); }
+  @media (forced-colors: active) { .ui-radio { appearance: auto; } }
+  :is(.ui-radio,.ui-check)[data-disabled] { opacity: .55; cursor: default; }
+  .ui-progress { height: 6px; background: var(--bg-subtle); overflow: hidden; border-radius: 6px; }
+  .ui-progress > div { height: 100%; background: var(--primary-fill); }
+  .ui-meter { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+  .ui-meter svg { transform: rotate(-90deg); fill: none; stroke: var(--border-subtle); stroke-width: 3; }
+  .ui-meter circle + circle { stroke: var(--accent); }
   .ui-disclosure { display: inline-flex; align-items: center; gap: 5px; padding: 4px 2px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; }
   .ui-disclosure:hover { color: var(--fg); }
   .ui-disclosure[aria-expanded="true"] svg { rotate: 90deg; }

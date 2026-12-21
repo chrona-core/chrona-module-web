@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import type { CollectionField, ModuleSettings, ScalarField, SecretScalar, SettingsAction, SettingsView } from "../../declarative-settings";
-import { Button, SectionPanel, StatusBanner } from "../ui";
+import { Button, CheckControl, Combobox, Input, Select, SectionPanel, StatusBanner } from "../ui";
 import { Badge, ItemRow } from "../steward-ui";
 import { Dialog, useConfirmation } from "../overlays";
 import { useTranslation } from "../locale";
@@ -16,25 +16,27 @@ type Change = Extract<SettingsAction, { action: "write" | "upsert-item" | "delet
 const matches = (when: { field: string; equals: unknown } | undefined, values: Values) => !when || values[when.field] === when.equals;
 
 
-function Field({ field, value, editing, pending }: { field: ScalarField; value: unknown; editing?: boolean; pending: boolean }) {
+function Field({ field, value, editing, pending, changed }: { changed(value: unknown): void; field: ScalarField; value: unknown; editing?: boolean; pending: boolean }) {
   const t = useTranslation();
   const input = { name: field.key, disabled: pending || (editing && field.immutableOnEdit) };
   const initial = typeof value === "string" || typeof value === "number" ? value : "";
-  return <label className="ui-setting-row">
+  return <div className="ui-setting-row">
     <span className="ui-setting-info"><span className="ui-setting-label">{t(field.label)}</span>{field.description && <small className="ui-setting-desc">{t(field.description)}</small>}</span>
-    <span className="ui-setting-control">
-      {field.kind === "boolean" ? <input {...input} className="ui-checkbox-input" type="checkbox" defaultChecked={(value ?? field.defaultValue) === true} /> :
-        field.kind === "select" && !field.allowCustom ? <select {...input} className="ui-control" defaultValue={initial} required={field.required}>
-          <option value="">{field.placeholder ? t(field.placeholder) : "—"}</option>
-          {field.options.map(option => <option key={option.value} value={option.value} title={option.description && t(option.description)}>{option.label}{option.description && ` · ${t(option.description)}`}</option>)}
-        </select> : field.kind === "select" ? <>
-          <input {...input} className="ui-control" defaultValue={initial} required={field.required} placeholder={field.placeholder && t(field.placeholder)} list={`settings-${field.key}`} />
-          <datalist id={`settings-${field.key}`}>{field.options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</datalist>
-        </> : <input {...input} defaultValue={initial} placeholder={field.placeholder && t(field.placeholder)} required={field.required} type={field.kind === "number" ? "number" : "text"}
-          className={field.kind === "string" && field.monospace ? "ui-control mono" : "ui-control"}
+    <div className="ui-setting-control">
+      {field.kind === "boolean" ? <CheckControl {...input} aria-label={t(field.label)} onCheckedChange={changed} defaultChecked={(value ?? field.defaultValue) === true} /> :
+        field.kind === "select" && !field.allowCustom ? <Select {...input} hideLabel label={t(field.label)} defaultValue={String(initial)} required={field.required} onChange={changed}
+          options={[{ value: "", label: field.placeholder ? t(field.placeholder) : "—" }, ...field.options.map(option => ({ value: option.value,
+            label: option.description ? option.label + " · " + t(option.description) : option.label }))]} /> :
+        field.kind === "select" ? <Combobox.Root items={field.options.map(option => option.value)} defaultInputValue={String(initial)} onInputValueChange={changed} disabled={input.disabled}>
+          <Combobox.Input aria-label={t(field.label)} name={field.key} className="ui-control" required={field.required} placeholder={field.placeholder && t(field.placeholder)} />
+          <Combobox.Portal><Combobox.Positioner className="ui-menu-position" sideOffset={4}>
+            <Combobox.Popup className="ui-select-popup"><Combobox.List>{(key: string) => <Combobox.Item className="ui-select-item" key={key} value={key}>{field.options.find(option => option.value === key)?.label} · {key}</Combobox.Item>}</Combobox.List></Combobox.Popup>
+          </Combobox.Positioner></Combobox.Portal>
+        </Combobox.Root> : <Input {...input} aria-label={t(field.label)} defaultValue={initial} placeholder={field.placeholder && t(field.placeholder)} required={field.required} type={field.kind === "number" ? "number" : "text"}
+          className={field.kind === "string" && field.monospace ? "mono" : ""}
           {...(field.kind === "number" ? { min: field.min, max: field.max, step: field.step ?? "any" } : {})} />}
-    </span>
-  </label>;
+    </div>
+  </div>;
 }
 
 function formValues(fields: ScalarField[], form: HTMLFormElement, previous: Values = {}, editing = false) {
@@ -160,11 +162,11 @@ export function DeclarativeSettingsForm({ id, view, declared, refresh }: { id: s
           });
         }}>
           <div className="ui-setting-list">{scalar.map(field => {
-            if (field.kind !== "secret") return <Field key={field.key} field={field} value={view.values[field.key]} pending={action.pending} editing />;
+            if (field.kind !== "secret") return <Field changed={() => dirtySection(section.id, true)} key={field.key} field={field} value={view.values[field.key]} pending={action.pending} editing />;
             const saved = configured(field.secretName, field.secretField, field.configured);
             return <div className="ui-setting-row" key={field.key}>
               <label className="ui-setting-info" htmlFor={`${id}-${section.id}-${field.key}`}><span className="ui-setting-label">{t(field.label)}</span>{field.description && <small className="ui-setting-desc">{t(field.description)}</small>}</label>
-              <span className="ui-setting-control"><input id={`${id}-${section.id}-${field.key}`} className="ui-control" type={field.plain ? "text" : "password"} autoComplete={field.plain ? "off" : "new-password"} spellCheck={false}
+              <span className="ui-setting-control"><Input id={`${id}-${section.id}-${field.key}`} type={field.plain ? "text" : "password"} autoComplete={field.plain ? "off" : "new-password"} spellCheck={false}
                 data-settings-secret-name={field.secretName} data-settings-secret-field={field.secretField} required={!!field.required && !saved} disabled={action.pending}
                 placeholder={saved ? t("已设置，留空不改") : field.placeholder && t(field.placeholder)} />
                 {saved && field.allowClear && <Button type="button" size="xs" disabled={action.pending} onClick={() => run(async () => {
@@ -253,10 +255,10 @@ export function DeclarativeSettingsForm({ id, view, declared, refresh }: { id: s
       });
     }}>
       <form method="post" className="ui-stack" onChange={event => { setDirtyEditor(true); setEditorValues(formValues(editor.field.fields, event.currentTarget, editor.item, !!editor.item)); }} onSubmit={saveItem}>
-        <div className="ui-setting-list">{editor.field.fields.map(field => <Field key={field.key} field={field} value={editor.item?.[field.key]} editing={!!editor.item} pending={action.pending} />)}
+        <div className="ui-setting-list">{editor.field.fields.map(field => <Field changed={value => { setDirtyEditor(true); setEditorValues(previous => ({ ...previous, [field.key]: value })); }} key={field.key} field={field} value={editor.item?.[field.key]} editing={!!editor.item} pending={action.pending} />)}
         {editorCredential && matches(editorCredential.when, editorValues) && <label className="ui-setting-row">
           <span className="ui-setting-info"><span className="ui-setting-label">{t(editorCredential.inputLabel)}</span>{editorCredential.inputDescription && <small className="ui-setting-desc">{t(editorCredential.inputDescription)}</small>}</span>
-          <span className="ui-setting-control"><input className="ui-control" type="password" data-settings-credential disabled={action.pending}
+          <span className="ui-setting-control"><Input type="password" data-settings-credential disabled={action.pending}
             placeholder={configured(editorCredential.secretName, String(editorValues[editor.field.itemKey]), !!(editor.item?._secretConfigured ?? (editor.item && !editorCredential.when))) ? t("已设置，留空不改") : undefined}
             autoComplete="new-password" required={!!editorCredential.requiredOnCreate && !configured(editorCredential.secretName, String(editorValues[editor.field.itemKey]), !!(editor.item?._secretConfigured ?? (editor.item && !editorCredential.when)))} /></span>
         </label>}</div>

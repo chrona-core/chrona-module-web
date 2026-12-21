@@ -217,7 +217,11 @@ export declare function Select(props: {
   icon?: ReactNode;
   hideLabel?: boolean;
 }): ReactNode;
+export declare function CheckControl(props: { children?: ReactNode; className?: string } & Pick<ComponentProps<typeof Checkbox.Root>, 'name' | 'checked' | 'defaultChecked' | 'disabled' | 'onCheckedChange' | 'id' | 'aria-label' | 'aria-describedby'>): ReactNode;
+export declare function Progress(props: { value: number; max: number; 'aria-label': string }): ReactNode;
+export declare function ContextMeter(props: { value: number; max: number; 'aria-label': string }): ReactNode;
 export declare function Disclosure(props: {
+  defaultOpen?: boolean;
   title: ReactNode;
   children: ReactNode;
   className?: string;
@@ -361,7 +365,12 @@ export declare function Badge(props: {
 export declare function Skeleton(): ReactNode;
 export declare function Alert(props: { children: ReactNode }): ReactNode;
 export declare function EmptyState(props: { title: string; children?: ReactNode }): ReactNode;
-export declare function InputGroup(props: { children: ReactNode }): ReactNode;
+export declare function InputGroup(props: ComponentProps<'div'>): ReactNode;
+export declare function InputGroupAddon(props: ComponentProps<'div'> & { align?: 'inline-start' | 'inline-end' | 'block-start' | 'block-end' }): ReactNode;
+export declare const InputGroupInput: typeof Input;
+export declare const InputGroupTextarea: typeof Textarea;
+export declare const InputGroupButton: typeof Button;
+export declare function InputGroupText(props: ComponentProps<'span'>): ReactNode;
 export declare function SettingsSection(props: { title: string; description?: string; children: ReactNode }): ReactNode;
 export declare function DecisionCard(props: {
   source?: ReactNode;
@@ -373,6 +382,39 @@ export declare function DecisionCard(props: {
   children?: ReactNode;
 }): ReactNode;
 export declare function StatCard(props: { label: string; value: ReactNode; children?: ReactNode }): ReactNode;
+export declare function MessageGroup(props: ComponentProps<'div'>): ReactNode;
+export declare function MessageAvatar(props: ComponentProps<'div'>): ReactNode;
+export declare function MessageHeader(props: ComponentProps<'div'>): ReactNode;
+export declare function MessageContent(props: ComponentProps<'div'>): ReactNode;
+export declare function MessageFooter(props: ComponentProps<'div'>): ReactNode;
+export declare function BubbleGroup(props: ComponentProps<'div'>): ReactNode;
+export declare function BubbleContent(props: ComponentProps<'div'>): ReactNode;
+export declare function BubbleReactions(props: ComponentProps<'div'>): ReactNode;
+export declare function AttachmentGroup(props: ComponentProps<'div'>): ReactNode;
+export declare function AttachmentMedia(props: ComponentProps<'div'>): ReactNode;
+export declare function AttachmentContent(props: ComponentProps<'div'>): ReactNode;
+export declare function AttachmentTitle(props: ComponentProps<'div'>): ReactNode;
+export declare function AttachmentDescription(props: ComponentProps<'div'>): ReactNode;
+export declare function AttachmentActions(props: ComponentProps<'div'>): ReactNode;
+export declare function CodeBlockHeader(props: ComponentProps<'div'>): ReactNode;
+export declare function CodeBlockTitle(props: ComponentProps<'div'>): ReactNode;
+export declare function CodeBlockActions(props: ComponentProps<'div'>): ReactNode;
+export declare function CodeBlockFooter(props: ComponentProps<'div'>): ReactNode;
+export declare function Bubble(props: ComponentProps<'div'> & { variant?: 'secondary' | 'outline' | 'default' }): ReactNode;
+export declare function Attachment(props: ComponentProps<'div'> & { orientation?: 'horizontal' | 'vertical'; state?: string }): ReactNode;
+export declare const AttachmentTrigger: typeof Button;
+export declare const AttachmentAction: typeof Button;
+export declare function CodeBlockContent(props: ComponentProps<'pre'>): ReactNode;
+export declare function CodeBlockLine(props: ComponentProps<'span'>): ReactNode;
+export declare function CodeBlockCopyButton(props: { code: string }): ReactNode;
+export declare function Trace(props: ComponentProps<'div'>): ReactNode;
+export declare function TraceLine(props: ComponentProps<'span'> & { status?: 'running' | 'pending' | 'error' }): ReactNode;
+export declare function TraceIcon(props: ComponentProps<'span'>): ReactNode;
+export declare function TraceTitle(props: ComponentProps<'span'>): ReactNode;
+export declare function TraceDescription(props: ComponentProps<'span'>): ReactNode;
+export declare const TraceCollapsible: typeof Collapsible.Root;
+export declare const TraceCollapsibleTrigger: typeof Collapsible.Trigger;
+export declare const TraceCollapsibleContent: typeof Collapsible.Panel;
 export declare function CodeBlock(props: { code: string; lineNumbers?: boolean }): ReactNode;
 export declare function Time(props: { value: unknown }): ReactNode;
 export declare function CollapsedText(props: { content: string; limit?: number }): ReactNode;
@@ -418,7 +460,7 @@ export type WorkspaceHeaderProps = {
 export declare function WorkspaceHeader(props: WorkspaceHeaderProps & { children?: ReactNode }): ReactNode;
 export type ViewTabsProps = { items: { value: string; label: string }[]; value?: string; onChange?: (value: string) => void };
 export declare function ViewTabs(props: ViewTabsProps & { children?: ReactNode }): ReactNode;
-export type ComposerProps = { hint?: string; footnote?: string; disabled?: boolean; onSubmit: () => void; actions?: ReactNode };
+export type ComposerProps = { attachments?: ReactNode; hint?: string; footnote?: string; disabled?: boolean; onSubmit: () => void; actions?: ReactNode };
 export declare function Composer(props: ComposerProps & { children?: ReactNode }): ReactNode;
 export type PanelProps = { tone?: "default" | "question" | "muted" };
 export declare function Panel(props: PanelProps & { children?: ReactNode }): ReactNode;
@@ -432,6 +474,7 @@ export type ScrollAreaProps = {
   onJumpToLatest?: () => void;
   onLeave?: (scrollTop: number | undefined) => void;
 };
+export declare function ScrollList(props: { label: string; viewportClassName?: string; children?: ReactNode }): ReactNode;
 export declare function ScrollArea(props: ScrollAreaProps & { children?: ReactNode }): ReactNode;
 export type MessageProps = { author: string; time?: string; tone?: "default" | "user" | "notice"; actions?: ReactNode };
 export declare function Message(props: MessageProps & { children?: ReactNode }): ReactNode;
@@ -490,6 +533,9 @@ export declare const DropdownMenu: {
   Positioner: CompoundPart<"div", { side?: "top" | "bottom" | "left" | "right"; align?: "start" | "center" | "end"; sideOffset?: number }>;
   Popup: CompoundPart<"div">;
   Item: CompoundPart<"div", { disabled?: boolean; closeOnClick?: boolean; onClick?: () => void }>;
+  RadioGroup: CompoundPart<"div", { value: string; onValueChange(value: string): void }>;
+  RadioItem: CompoundPart<"div", { value: string; disabled?: boolean }>;
+  RadioItemIndicator: CompoundPart<"span">;
   LinkItem: CompoundPart<"a", { href: string }>;
   Separator: CompoundPart<"div">;
 };
@@ -541,6 +587,24 @@ export declare const Combobox: {
   ItemIndicator: CompoundPart<"span">;
 };
 
+export declare const Questionnaire: {
+  Root: CompoundPart<"form", { items?: { name: string; required?: boolean; choices?: { value: string }[] }[] }>;
+  Item: CompoundPart<"fieldset", { name: string; required?: boolean; multiple?: boolean }>;
+  Title: CompoundPart<"legend">;
+  Description: CompoundPart<"p">;
+  Choices: CompoundPart<"div">;
+  Choice: CompoundPart<"label", { value: string; disabled?: boolean; checked?: boolean }>;
+  ChoiceInput: CompoundPart<"input">;
+  ChoiceLabel: CompoundPart<"span">;
+  ChoiceShortcut: CompoundPart<"span">;
+  Input: CompoundPart<"input">;
+  Progress: CompoundPart<"div">;
+  Error: CompoundPart<"p">;
+  Previous: CompoundPart<"button">;
+  Skip: CompoundPart<"button">;
+  Next: CompoundPart<"button">;
+  Submit: CompoundPart<"button">;
+};
 export declare const RadioGroup: CompoundPart<"div", { value?: unknown; defaultValue?: unknown; onValueChange?: (value: unknown) => void; disabled?: boolean; name?: string }>;
 export declare const Radio: {
   Root: CompoundPart<"button", { value: unknown; disabled?: boolean }>;

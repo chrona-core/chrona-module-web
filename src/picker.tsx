@@ -1,3 +1,4 @@
+import { Button } from "./controls";
 import { Combobox } from "@base-ui/react/combobox";
 import { Search, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -81,7 +82,7 @@ export function FilterablePicker<T>({
         <div className="ui-picker-search">
           <Search size={15} aria-hidden="true" />
           <Combobox.Input ref={inputRef} autoFocus={autoFocusSearch} aria-label={searchLabel ?? searchPlaceholder} placeholder={searchPlaceholder} />
-          {search && <button type="button" className="ui-picker-clear" aria-label={t("清空筛选")} onClick={clearSearch}><X size={14} aria-hidden="true" /></button>}
+          {search && <Button variant="ghost" type="button" className="ui-picker-clear" aria-label={t("清空筛选")} onClick={clearSearch}><X size={14} aria-hidden="true" /></Button>}
         </div>
         <div ref={viewportRef} className="ui-picker-viewport" aria-busy={loading || undefined}>
           {loading ? <div className="ui-picker-notice" role="status">{loadingText}</div> : !visible.some(group => group.items.length) && <div className="ui-picker-notice" role="status">{emptyText}</div>}

@@ -1,3 +1,4 @@
+import { Button } from "./controls";
 import { feedbackHref } from "./feedback-link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -161,7 +162,7 @@ function WorkPageSettings({ page, open, setOpen }: { page: Page; open: boolean; 
   const settings = useModuleSettings(page.moduleId);
   if (!settings.data?.supported && !settings.data?.credentials.length) return null;
   return <>
-    <button type="button" className="ui-button shell-page-settings" data-size="icon" data-variant="ghost" aria-label={t("设置")} onClick={() => setOpen(true)}><Settings2 size={17} aria-hidden="true" /></button>
+    <Button variant="ghost" type="button" className="shell-page-settings" size="icon" aria-label={t("设置")} onClick={() => setOpen(true)}><Settings2 size={17} aria-hidden="true" /></Button>
     {open && <Sheet open title={t("{{value1}}的设置", { value1: page.title })} closeLabel={t("关闭")} className="app-settings-overlay" onClose={() => { void confirmDiscard().then(proceed => { if (proceed) setOpen(false); }); }}>
       <div className="app-settings-overlay-body"><ModuleSettingsPanel id={page.moduleId} name={page.module} onSave={() => emitModuleEvent({ type: "module.event", moduleId: page.moduleId, module: page.module, topic: "settings.saved", payload: null, at: new Date().toISOString() })} /></div>
     </Sheet>}

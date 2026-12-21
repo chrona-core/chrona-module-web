@@ -14,15 +14,25 @@ import { useTranslation } from "./locale";
 import { Button, ControlInput } from "./controls";
 import type { MarkdownTableInput } from "../extension-slots";
 
-export { Button, Disclosure, Textarea } from "./controls";
+export {
+  MessageGroup, MessageAvatar, MessageHeader, MessageContent, MessageFooter,
+  BubbleGroup, BubbleContent, BubbleReactions, AttachmentGroup, AttachmentMedia,
+  AttachmentContent, AttachmentTitle, AttachmentDescription, AttachmentActions,
+  CodeBlockHeader, CodeBlockTitle, CodeBlockActions, CodeBlockFooter, Bubble,
+  Attachment, AttachmentAction, AttachmentTrigger, CodeBlockContent, CodeBlockLine,
+  Trace, TraceLine, TraceIcon, TraceTitle, TraceDescription, TraceCollapsible,
+  TraceCollapsibleTrigger, TraceCollapsibleContent
+} from "./workspace";
+export { InputGroup, InputGroupInput, InputGroupTextarea, InputGroupText, InputGroupAddon, InputGroupButton, Button, CheckControl, ContextMeter, Progress, Disclosure, Textarea } from "./controls";
 export { Dialog, AlertDialog, Sheet, Sheet as Drawer } from "./overlays";
-export { Workspace, WorkspaceHeader, ViewTabs, Composer, Panel, ScrollArea, Message, CodeDiff, ActionOption } from "./workspace";
+export { Workspace, WorkspaceHeader, ViewTabs, Composer, Panel, ScrollList, ScrollArea, Message, CodeDiff, ActionOption } from "./workspace";
 export { Time, CollapsedText } from "./display";
 export { PageShell, PageHeader, FilterBar, PageGrid, SectionCard, SectionPanel, StatusBanner } from "./page-layout";
 export { FilterablePicker, type FilterablePickerProps, type PickerGroup } from "./picker";
 export const Combobox = { ...BaseCombobox, Portal: ComboboxPortal };
 export { Switch } from "@base-ui/react/switch";
 export { Checkbox } from "@base-ui/react/checkbox";
+export { Questionnaire } from "@shadcn/react/questionnaire";
 export { RadioGroup } from "@base-ui/react/radio-group";
 export { Radio } from "@base-ui/react/radio";
 export { ToggleGroup } from "@base-ui/react/toggle-group";
@@ -79,7 +89,7 @@ export function Tabs({ items, value, onChange, label }: { items: { value: string
 }
 export function Table({ columns, rows, caption }: { columns: string[]; rows: ReactNode[][]; caption?: string }) {
   return <div className="ui-table"><table>{caption && <caption>{caption}</caption>}
-    <thead><tr>{columns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
+    <thead><tr>{columns.map((column, index) => <th key={index} scope="col">{column}</th>)}</tr></thead>
     <tbody>{rows.map((row, index) => <tr key={index}>{row.map((cell, at) => <td key={at}>{cell}</td>)}</tr>)}</tbody>
   </table></div>;
 }

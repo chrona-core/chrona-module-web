@@ -88,10 +88,10 @@ test("Provider Dashboard preserves responsive navigation, defaults and guarded s
         const text = await page.$eval("main", main => main.textContent ?? "");
         for (const label of expected) assert(text.includes(label), label);
         await fit(`${width}×${height} ${locale} ${theme}`);
-        await page.focus('[data-provider="remote-gpu-pi"] summary');
+        await page.focus('[data-provider="remote-gpu-pi"] .ui-disclosure');
         await page.keyboard.press("Enter");
-        await page.waitForSelector('[data-provider="remote-gpu-pi"] details[open]', { state: "attached" });
-        const detail = await page.$eval('[data-provider="remote-gpu-pi"] details[open]', element => element.textContent ?? "");
+        await page.waitForSelector('[data-provider="remote-gpu-pi"] .provider-models-disclosure:has(.ui-disclosure[aria-expanded=true])', { state: "attached" });
+        const detail = await page.$eval('[data-provider="remote-gpu-pi"] .provider-models-disclosure:has(.ui-disclosure[aria-expanded=true])', element => element.textContent ?? "");
         assert(detail.includes("Fixture Model") && detail.includes("fixture/model") && detail.includes("high"));
         assert(detail.includes(locale === "en" ? "Thinking effort" : "思考强度"));
         await fit("expanded model list");

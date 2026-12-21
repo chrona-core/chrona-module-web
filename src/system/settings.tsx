@@ -1,7 +1,7 @@
 import { useLocale, useTranslation } from "../locale";
 import { useState } from "react";
 import { ArrowUpRight, KeyRound, Settings2 } from "lucide-react";
-import { Button, FilterBar, PageHeader, PageShell, SectionPanel } from "../ui";
+import { Disclosure, Button, FilterBar, PageHeader, PageShell, SectionPanel } from "../ui";
 import { Badge, ItemRow } from "../steward-ui";
 import type { SettingsView } from "./types";
 import {
@@ -85,14 +85,13 @@ export function Settings() {
         </div>
       </SectionPanel>}
 
-      <details onToggle={event => setAuditOpen(event.currentTarget.open)}>
-        <summary>{t("高级 · 凭据审计")}</summary>
+      <Disclosure onOpenChange={setAuditOpen} title={t("高级 · 凭据审计")}>
         {auditOpen && <><QueryStatus query={credentials} />
           {credentials.data && <ul className="ui-item-list">{credentials.data.map(secret => <li key={secret.name}>
             <ItemRow title={secret.name} subtitle={secret.modules.join("、")} badge={<Badge variant={secret.configured ? "success" : "neutral"}>{t(secret.configured ? "已设置" : "未设置")}</Badge>} />
           </li>)}</ul>}
         </>}
-      </details>
+      </Disclosure>
       </div>
       <SectionPanel title={t("应用设置")} count={matches?.length} flush>
         <FilterBar searchLabel={t("搜索应用")} searchPlaceholder={t("搜索应用")} searchValue={search} onSearchChange={setSearch} />

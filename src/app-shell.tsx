@@ -161,7 +161,7 @@ export function AppShell({ authenticated, path, pageTitle, pageActions, layout, 
       }} onClick={event => { if ((event.target as Element).closest('a')) dismiss(); }}>
       <a className="shell-brand" href="/" aria-label="Chrona"><House size={18} aria-hidden="true" /><span>Chrona</span></a>
       <Tooltip.Provider delay={300}><nav className="shell-nav" aria-label={t("主导航")}>
-        <button type="button" className="shell-pin-add" aria-label={t("搜索应用和设置")} title={t("搜索应用和设置") + " (Ctrl/⌘ K)"} onClick={() => setFinding(true)}><Search size={17} /><span>{t("搜索应用和设置")}</span></button>
+        <Button variant="ghost" type="button" className="shell-pin-add" aria-label={t("搜索应用和设置")} title={t("搜索应用和设置") + " (Ctrl/⌘ K)"} onClick={() => setFinding(true)}><Search size={17} /><span>{t("搜索应用和设置")}</span></Button>
         {primaryNavigation.map(({ href, label, Icon }) => <RailLink key={href} href={href} label={t(label)} Icon={Icon} current={current === href && (!active || href !== "/apps")} />)}
         <PinnedApps pages={navigationPages} active={active} shortcuts={shortcuts} onOpenManage={() => setPinDialogOpen(true)} />
         <div className="shell-nav-footer">

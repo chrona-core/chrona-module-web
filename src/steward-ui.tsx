@@ -6,7 +6,7 @@ import { Toast } from "@base-ui/react/toast";
 import { Button, Disclosure } from "./controls";
 import { Sheet } from "./overlays";
 import { useUnsavedChanges } from "./router";
-import { ScrollArea, Message, Composer, Workspace } from "./workspace";
+import { CodeBlockActions, CodeBlockContent, CodeBlockLine, MessageScroller, Message, Composer, Workspace } from "./workspace";
 import { useTranslation } from "./locale";
 
 export function Badge({ children, variant = "neutral" }: { children: ReactNode; variant?: "neutral" | "accent" | "warning" | "info" | "success" | "danger" }) {
@@ -15,7 +15,6 @@ export function Badge({ children, variant = "neutral" }: { children: ReactNode; 
 export function Skeleton() { return <div className="ui-skeleton" aria-hidden="true" />; }
 export function Alert({ children }: { children: ReactNode }) { return <div className="ui-alert" role="alert">{children}</div>; }
 export function EmptyState({ title, children }: { title: string; children?: ReactNode }) { return <div className="ui-empty"><strong>{title}</strong>{children}</div>; }
-export function InputGroup({ children }: { children: ReactNode }) { return <div className="ui-input-group">{children}</div>; }
 export function SettingsSection({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return <section className="ui-settings-section"><h2>{title}</h2>{description && <p className="muted">{description}</p>}{children}</section>;
 }
@@ -34,7 +33,7 @@ export function StatCard({ label, value, children }: { label: string; value: Rea
   return <div className="ui-stat"><span>{label}</span><strong>{value}</strong>{children}</div>;
 }
 export const SplitWorkspace = Workspace;
-export function CodeBlock({ code, lineNumbers }: { code: string; lineNumbers?: boolean }) {
+export function CodeBlockCopyButton({ code }: { code: string }) {
   const t = useTranslation();
   const [status, setStatus] = useState<"已复制" | "复制失败">();
   const resetTimer = useRef<number>(undefined);
@@ -52,14 +51,17 @@ export function CodeBlock({ code, lineNumbers }: { code: string; lineNumbers?: b
     resetTimer.current = window.setTimeout(() => setStatus(undefined), 2000);
   }
 
-  return <div className="ui-code">
-    <div className="ui-code-actions" data-feedback={status ? "" : undefined}>
+  return <CodeBlockActions className="ui-code-actions" data-feedback={status ? "" : undefined}>
       <span role="status">{status && t(status)}</span>
       <Button type="button" size="icon-sm" aria-label={t("复制内容")} title={t("复制内容")} onClick={() => void copy()}>
         {status === "已复制" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
       </Button>
-    </div>
-    <pre tabIndex={0}><code>{lineNumbers ? code.split("\n").map((line, index) => <span key={index}><i aria-hidden="true">{index + 1}</i>{line}{"\n"}</span>) : code}</code></pre>
+  </CodeBlockActions>;
+}
+export function CodeBlock({ code, lineNumbers }: { code: string; lineNumbers?: boolean }) {
+  return <div data-slot="code-block" className="ui-code">
+    <CodeBlockCopyButton code={code} />
+    <CodeBlockContent>{lineNumbers ? code.split("\n").map((line, index) => <CodeBlockLine key={index}><i aria-hidden="true">{index + 1}</i>{line}{"\n"}</CodeBlockLine>) : code}</CodeBlockContent>
   </div>;
 }
 export const useToast = Toast.useToastManager;
@@ -72,7 +74,7 @@ export function ToastProvider({ children }: { children: ReactNode }) { return <T
 export function UserBubble({ author, time, actions, children }: { author: string; time?: string; actions?: ReactNode; children: ReactNode }) { return <Message author={author} time={time} actions={actions} tone="user">{children}</Message>; }
 export function TraceList({ children, title }: { children: ReactNode; title: string }) { return <Disclosure className="ui-trace" title={title}>{children}</Disclosure>; }
 export function AttachmentChip({ href, label }: { href: string; label: string }) { return <a href={href} className="ui-badge" download>{label}</a>; }
-export const ConversationKit = { MessageScroller: ScrollArea, MessageItem: Message, UserBubble, TraceList, QuestionnaireCard: DecisionCard, AttachmentChip, ComposerBox: Composer };
+export const ConversationKit = { MessageScroller, MessageItem: Message, UserBubble, TraceList, QuestionnaireCard: DecisionCard, AttachmentChip, ComposerBox: Composer };
 
 export type RowActionItem = {
   label: string;
@@ -120,7 +122,7 @@ export function ItemRow({ icon, title, subtitle, badge, meta, href, onClick, exp
   const main = href
     ? <a className="ui-item-main" href={href}>{body}</a>
     : onClick
-      ? <button type="button" className="ui-item-main" aria-expanded={expanded} onClick={onClick}>{body}</button>
+      ? <Button variant="ghost" type="button" className="ui-item-main" aria-expanded={expanded} onClick={onClick}>{body}</Button>
       : <div className="ui-item-main">{body}</div>;
   return <div className="ui-item-row">
     {main}
