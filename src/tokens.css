@@ -1,6 +1,12 @@
 @layer tokens {
   :root {
     color-scheme: light dark;
+    --motion-press: 90ms;
+    --motion-hover: 140ms;
+    --motion-state: 200ms;
+    --motion-panel: 240ms;
+    --motion-page: 280ms;
+    --motion-ease: cubic-bezier(.2,.75,.25,1);
     --bg-canvas: light-dark(#fdfdff, #181822);
     --bg-rail: light-dark(#e9e6f8, #1d1e2b);
     --bg-surface: light-dark(#ffffff, #232431);

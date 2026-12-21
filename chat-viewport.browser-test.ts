@@ -232,8 +232,15 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       if (target === 'chat.list') return Response.json({ items: rows.filter(row => !args?.query || row.title.toLowerCase().includes(args.query)).map(row => row.id === 'long'
         ? { ...row, runState: backgroundStatus === 'completed' ? undefined : backgroundStatus } : row) });
       if (target === 'chat.transcript-page' && args.runId === 'oversized-final') {
-        return Response.json({ status: 'available', gaps: ['oversized:1'], nextCursor: null,
-          items: [{ kind: 'text', text: 'Earlier note' }] });
+        if (args.cursor) {
+          const json = Buffer.from(JSON.stringify({ kind: 'text', messageId: 'final', text: 'Long final preview — complete 🙂' }));
+          const first = args.cursor === 'item:1:0';
+          assert(first || args.cursor === 'item:1:1');
+          return Response.json({ status: 'available', items: [], gaps: [], nextCursor: first ? 'item:1:1' : null,
+            fragment: (first ? json.subarray(0, -4) : json.subarray(-4)).toString('base64') });
+        }
+        return Response.json({ status: 'available', gaps: ['oversized:1', 'missing:2'], start: 0, itemPrefix: 'item:', nextCursor: null,
+          items: [{ kind: 'text', messageId: 'note', text: 'Earlier note' }] });
       }
       if (target === 'chat.transcript-page' && args.runId === 'archived-run') {
         assert.equal(args.archive, true);
@@ -253,7 +260,10 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
           delegation: { parentConversationId: args.id === 'orphan' ? 'missing-parent' : 'long' } });
         if (args.id === 'missing-parent') return Response.json({ message: 'Conversation not found' }, { status: 404 });
         if (args.id === 'window-test') {
-          if (args.detailSeq) return Response.json({ text: args.offset ? 'section two' : 'section one', next: args.offset ? null : 10 });
+          if (args.detailSeq) {
+            assert.equal(args.detailSeq, 105);
+            return Response.json({ text: args.offset ? 'section two' : 'entry 105 section one ', next: args.offset ? null : 22 });
+          }
           const end = args.afterSeq ? Math.min(windowCount, args.afterSeq + 50) : (args.beforeSeq ?? windowCount + 1) - 1;
           const first = args.afterSeq ? args.afterSeq + 1 : Math.max(1, end - 49);
           const versions = Array.from({ length: end - first + 1 }, (_, i) => String(first + i));
@@ -368,7 +378,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       rows.push({ id: 'window-test', title: 'Window', pinned: false, archived: false, updatedAt: '2025-12-31T00:00:00Z' });
       try {
         await isolated.goto(new URL('/chat?conversation=window-test&lang=en', server.url).href);
-        const entry = (n: number) => isolated.getByText('entry ' + n, { exact: true });
+        const entry = (n: number) => isolated.getByText(n === 105 ? 'entry 105 section one section two' : 'entry ' + n, { exact: true });
         const click = (name: string) => isolated.getByRole('button', { name, exact: true }).click();
         await entry(105).waitFor();
         await isolated.getByText('Loading execution history…').waitFor();
@@ -377,15 +387,17 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
         await click('Retry');
         await isolated.getByText('First progress', { exact: true }).waitFor();
         await isolated.getByText('Earlier note', { exact: true }).waitFor();
-        await isolated.getByText('Long final preview', { exact: true }).waitFor();
+        const restored = isolated.getByRole('article').filter({ hasText: 'Long final preview — complete 🙂' });
+        await restored.getByText('Long final preview — complete 🙂', { exact: true }).waitFor();
+        await isolated.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+        await restored.getByRole('button', { name: 'Copy message', exact: true }).click();
+        await isolated.waitForFunction(async () => await navigator.clipboard.readText() === 'Earlier note\n\nLong final preview — complete 🙂');
+        await restored.getByRole('button', { name: 'Copy by section' }).waitFor();
         await isolated.getByText('There are 1 unreadable gaps in the history.').waitFor();
         assert.equal(await isolated.getByText('Final response', { exact: true }).count(), 1);
         await isolated.getByText('read', { exact: true }).click();
         await isolated.getByText('Archived output', { exact: true }).waitFor();
-        await entry(105).locator('xpath=ancestor::article').getByRole('button', { name: 'Read full content in sections' }).click();
-        await isolated.getByText('section one').waitFor();
-        await click('Next section');
-        await isolated.getByText('section two').waitFor();
+        assert.equal(await isolated.getByRole('button', { name: /Read full content in sections|Next section|Previous section|Collapse content/ }).count(), 0);
         await click('Earlier messages');
         await entry(55).waitFor();
         const patch = isolated.waitForResponse(r => r.url().endsWith('/api/web/call') && !!r.request().postDataJSON()?.args?.known);
@@ -593,7 +605,23 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     inlineMode = 'active';
     await page.goto(inlineUrl);
     await page.waitForFunction(() => [...document.images].some(image => image.src.startsWith('blob:') && image.naturalWidth > 0));
+    const motionPanel = page.locator('[data-slot=trace-collapsible-content]').last();
     await page.click('.chat-trace-trigger');
+    const heights = await motionPanel.evaluate(async panel => {
+      const samples: number[] = [];
+      do {
+        samples.push(panel.getBoundingClientRect().height);
+        await new Promise(requestAnimationFrame);
+      } while (samples.length < 40 && (samples.length < 5 || panel.getAnimations().length));
+      return [...samples, panel.getBoundingClientRect().height];
+    });
+    assert(heights.some(h => h > 0 && h < heights.at(-1)!), 'intermediate trace heights ' + heights);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.click('.chat-trace-trigger');
+    await motionPanel.waitFor({ state: 'hidden' });
+    await page.click('.chat-trace-trigger');
+    assert.equal(await motionPanel.evaluate(el => el.getAnimations().length), 0);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.waitForFunction(() => [...document.images].filter(image => image.src.startsWith('blob:') && image.naturalWidth > 0).length === 2);
     await page.click('[data-chrona-app="mermaid"] button[aria-label="Zoom in"], [data-chrona-app="mermaid"] button[aria-label="放大"]');
     await page.waitForFunction(() => document.querySelector('.mermaid-controls')?.textContent?.includes('125%'));
@@ -912,7 +940,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     await page.keyboard.press('Escape');
     await dock.getByRole('button', { name: /Dismiss completion notice|关闭完成提示/ }).click();
     await dock.waitFor({ state: 'detached' });
-    assert.equal(await page.locator('.chat-subagent-card [data-chat-task="verify"]:visible').count(), 0);
+    await page.locator('.chat-subagent-card [data-chat-task="verify"]').waitFor({ state: 'hidden' });
     parentContinues = false;
     backgroundStatus = 'waiting';
     await page.goto(new URL('/chat?conversation=orphan', server.url).href);

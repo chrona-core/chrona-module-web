@@ -464,6 +464,7 @@ export type ComposerProps = { attachments?: ReactNode; hint?: string; footnote?:
 export declare function Composer(props: ComposerProps & { children?: ReactNode }): ReactNode;
 export type PanelProps = { tone?: "default" | "question" | "muted" };
 export declare function Panel(props: PanelProps & { children?: ReactNode }): ReactNode;
+export declare function useSelectionMotion(root: RefObject<HTMLElement | null>, selector: string, key: string, horizontal?: boolean): void;
 export type ScrollAreaProps = {
   label?: string; follow?: boolean;
   /** When supplied, only changes to this key signal new content while scrolled up. */

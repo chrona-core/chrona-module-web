@@ -1,1 +1,1 @@
-import{Ea,$o,Go}from"./chunk-87b1sn21.js";export{Ea as createRoot,$o as hydrateRoot,Go as version};
+import{Ea,Go,Wo}from"./chunk-fpjh6yeh.js";export{Ea as createRoot,Go as hydrateRoot,Wo as version};

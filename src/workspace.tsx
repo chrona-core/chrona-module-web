@@ -4,12 +4,28 @@ import { ChevronRight } from "lucide-react";
 import { MessageScroller as Scroller } from "@shadcn/react/message-scroller";
 import { useTranslation } from "./locale";
 // Shared React primitives; applications own their state and operations.
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type RefObject, type ReactNode } from "react";
 import { Time } from "./display";
 import { Button, InputGroup, InputGroupAddon } from "./controls";
 import { Tabs } from "@base-ui/react/tabs";
 
 type Props<P> = P & { children?: ReactNode };
+// Only the selected decoration moves. Keep links, focus and scroll offsets in place.
+export function useSelectionMotion(root: RefObject<HTMLElement | null>, selector: string, key: string, horizontal = false) {
+  const previous = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const item = root.current?.querySelector<HTMLElement>(selector) ?? null;
+    const old = previous.current;
+    previous.current = item;
+    if (!item || !old?.isConnected || old === item || !old.offsetWidth || !item.offsetWidth || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const axis = horizontal ? 'left' : 'top';
+    const delta = old.getBoundingClientRect()[axis] - item.getBoundingClientRect()[axis];
+    if (!delta || Math.abs(delta) > (horizontal ? root.current!.clientWidth : root.current!.clientHeight)) return;
+    item.style.setProperty(horizontal ? '--indicator-x' : '--indicator-y', delta + 'px');
+    item.dataset.indicatorMove = '';
+    return () => { delete item.dataset.indicatorMove; };
+  }, [key, root, selector, horizontal]);
+}
 export type WorkspaceProps = { sidebarLabel?: string; mainLabel?: string; sidebarOpen?: boolean; onSidebarOpenChange?: (open: boolean) => void; mobileSidebarOpen?: boolean; onMobileSidebarOpenChange?: (open: boolean) => void; toolbar?: "hidden" | "desktop"; breadcrumb?: string; title?: string; description?: string };
 function WorkspaceBrand({ title, description }: Pick<WorkspaceProps, "title" | "description">) {
   if (!title && !description) return null;

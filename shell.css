@@ -125,7 +125,13 @@
 .shell-nav-footer { display: flex; flex-direction: column; gap: 2px; margin-block-start: auto; padding-block-start: 8px; border-block-start: 1px solid var(--border-subtle); }
 .shell-nav a, .shell-mobile a { display: flex; align-items: center; gap: 10px; color: var(--fg); padding: 6px 10px; border-radius: 6px; min-height: 36px; font-size: 14px; font-weight: 500; }
 .shell-nav a:hover, .shell-mobile a:hover { text-decoration: none; background: var(--bg-subtle); }
-.shell-nav [aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.shell-nav [aria-current="page"] { position: relative; isolation: isolate; color: var(--accent); font-weight: 600; }
+.shell-nav [aria-current="page"]::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--accent-soft); }
+@media (prefers-reduced-motion: no-preference) {
+  .shell-nav a, .shell-mobile a { transition: color var(--motion-hover), background-color var(--motion-hover); }
+  .shell-nav svg, .shell-mobile svg { transition: scale var(--motion-hover); }
+  .shell-nav a:active svg, .shell-mobile a:active svg { scale: .9; }
+}
 .shell-nav svg { flex: none; }
 .shell-brand svg, .shell-nav a svg, .shell-mobile a svg, .shell-pin-add svg { width: 20px; height: 20px; }
 .shell-brand, .shell-nav a, .shell-pin-add { min-block-size: 40px; }

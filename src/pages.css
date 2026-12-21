@@ -257,6 +257,8 @@
 .renderer-workspace .renderer-scroll-shell { height: auto; flex: 1 1 0; }
 .renderer-scroll-area { flex: 1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; scrollbar-gutter: stable; }
 .renderer-workspace .renderer-scroll-area { scrollbar-gutter: auto; }
+.renderer-workspace .renderer-scroll-area:focus-visible { outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -2px; border-radius: 6px; }
+.renderer-workspace .composer-input textarea:focus-visible { outline: none; }
 .renderer-scroll-content { min-width: 0; padding: 4px; overflow-wrap: anywhere; }
 .renderer-workspace .workspace-main > .renderer-scroll-shell > .renderer-scroll-area > .renderer-scroll-content { max-width: 1040px; margin: 0 auto; padding: 16px 28px 24px; }
 .scroll-new-content { position: absolute; bottom: 12px; align-self: center; min-height: 36px; padding: 6px 14px; color: var(--accent); border-color: var(--accent); background: var(--card); box-shadow: var(--float-shadow); }

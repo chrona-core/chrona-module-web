@@ -25,7 +25,7 @@ export {
 } from "./workspace";
 export { InputGroup, InputGroupInput, InputGroupTextarea, InputGroupText, InputGroupAddon, InputGroupButton, Button, CheckControl, ContextMeter, Progress, Disclosure, Textarea } from "./controls";
 export { Dialog, AlertDialog, Sheet, Sheet as Drawer } from "./overlays";
-export { Workspace, WorkspaceHeader, ViewTabs, Composer, Panel, ScrollList, ScrollArea, Message, CodeDiff, ActionOption } from "./workspace";
+export { useSelectionMotion, Workspace, WorkspaceHeader, ViewTabs, Composer, Panel, ScrollList, ScrollArea, Message, CodeDiff, ActionOption } from "./workspace";
 export { Time, CollapsedText } from "./display";
 export { PageShell, PageHeader, FilterBar, PageGrid, SectionCard, SectionPanel, StatusBanner } from "./page-layout";
 export { FilterablePicker, type FilterablePickerProps, type PickerGroup } from "./picker";

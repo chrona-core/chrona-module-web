@@ -4,6 +4,7 @@ import { Menu } from "@base-ui/react/menu";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { Button, ControlInput } from "./controls";
 import { Dialog } from "./overlays";
+import { useSelectionMotion } from "./workspace";
 import { navigate } from "./router";
 import { ItemRow } from "./steward-ui";
 import { useLocale, useTranslation } from "./locale";
@@ -126,6 +127,16 @@ export function AppShell({ authenticated, path, pageTitle, pageActions, layout, 
   }, []);
   const [pinDialogOpen, setPinDialogOpen] = useState(false);
   const current = activeNavigation(path);
+  useSelectionMotion(rail, '.shell-nav [aria-current="page"]', path);
+  const main = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!main.current?.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const style = getComputedStyle(main.current);
+    const animation = main.current.animate([{ opacity: .72 }, { opacity: 1 }], {
+      duration: parseFloat(style.getPropertyValue('--motion-page')), easing: style.getPropertyValue('--motion-ease').trim(),
+    });
+    return () => animation.cancel();
+  }, [path]);
   const compact = railPreference === null ? current === "/chat" || narrow : railPreference === "true";
   const title = mobileNavigation.find(item => item.href === current)?.label ?? "系统与活动";
   const context = pageTitle ? `${t("应用")} / ${pageTitle}` : path.startsWith("/modules/") || path === "/settings/providers" ? t(title) : "";
@@ -207,7 +218,7 @@ export function AppShell({ authenticated, path, pageTitle, pageActions, layout, 
           </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>}
       </div>
     </header>
-    <main id="main" tabIndex={-1}>{children}</main>
+    <main ref={main} id="main" tabIndex={-1}>{children}</main>
     {authenticated && <nav className="shell-mobile" aria-label={t("主导航")}>
       {mobileNavigation.map(({ href, label, Icon }) => <span key={href}><a href={href} aria-label={t(label)} aria-current={current === href ? "page" : undefined}><Icon size={18} aria-hidden="true" /><span>{t(label)}</span></a></span>)}
     </nav>}
