@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "provides": {
     "events": "1.0.0",
-    "pages": "1.0.0",
+    "pages": "1.1.0",
     "access": "1.0.0"
   },
   "name": "web",
@@ -363,7 +363,7 @@
               { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.markdown-code"] }, "language": { "type": "string" } }, "required": ["slot", "language"], "additionalProperties": false },
               { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.tool-result"] }, "tool": { "type": "string" } }, "required": ["slot", "tool"], "additionalProperties": false },
               { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.commands"] }, "command": { "type": "string", "description": "2-41 lowercase letters, digits or hyphens, beginning with a letter" }, "conversationAction": { "type": "boolean" } }, "required": ["slot", "command"], "additionalProperties": false },
-              { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.conversation-actions", "chat.file-preview", "chat.markdown-table", "chat.composer-footer", "chat.turn-footer", "chat.model-output-footer", "chat.floating-actions", "workspace.sidebar", "apps.tab", "apps.home"] } }, "required": ["slot"], "additionalProperties": false }
+              { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.conversation-actions", "chat.file-preview", "chat.markdown-table", "chat.composer-footer", "chat.turn-footer", "chat.model-output-footer", "chat.floating-actions", "workspace.sidebar", "files.workspace", "apps.tab", "apps.home"] } }, "required": ["slot"], "additionalProperties": false }
             ]
           },
           "vendorCss": {

@@ -22,7 +22,7 @@ const pageMatch = z.discriminatedUnion("slot", [
   z.object({ slot: z.literal("chat.conversation-actions") }).strict(),
   z.object({ slot: z.literal("chat.markdown-code"), language: z.string().regex(/^[a-z0-9_+-]{1,64}$/) }).strict(),
   z.object({ slot: z.literal("chat.tool-result"), tool: z.string().regex(/^[a-zA-Z0-9_.:-]{1,200}$/) }).strict(),
-  z.object({ slot: z.enum(["chat.markdown-table", ...additiveInlineSlots, "workspace.sidebar", "chat.file-preview", "apps.tab", "apps.home"]) }).strict(),
+  z.object({ slot: z.enum(["chat.markdown-table", ...additiveInlineSlots, "workspace.sidebar", "files.workspace", "chat.file-preview", "apps.tab", "apps.home"]) }).strict(),
 ]) satisfies z.ZodType<PageMatch>;
 const pageTitle = z.string().trim().min(1).max(80);
 const pageDescription = z.string().trim().min(1).max(160);
@@ -304,7 +304,7 @@ export async function describeCatalog(options: { sdk?: boolean; moduleDir?: stri
     "To report one degraded capability for ten minutes, declare web.publish and send topic app.health with payload {state:'degraded', capability:'sync', reason:'disconnected'}. Use a lowercase slug and reason unconfigured, disconnected, unavailable or failed. Clear with {state:'clear'}. Reporting does not change kernel policy.",
     "Use useModuleRoute for standalone subroutes and useModuleTranslation for a module dictionary. Declare transfer: { tool } to upload and read module files via the authenticated page endpoint.",
     "Register Chat actions as surface:modal with match {slot:'chat.commands',command:'weekly',conversationAction:true} or {slot:'chat.conversation-actions'}. The action may offer plain text for user review with host.offerDraftText.",
-    "Use surface:inline with match.slot files.open, extensions (lowercase dot suffixes) and modes (preview or edit) for selectable file handlers. Use surface:modal with match.slot chat.file-preview for the Chat file preview. Use surface:inline for Chat Markdown code, tool results, Markdown tables, composer footer, turn footer, model output footer and floating actions. See docs/web-executable-components.md for exact slot IDs, payloads and fallback behavior.",
+    "Use surface:inline with match.slot files.open, extensions (lowercase dot suffixes) and modes (preview or edit) for selectable file handlers. Files registers files.workspace as an inline tree and file tab surface for Chat. chat.file-preview is a legacy modal. Use surface:inline for Chat Markdown code, tool results, Markdown tables, composer footer, turn footer, model output footer and floating actions. See docs/web-executable-components.md for exact slot IDs, payloads and fallback behavior.",
   ] };
   if (!options.sdk) return base;
   const root = options.moduleDir ?? import.meta.dirname;

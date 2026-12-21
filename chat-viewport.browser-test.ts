@@ -28,6 +28,7 @@ const transcript = [
 ];
 const fileViewer = join(root, '../chrona-module-files/dist');
 const filePage = { module: 'files', moduleId: 'files', id: 'preview', title: 'File preview', layout: 'document', surface: 'modal', match: { slot: 'chat.file-preview' }, revision: '1', hash: 'fixture', hasVendorJavascript: true, tools: [], keyed: [], props: {} };
+const workspacePage = { ...filePage, id:'workspace', surface:'inline', match:{slot:'files.workspace'}, hasStyle:true };
 const mermaid = join(root, '../chrona-module-mermaid/dist');
 const diagram = 'graph TD\n  A[Start] --> B[Finish]';
 test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069] Chat preserves viewport, task and conversation behavior', async ({ page }, testInfo) => {
@@ -165,13 +166,13 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     if (path === '/api/web/pages') {
       if (request.url.endsWith('surface=modal')) return Response.json([filePage]);
       if (!request.url.endsWith('surface=inline')) return Response.json([registered]);
-      if (inlineMode === 'inactive') return Response.json([]);
+      if (inlineMode === 'inactive') return Response.json([workspacePage]);
       if (inlineMode === 'review') return Response.json(['chat.markdown-table', 'chat.model-output-footer'].map(slot => ({
         ...registered, module: 'review', moduleId: 'review', id: slot.slice(5), surface: 'inline', match: { slot }, hasStyle: false,
       })));
       if (inlineMode === 'broken') return Response.json([{ ...renderers[0], revision: 'broken' }]);
       if (inlineMode === 'conflict') return Response.json([renderers[0], { ...renderers[0], id: 'duplicate' }]);
-      return Response.json([...renderers, ...panels.map(panel => panel.entry)]);
+      return Response.json([workspacePage, ...renderers, ...panels.map(panel => panel.entry)]);
     }
     if (path === '/api/web/file-preview' && request.method === 'POST') {
       const args = await request.json();
@@ -192,7 +193,8 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       if (asset === 'source' || asset === 'vendor-0.js') return new Response(Bun.file(join(mermaid, asset === 'source' ? 'page.js' : asset)));
       if (asset === 'style') return new Response(Bun.file(join(mermaid, 'page.css')));
     }
-    if (path.startsWith('/api/web/pages/files/preview/')) {
+    if (path.startsWith('/api/web/pages/files/preview/') || path.startsWith('/api/web/pages/files/workspace/')) {
+      if (path.endsWith('/style')) return new Response(Bun.file(join(fileViewer, 'page.css')));
       const asset = path.split('/').at(-1);
       if (asset === 'source' || (asset && /^vendor-\d+\.js$/.test(asset))) return new Response(Bun.file(join(fileViewer, asset === 'source' ? 'page.js' : asset)));
     }
@@ -580,15 +582,22 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     await ignored.click();
     await panelBody.getByText('notes', { exact: true }).click();
     await panelBody.getByText('example.md', { exact: true }).click();
-    await page.getByRole('dialog', { name: 'example.md' }).getByText('First line Second line Third line', { exact: true }).waitFor();
-    const previewDialog = page.getByRole('dialog', { name: 'example.md' });
-    assert(await previewDialog.evaluate(el => el.clientWidth >= innerWidth - 24 && el.clientHeight >= innerHeight - 24));
-    await previewDialog.getByRole('button', { name: 'Restore window' }).click();
-    await previewDialog.getByRole('button', { name: 'Maximize' }).click();
+    // [FILES-106] Workspace and message files open inside the current pane, never a modal.
+    await page.locator('.chat-file-pane').getByText('First line Second line Third line', {exact:true}).waitFor();
+    assert.equal(await page.getByRole('dialog', {name:'example.md'}).count(), 0);
+    await page.getByRole('button', {name:'Keep open', exact:true}).click();
+    await page.waitForFunction(()=>Object.keys(sessionStorage).some(key=>key.startsWith('chat.files.') && sessionStorage.getItem(key)?.includes('notes/example.md')));
+    await page.setViewportSize({width:390,height:844});
+    await page.locator('.chat-file-pane').waitFor();
+    assert(await page.locator('.chat-task-main').first().isHidden());
+    await page.setViewportSize({width:1440,height:900});
     assert.equal(previewedFile?.path, 'notes/example.md');
     assert.equal(previewedFile?.providerId, 'pi');
-    await page.keyboard.press('Escape');
-    await page.locator('[role=dialog]').waitFor({ state: 'hidden' });
+    await page.getByRole('button', {name:'Full width',exact:true}).click();
+    assert(await page.locator('.chat-task-main').first().isHidden());
+    await page.getByRole('button', {name:'Split',exact:true}).click();
+    assert(await page.locator('.chat-task-main').first().isVisible());
+    await page.getByRole('button', {name:'Close example.md'}).click();
     assert.equal(libraryRequests, 0);
     await page.screenshot({ path: testInfo.outputPath('sidebar-files.png') });
     await switchPanel('Reminders');
@@ -626,7 +635,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     await panelBody.getByRole('button', { name: 'Refresh file tree' }).click();
     await panelBody.getByText('file-0', { exact: true }).waitFor();
     assert(await panelBody.getByRole('treeitem').count() < 40);
-    await panelBody.locator('.chat-tree-scroll').evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await panelBody.locator('.files-tree-scroll').evaluate(el => { el.scrollTop = el.scrollHeight; });
     await panelBody.getByText('file-999', { exact: true }).waitFor();
     await togglePanel.click();
     await togglePanel.click();
@@ -1067,11 +1076,10 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       await page.$$eval('.chat-thread a', (links, text) => {
         (links.find(link => link.textContent === text) as HTMLAnchorElement).click();
       }, label);
-      await page.waitForFunction(text => document.querySelector('[role=dialog] .preview-line.marked code')?.textContent === text, line);
+      await page.waitForFunction(text => document.querySelector('.chat-file-pane .preview-line.marked code')?.textContent === text, line);
       assert.equal(previewedFile?.providerId, 'pi');
       assert.equal(previewedFile?.path, path);
-      await page.keyboard.press('Escape');
-      await page.waitForSelector('[role=dialog]', { state: "hidden" });
+      await page.locator('.chat-file-tabs button').first().click();
       assert.equal(new URL(page.url()).searchParams.get('conversation'), 'long');
     }
     await page.getByRole('button', { name: 'fixture.png' }).click();

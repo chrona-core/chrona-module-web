@@ -238,6 +238,8 @@ function App() {
   const inlinePages = inlineInventory.isError ? undefined : inlineInventory.data;
   const sidebars = useMemo(() => inlinePages?.filter(page => page.match?.slot === "workspace.sidebar" && page.moduleId !== activePage?.moduleId)
     .map(page => localizePage(page, locale)).sort((a, b) => a.module.localeCompare(b.module) || a.id.localeCompare(b.id)), [inlinePages, activePage, locale]);
+  const fileHandlers = useMemo(() => inlinePages?.flatMap(page => page.match?.slot === 'files.open' ? [{ ...page.match,
+    module: page.module, id: page.id, title: localizePage(page, locale).title }] : []), [inlinePages, locale]);
   const deps = useMemo<Deps | null>(() => activePage && pageInstance ? { ...registeredDeps(activePage, request, navigate),
     ...(selected && { route: registeredRoute(new URL(location, window.location.origin), pageRoot, navigate) }),
     openSettings: () => setSettingsLocation(pageInstance),
@@ -264,11 +266,14 @@ function App() {
       openModalSlot: request => setModal({ origin: pageInstance, request }),
     }),
     ...((activePage.module === 'files' || activePage.module === 'chat') && {
-      fileHandlers: inlinePages?.flatMap(page => page.match?.slot === 'files.open' ? [{ ...page.match,
-        module: page.module, id: page.id, title: localizePage(page, locale).title }] : []),
-      renderInline: (input, fallback) => activePage.module === 'files' && input.slot !== 'files.open' ? fallback : renderInlineSlot(inlinePages, input, fallback, page => registeredDeps(page, request, navigate)),
+      fileHandlers,
+      renderInline: (input, fallback) => activePage.module === 'files' && input.slot !== 'files.open' ? fallback : renderInlineSlot(inlinePages, input, fallback, page => ({
+        ...registeredDeps(page, request, navigate),
+        ...(input.slot === 'files.workspace' && { fileHandlers, renderInline: (nested, otherwise) => nested.slot === 'files.open'
+          ? renderInlineSlot(inlinePages, nested, otherwise, child => registeredDeps(child, request, navigate)) : otherwise }),
+      })),
     }),
-  } : null, [activePage, pageInstance, selected, pageRoot, location, inlinePages, modalPages, locale, sidebars, pages]);
+  } : null, [activePage, pageInstance, selected, pageRoot, location, inlinePages, modalPages, locale, sidebars, pages, fileHandlers]);
   const launchers = home && pages.filter(page => !page.match).map(page => {
     const { module, id, title, description, icon } = localizePage(page, locale);
     return { module, id, title, description, icon };

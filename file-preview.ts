@@ -17,6 +17,30 @@ const allowedMime = /^(?:image\/(?:png|jpeg|gif|webp|avif|bmp|x-icon|svg\+xml)|t
 const safeHeaders = { "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "sandbox; default-src 'none'", "referrer-policy": "no-referrer" };
 const owner = (request: Request) => createHash("sha256").update(JSON.stringify([request.headers.get("cookie"), request.headers.get("authorization")])).digest("hex");
 
+const host = z.object({ locality: z.enum(['local','remote']), hostId:id, hostName:z.string() });
+const catalogSchema = z.object({
+  providers: providerEntries.shape.items.element.extend({available:z.boolean()}).array(),
+  configs:z.record(z.string(),z.object({offline:z.boolean().optional(),environment:host.extend({
+    defaultCwd:z.string(),directoryPolicy:z.object({allowedRoots:z.array(z.string())}),
+  }).nullish()}).nullish()),
+  projects:z.array(z.object({name:z.string(),archived:z.boolean().optional(),binding:host.extend({path:z.string()}).nullish()})),
+});
+
+// A source is a navigation hint, never a capability. Each open still uses the provider's preview protocol.
+export function fileRoots(catalog:unknown) {
+  const {json} = z.object({json:z.string()}).parse(catalog);
+  const {providers,configs,projects} = catalogSchema.parse(JSON.parse(json));
+  return providers.flatMap(provider => {
+    const config = configs[provider.id], env = config?.environment;
+    if (!env || !provider.available || config.offline || !provider.inspections?.some(i => i.scope==='provider' && i.query==='preview' && [1,2].includes(i.version))) return [];
+    const paths = new Map<string,string>();
+    for (const path of [env.defaultCwd,...env.directoryPolicy.allowedRoots]) if (path) paths.set(path,'');
+    for (const project of projects) if (!project.archived && project.binding && project.binding.locality===env.locality && project.binding.hostId===env.hostId)
+      paths.set(project.binding.path,project.name);
+    return [...paths].map(([path,project])=>({providerId:provider.id,host:env.hostName,binding:JSON.stringify([env.locality,env.hostId]),path,project}));
+  });
+}
+
 export function createFilePreview(inspect: Inspect, providers: Providers, inspectRun?: RunInspect) {
   const links = new Map<string, { identity: string; expires: number; input: z.infer<typeof selection>; file: z.infer<typeof file>; version: number; scope: "provider" | "run" }>();
   async function provider(input: z.infer<typeof selection>, request: Request, scope: "provider" | "run", version: number, revision?: string) {
@@ -58,13 +82,13 @@ export function createFilePreview(inspect: Inspect, providers: Providers, inspec
       const data = await response.json();
       if (input.action === "list") return Response.json(data, { headers: safeHeaders });
       const entry = z.union([file, directory]).parse(data);
-      if (entry.kind === "directory" || entry.kind === "binary") return Response.json(entry, { headers: safeHeaders });
+      if (entry.kind === "directory") return Response.json(entry, { headers: safeHeaders });
       const now = Date.now();
       for (const [ref, link] of links) if (link.expires <= now) links.delete(ref);
       if (links.size >= 256) return Response.json({ code: "capacity" }, { status: 429, headers: safeHeaders });
       const ref = crypto.randomUUID();
       links.set(ref, { identity: owner(request), expires: now + 120_000, input: { ...input, path: entry.path, baseDir: undefined }, file: entry, version, scope });
-      return Response.json({ ...entry, url: `/api/web/file-preview/${ref}` }, { headers: safeHeaders });
+      return Response.json({ ...entry, expires:now+120_000, url: `/api/web/file-preview/${ref}` }, { headers: safeHeaders });
     },
     async content(request: Request, ref: string) {
       const link = links.get(ref);
@@ -79,6 +103,7 @@ export function createFilePreview(inspect: Inspect, providers: Providers, inspec
       }
       const headers = new Headers(safeHeaders);
       headers.set("content-type", mime);
+      if (link.file.kind === 'binary' && !/\.(?:pdf|mp3|wav|ogg|m4a|mp4|webm|mov)$/i.test(link.file.name)) headers.set('content-disposition','attachment');
       for (const name of ["content-length", "content-range", "accept-ranges"]) {
         const value = response.headers.get(name);
         if (value) headers.set(name, value);

@@ -140,8 +140,8 @@ test("[WEB-072] [FILES-010] [FILES-011] [FILES-012] Files browses, edits and mov
     await page.keyboard.press("Escape");
     await expect(editor).toHaveText(updated);
     await open("folder");
-    await expect(page.getByRole("alertdialog", { name: "Discard unsaved changes?" })).toBeVisible();
-    await page.keyboard.press("Escape");
+    await expect(editor).toHaveCount(0);
+    await page.locator('.files-tabs').getByText(file).click();
     await expect(editor).toHaveText(updated);
     const beforeSave = calls.length;
     writeGate = Promise.withResolvers<void>();
@@ -177,7 +177,7 @@ test("[WEB-072] [FILES-010] [FILES-011] [FILES-012] Files browses, edits and mov
       if (changed.truncated || changed.content === undefined) await expect(buttons("Edit")).toHaveCount(0);
       simulatedFile = undefined;
       await page.reload();
-      await open(file);
+      await page.locator('.files-directory').getByRole('button',{name:file,exact:true}).click();
       await expect(page.getByRole("heading", { name: "Updated heading" })).toBeVisible();
     }
 

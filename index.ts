@@ -12,7 +12,7 @@ import { createWebHttp, readWebHostConfiguration } from "./http";
 import { readOnboarding, saveOnboarding } from "./onboarding";
 import { webAssets } from "./web-assets";
 import { providerDashboard, providerModels } from "./provider-dashboard";
-import { createFilePreview } from "./file-preview";
+import { createFilePreview, fileRoots } from "./file-preview";
 import { resolveModalSlot } from "./extension-slots";
 
 const filePreview = createFilePreview(args => chrona.call("agent.inspect", args), args => chrona.call("agent.providers", args), async args => {
@@ -293,6 +293,13 @@ async function api(request: Request, path: string[]) {
     "POST /kernel-update": () => call("settings.update-source", z.object({
       source: z.string().min(1).max(1024), autoCheck: z.boolean(), autoDownload: z.boolean(), autoInstall: z.boolean(),
     }).strict().parse(body)),
+    "GET /file-roots": async () => {
+      const page = await pages.getActive('chat','main');
+      if (!page || !matchesPageTool(page,'chat.catalog')) return [];
+      const catalog = await applicationCall({moduleId:page.moduleId,tool:'catalog'}, {deferModels:true},
+        {expectedTarget:{moduleId:page.moduleId,hash:page.hash}});
+      return fileRoots(catalog);
+    },
     "GET /providers": () => providerDashboard(applicationCall, true),
     "GET /provider-models": () => providerModels(applicationCall, z.string().min(1).parse(url.searchParams.get("id")), z.string().min(1).parse(url.searchParams.get("hash"))),
     "POST /settings": async () => {
@@ -493,6 +500,8 @@ async function apiResponse(request: Request, path: string[]) {
 }
 const serveStatic = webAssets(chrona.paths.module);
 async function filePreviewPage() {
+  const workspace = (await pages.list(true, 'inline', 'files.workspace')).find(page => page.module === 'files' && page.id === 'workspace');
+  if (workspace) return workspace;
   const slot = "chat.file-preview";
   return resolveModalSlot(await pages.list(true, "modal", slot), slot);
 }

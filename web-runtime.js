@@ -6554,7 +6554,7 @@ var pageMatch = discriminatedUnion("slot", [
   object({ slot: literal("chat.conversation-actions") }).strict(),
   object({ slot: literal("chat.markdown-code"), language: string2().regex(/^[a-z0-9_+-]{1,64}$/) }).strict(),
   object({ slot: literal("chat.tool-result"), tool: string2().regex(/^[a-zA-Z0-9_.:-]{1,200}$/) }).strict(),
-  object({ slot: _enum(["chat.markdown-table", ...additiveInlineSlots, "workspace.sidebar", "chat.file-preview", "apps.tab", "apps.home"]) }).strict()
+  object({ slot: _enum(["chat.markdown-table", ...additiveInlineSlots, "workspace.sidebar", "files.workspace", "chat.file-preview", "apps.tab", "apps.home"]) }).strict()
 ]);
 var pageTitle = string2().trim().min(1).max(80);
 var pageDescription = string2().trim().min(1).max(160);
@@ -6910,7 +6910,7 @@ async function describeCatalog(options = {}) {
     "To report one degraded capability for ten minutes, declare web.publish and send topic app.health with payload {state:'degraded', capability:'sync', reason:'disconnected'}. Use a lowercase slug and reason unconfigured, disconnected, unavailable or failed. Clear with {state:'clear'}. Reporting does not change kernel policy.",
     "Use useModuleRoute for standalone subroutes and useModuleTranslation for a module dictionary. Declare transfer: { tool } to upload and read module files via the authenticated page endpoint.",
     "Register Chat actions as surface:modal with match {slot:'chat.commands',command:'weekly',conversationAction:true} or {slot:'chat.conversation-actions'}. The action may offer plain text for user review with host.offerDraftText.",
-    "Use surface:inline with match.slot files.open, extensions (lowercase dot suffixes) and modes (preview or edit) for selectable file handlers. Use surface:modal with match.slot chat.file-preview for the Chat file preview. Use surface:inline for Chat Markdown code, tool results, Markdown tables, composer footer, turn footer, model output footer and floating actions. See docs/web-executable-components.md for exact slot IDs, payloads and fallback behavior."
+    "Use surface:inline with match.slot files.open, extensions (lowercase dot suffixes) and modes (preview or edit) for selectable file handlers. Files registers files.workspace as an inline tree and file tab surface for Chat. chat.file-preview is a legacy modal. Use surface:inline for Chat Markdown code, tool results, Markdown tables, composer footer, turn footer, model output footer and floating actions. See docs/web-executable-components.md for exact slot IDs, payloads and fallback behavior."
   ] };
   if (!options.sdk)
     return base;
@@ -9751,6 +9751,32 @@ var directory = object({ kind: literal("directory"), path: string2(), name: stri
 var allowedMime = /^(?:image\/(?:png|jpeg|gif|webp|avif|bmp|x-icon|svg\+xml)|text\/plain(?:; charset=utf-8)?|application\/octet-stream)$/i;
 var safeHeaders = { "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "sandbox; default-src 'none'", "referrer-policy": "no-referrer" };
 var owner2 = (request) => createHash6("sha256").update(JSON.stringify([request.headers.get("cookie"), request.headers.get("authorization")])).digest("hex");
+var host = object({ locality: _enum(["local", "remote"]), hostId: id, hostName: string2() });
+var catalogSchema = object({
+  providers: providerEntries.shape.items.element.extend({ available: boolean2() }).array(),
+  configs: record(string2(), object({ offline: boolean2().optional(), environment: host.extend({
+    defaultCwd: string2(),
+    directoryPolicy: object({ allowedRoots: array(string2()) })
+  }).nullish() }).nullish()),
+  projects: array(object({ name: string2(), archived: boolean2().optional(), binding: host.extend({ path: string2() }).nullish() }))
+});
+function fileRoots(catalog) {
+  const { json } = object({ json: string2() }).parse(catalog);
+  const { providers, configs, projects } = catalogSchema.parse(JSON.parse(json));
+  return providers.flatMap((provider) => {
+    const config = configs[provider.id], env = config?.environment;
+    if (!env || !provider.available || config.offline || !provider.inspections?.some((i) => i.scope === "provider" && i.query === "preview" && [1, 2].includes(i.version)))
+      return [];
+    const paths = new Map;
+    for (const path of [env.defaultCwd, ...env.directoryPolicy.allowedRoots])
+      if (path)
+        paths.set(path, "");
+    for (const project of projects)
+      if (!project.archived && project.binding && project.binding.locality === env.locality && project.binding.hostId === env.hostId)
+        paths.set(project.binding.path, project.name);
+    return [...paths].map(([path, project]) => ({ providerId: provider.id, host: env.hostName, binding: JSON.stringify([env.locality, env.hostId]), path, project }));
+  });
+}
 function createFilePreview(inspect, providers, inspectRun) {
   const links = new Map;
   async function provider(input, request, scope, version, revision) {
@@ -9802,7 +9828,7 @@ function createFilePreview(inspect, providers, inspectRun) {
       if (input.action === "list")
         return Response.json(data, { headers: safeHeaders });
       const entry = union([file, directory]).parse(data);
-      if (entry.kind === "directory" || entry.kind === "binary")
+      if (entry.kind === "directory")
         return Response.json(entry, { headers: safeHeaders });
       const now = Date.now();
       for (const [ref, link] of links)
@@ -9812,7 +9838,7 @@ function createFilePreview(inspect, providers, inspectRun) {
         return Response.json({ code: "capacity" }, { status: 429, headers: safeHeaders });
       const ref = crypto.randomUUID();
       links.set(ref, { identity: owner2(request), expires: now + 120000, input: { ...input, path: entry.path, baseDir: undefined }, file: entry, version, scope });
-      return Response.json({ ...entry, url: `/api/web/file-preview/${ref}` }, { headers: safeHeaders });
+      return Response.json({ ...entry, expires: now + 120000, url: `/api/web/file-preview/${ref}` }, { headers: safeHeaders });
     },
     async content(request, ref) {
       const link = links.get(ref);
@@ -9830,6 +9856,8 @@ function createFilePreview(inspect, providers, inspectRun) {
       }
       const headers = new Headers(safeHeaders);
       headers.set("content-type", mime);
+      if (link.file.kind === "binary" && !/\.(?:pdf|mp3|wav|ogg|m4a|mp4|webm|mov)$/i.test(link.file.name))
+        headers.set("content-disposition", "attachment");
       for (const name of ["content-length", "content-range", "accept-ranges"]) {
         const value = response.headers.get(name);
         if (value)
@@ -10173,6 +10201,13 @@ async function api2(request, path) {
       autoDownload: boolean2(),
       autoInstall: boolean2()
     }).strict().parse(body)),
+    "GET /file-roots": async () => {
+      const page = await pages.getActive("chat", "main");
+      if (!page || !matchesPageTool(page, "chat.catalog"))
+        return [];
+      const catalog = await applicationCall({ moduleId: page.moduleId, tool: "catalog" }, { deferModels: true }, { expectedTarget: { moduleId: page.moduleId, hash: page.hash } });
+      return fileRoots(catalog);
+    },
     "GET /providers": () => providerDashboard(applicationCall, true),
     "GET /provider-models": () => providerModels(applicationCall, string2().min(1).parse(url.searchParams.get("id")), string2().min(1).parse(url.searchParams.get("hash"))),
     "POST /settings": async () => {
@@ -10403,6 +10438,9 @@ async function apiResponse(request, path) {
 }
 var serveStatic = webAssets(chrona.paths.module);
 async function filePreviewPage() {
+  const workspace = (await pages.list(true, "inline", "files.workspace")).find((page) => page.module === "files" && page.id === "workspace");
+  if (workspace)
+    return workspace;
   const slot = "chat.file-preview";
   return resolveModalSlot(await pages.list(true, "modal", slot), slot);
 }

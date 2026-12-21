@@ -3,7 +3,7 @@ import { useConfirmation } from "./overlays";
 import { translate as t } from "./locale";
 
 const listeners = new Set<() => void>();
-const blockers = new Set<() => boolean>();
+const blockers = new Set<(destination?: URL) => boolean>();
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 const current = () => location.pathname + location.search + location.hash;
 const browser = typeof window !== "undefined";
@@ -14,7 +14,7 @@ let restoring: (() => void) | undefined;
 let bypass = false;
 let confirmNavigation: () => Promise<boolean> = async () => false;
 const changed = () => { locationSnapshot = current(); for (const listener of listeners) listener(); };
-export const dirty = () => [...blockers].some(check => check());
+export const dirty = (destination?: URL) => [...blockers].some(check => check(destination));
 export const confirmDiscard = () => dirty() ? confirmNavigation() : Promise.resolve(true);
 export function navigate(path: string, replace = false, confirmed = false) {
   const url = new URL(path, location.href);
@@ -24,7 +24,7 @@ export function navigate(path: string, replace = false, confirmed = false) {
     history[replace ? "replaceState" : "pushState"]({ ...history.state, chronaIndex: cursor }, "", url);
     changed();
   };
-  if (!confirmed && dirty()) { void confirmNavigation().then(proceed => { if (proceed) commit(); }); }
+  if (!confirmed && dirty(url)) { void confirmNavigation().then(proceed => { if (proceed) commit(); }); }
   else commit();
 }
 const dirtyListeners = new Set<() => void>();
@@ -32,7 +32,7 @@ export const useDirty = () => useSyncExternalStore(listener => {
   dirtyListeners.add(listener);
   return () => { dirtyListeners.delete(listener); };
 }, dirty, () => false);
-const register = (check: () => boolean) => {
+const register = (check: (destination?: URL) => boolean) => {
   blockers.add(check);
   for (const listener of dirtyListeners) listener();
   return () => {
@@ -40,8 +40,8 @@ const register = (check: () => boolean) => {
     for (const listener of dirtyListeners) listener();
   };
 };
-export function useUnsavedChanges(isDirty: boolean) {
-  useEffect(() => isDirty ? register(() => true) : undefined, [isDirty]);
+export function useUnsavedChanges(isDirty: boolean, retainsDraft?: (destination: URL) => boolean) {
+  useEffect(() => isDirty ? register(destination => !destination || !retainsDraft?.(destination)) : undefined, [isDirty, retainsDraft]);
 }
 export const useLocation = () => useSyncExternalStore(subscribe, () => locationSnapshot, () => "/");
 export function useRouter() {
@@ -59,7 +59,7 @@ export function useRouter() {
       if (restoring) { const resume = restoring; restoring = undefined; resume(); return; }
       const next = history.state?.chronaIndex ?? 0;
       const delta = next - cursor;
-      if (!bypass && delta && dirty()) {
+      if (!bypass && delta && dirty(new URL(location.href))) {
         restoring = () => { void confirmNavigation().then(proceed => { if (proceed) { bypass = true; history.go(delta); } }); };
         history.go(-delta);
         return;

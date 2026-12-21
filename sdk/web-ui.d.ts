@@ -23,7 +23,7 @@ export type InlineMatch =
   | { slot: 'files.open'; extensions: string[]; modes: ('preview' | 'edit')[] }
   | { slot: "chat.markdown-code"; language: string }
   | { slot: "chat.tool-result"; tool: string }
-  | { slot: "chat.markdown-table" | "chat.composer-footer" | "chat.turn-footer" | "chat.model-output-footer" | "chat.floating-actions" | "workspace.sidebar" };
+  | { slot: "chat.markdown-table" | "chat.composer-footer" | "chat.turn-footer" | "chat.model-output-footer" | "chat.floating-actions" | "workspace.sidebar" | "files.workspace" };
 export type AppsTabMatch = { slot: "apps.tab" | "apps.home" };
 export type ChatActionMatch =
   | { slot: "chat.commands"; command: string; conversationAction?: boolean }
@@ -44,7 +44,14 @@ export type SidebarOptions = {
   workspaceFiles?: { title: string; content: ReactNode };
   conversationId?: string; contextId?: string; drawer?: boolean; onClose(): void;
 };
+export type WorkspaceInput = { slot: 'files.workspace' } & (
+  | { view: 'file'; file: ChatFilePreviewInput & { run?: { id: string; runId: string } } }
+  | { view: 'tree'; scope: string; label: string; root: string;
+      list(relative: string): Promise<{ entries: { name: string; kind: 'file' | 'directory'; ignored?: boolean }[]; truncated: boolean }>;
+      review(): void; insert(path: string): void; preview(path: string, name: string, mode?: 'keep' | 'side'): void }
+);
 export type InlineInput =
+  | WorkspaceInput
   | { slot: 'files.open'; module: string; id: string; name: string; mime: string; url?: string; text?: string; mode: 'preview' | 'edit'; onChange?: (draft: string) => void }
   | { slot: "chat.markdown-code"; language: string; source: string }
   | { slot: "chat.tool-result"; tool: string; callId?: string; text: string; error: boolean }
@@ -148,7 +155,7 @@ export declare function useLocale(): Locale;
 export declare function useModuleTranslation<Key extends string>(dictionary: { en: Record<Key, string>; "zh-CN"?: Partial<Record<Key, string>> }): (key: Key, values?: Record<string, string | number>) => string;
 export declare function useTranslation(): (message: string, values?: Record<string, unknown>) => string;
 export declare function useLocation(): string;
-export declare function useUnsavedChanges(isDirty: boolean): void;
+export declare function useUnsavedChanges(isDirty: boolean, retainsDraft?: (destination: URL) => boolean): void;
 export declare function useModuleEvent(topic: string, listener: (event: ModuleEvent) => void): void;
 export declare function useModuleQuery<TQueryFnData = unknown, TData = TQueryFnData>(
   tool: string,

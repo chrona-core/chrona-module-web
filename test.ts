@@ -747,7 +747,13 @@ try {
     previewReply = () => Response.json(data);
     const response = await openPreview({ ...selectedFile, action });
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), data);
+    const body=await response.json();
+    if(data===binary){
+      const {url,expires,...metadata}=body;
+      assert.match(url,/^\/api\/web\/file-preview\/[0-9a-f-]{36}$/);
+      assert.ok(expires>Date.now());
+      assert.deepEqual(metadata,data);
+    }else assert.deepEqual(body,data);
     assert.deepEqual(inspections().at(-1)?.[1], { providerId: selectedFile.providerId, query: "preview", version: 1,
       args: { path: selectedFile.path, baseDir: selectedFile.baseDir, action } });
   }
@@ -760,7 +766,8 @@ try {
   previewReply = () => Response.json(file);
   const first = await openPreview();
   assert.equal(first.status, 200);
-  const { url: previewUrl, ...details } = await first.json();
+  const { url: previewUrl, expires, ...details } = await first.json();
+  assert.ok(expires>Date.now());
   assert.deepEqual(details, file);
   assert.match(previewUrl, /^\/api\/web\/file-preview\/[0-9a-f-]{36}$/);
   await checkFileAuthorization([
@@ -779,7 +786,8 @@ try {
   assert.equal((await get(previewUrl)).status, 503);
   viewerState.activeHash = viewer.hash;
   assert.equal(inspections().length, beforeUnavailable);
-  for (let index = 1; index < 256; index++) assert.equal((await openPreview()).status, 200);
+  // Both the binary download and text preview already occupy one slot each.
+  for (let index = 2; index < 256; index++) assert.equal((await openPreview()).status, 200);
   const overflow = await openPreview();
   assert.equal(overflow.status, 429);
   assert.deepEqual(await overflow.json(), { code: "capacity" });

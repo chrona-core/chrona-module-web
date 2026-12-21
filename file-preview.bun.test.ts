@@ -1,6 +1,16 @@
 import { expect, spyOn, test } from "bun:test";
 import { createHttpTransfers } from "chrona/transport";
-import { createFilePreview } from "./file-preview";
+import { createFilePreview, fileRoots } from "./file-preview";
+
+test('[FILES-107] project shortcuts never mix remote hosts or promote Run-only providers',()=>{
+  const host={locality:'remote',hostId:'one',hostName:'test'};
+  const config={environment:{...host,defaultCwd:'/work',directoryPolicy:{allowedRoots:['/work']}}};
+  const roots=fileRoots({json:JSON.stringify({configs:{one:config,two:config},providers:['one','two'].map(id=>({id,available:true,
+    inspections:[{query:'preview',version:2,scope:id==='one'?'provider':'run'}]})),projects:[
+      {name:'correct',binding:{...host,path:'/work'}}, {name:'wrong',binding:{...host,hostId:'two',path:'/other'}},
+    ]})});
+  expect(roots).toEqual([{providerId:'one',host:'test',binding:JSON.stringify(['remote','one']),path:'/work',project:'correct'}]);
+});
 
 test("[WEB-036] a preview expires at its original two-minute deadline", async () => {
   const now = Date.now();
@@ -69,7 +79,7 @@ test("[WEB-035] [WEB-036] v2 uses fresh credentials for metadata and content wit
     const metadata = await open();
     expect(metadata.status).toBe(200);
     const { url, ...entry } = await metadata.json();
-    expect(entry).toEqual(file);
+    expect(entry).toEqual({...file,expires:now+120_000});
     const content = await preview.content(new Request(`${origin}${url}`, { headers: { ...headers, range: "bytes=1-2" } }), url.split("/").at(-1)!);
     expect(content.status).toBe(206);
     expect(await content.text()).toBe("el");

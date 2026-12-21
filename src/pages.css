@@ -207,6 +207,7 @@
 .workspace-panel { display: flex; flex-direction: column; flex: 0 0 clamp(280px, 24vw, 340px); min-inline-size: 0; border-inline-start: 1px solid var(--line); background: var(--bg-surface); }
 .workspace-panel-actions { display: flex; align-items: center; gap: 4px; padding: 8px; border-block-end: 1px solid var(--line); }
 .workspace-panel-actions > :first-child { flex: 1; min-inline-size: 0; }
+.workspace-panel-body > .chrona-app-surface { block-size: 100%; }
 .workspace-panel-body { flex: 1; min-block-size: 0; overflow: auto; overscroll-behavior: contain; padding: 10px; overflow-wrap: anywhere; }
 .workspace-main { grid-column: 2; grid-row: 2; background: var(--card); }
 .sidebar-closed .workspace-toolbar, .sidebar-closed .workspace-main { grid-column: 1; }

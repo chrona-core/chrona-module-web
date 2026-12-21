@@ -57,7 +57,7 @@ await chrona.call({ moduleId: chrona.dependencies.web, tool: 'page-set' }, {
 | `inline` | `{ slot: "chat.model-output-footer" }` | `slot`、`conversationId?`、`runId`、`outputId`、`text`，`text` 是该次输出的正文 |
 | `inline` | `{ slot: "chat.floating-actions" }` | `slot`、`conversationId?` |
 
-Chat 通过 `useModuleModal().openModalSlot?.({ slot: "chat.file-preview", props, title, size: "xl" })` 打开预览。统一 Files 登记 preview 弹窗。迁移期间仅有 files/preview 与旧 file-viewer/preview 同时注册时选择前者。其他情况下预览与 HTTP 路由都要求唯一的活动匹配项。弹窗组件缺失、冲突或加载失败时，弹窗提供复制路径操作。通用 `openModal({ module, id, ... })` 继续按显式目标打开弹窗。
+Chat 通过 InlineRenderer 请求 files.workspace，Web 只匹配 files/workspace。tree 接收本栏限定的目录读取、差异、引用和打开动作；file 接收原文件定位和 Run 上下文，嵌入处理器只接收当前文件。文件预览代理优先核实该内嵌登记，旧版才使用 chat.file-preview（files/preview 优先于旧 file-viewer/preview）。同一标签内切换行号重新定位，不创建模态框。
 
 代码、工具结果和表格通过 `<InlineRenderer input={input} fallback={fallback} />` 渲染唯一匹配项。表格通过 `Markdown` 的 `renderTable(input, fallback)` 回调传入 `InlineRenderer`，每张表独立调用。没有唯一匹配项或制品加载失败时，继续渲染原内容，表格保留 `<table>`、`<thead>`、`<tbody>` 和 `<th>`。
 
