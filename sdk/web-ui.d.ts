@@ -45,8 +45,8 @@ export type SidebarOptions = {
   conversationId?: string; contextId?: string; drawer?: boolean; onClose(): void;
 };
 export type WorkspaceInput = { slot: 'files.workspace' } & (
-  | { view: 'file'; file: ChatFilePreviewInput & { run?: { id: string; runId: string } } }
-  | { view: 'tree'; scope: string; label: string; root: string;
+  | { view: 'file'; scope?: string; file: ChatFilePreviewInput & { run?: { id: string; runId: string } } }
+  | { view: 'tree'; activePath?: string; scope: string; label: string; root: string;
       list(relative: string): Promise<{ entries: { name: string; kind: 'file' | 'directory'; ignored?: boolean }[]; truncated: boolean }>;
       review(): void; insert(path: string): void; preview(path: string, name: string, mode?: 'keep' | 'side'): void }
 );
@@ -217,6 +217,7 @@ export declare function Select(props: {
   icon?: ReactNode;
   hideLabel?: boolean;
 }): ReactNode;
+export declare function FileTypeIcon(props: { name: string; directory?: boolean }): ReactNode;
 export declare function CheckControl(props: { children?: ReactNode; className?: string } & Pick<ComponentProps<typeof Checkbox.Root>, 'name' | 'checked' | 'defaultChecked' | 'disabled' | 'onCheckedChange' | 'id' | 'aria-label' | 'aria-describedby'>): ReactNode;
 export declare function Progress(props: { value: number; max: number; 'aria-label': string }): ReactNode;
 export declare function ContextMeter(props: { value: number; max: number; 'aria-label': string }): ReactNode;

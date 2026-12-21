@@ -11,7 +11,7 @@ import { defaultComponents, defaultRehypePlugins, Streamdown } from "streamdown"
 import { Children, cloneElement, createContext, isValidElement, useContext, useId, useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { CodeBlock } from "./steward-ui";
 import { useTranslation } from "./locale";
-import { Button, ControlInput } from "./controls";
+import { Button, ControlInput, FileTypeIcon } from "./controls";
 import type { MarkdownTableInput } from "../extension-slots";
 
 export {
@@ -23,7 +23,7 @@ export {
   Trace, TraceLine, TraceIcon, TraceTitle, TraceDescription, TraceCollapsible,
   TraceCollapsibleTrigger, TraceCollapsibleContent
 } from "./workspace";
-export { InputGroup, InputGroupInput, InputGroupTextarea, InputGroupText, InputGroupAddon, InputGroupButton, Button, CheckControl, ContextMeter, Progress, Disclosure, Textarea } from "./controls";
+export { FileTypeIcon, InputGroup, InputGroupInput, InputGroupTextarea, InputGroupText, InputGroupAddon, InputGroupButton, Button, CheckControl, ContextMeter, Progress, Disclosure, Textarea } from "./controls";
 export { Dialog, AlertDialog, Sheet, Sheet as Drawer } from "./overlays";
 export { useSelectionMotion, Workspace, WorkspaceHeader, ViewTabs, Composer, Panel, ScrollList, ScrollArea, Message, CodeDiff, ActionOption } from "./workspace";
 export { Time, CollapsedText } from "./display";
@@ -114,7 +114,7 @@ const markdownWithFileLinks: NonNullable<React.ComponentProps<typeof Streamdown>
         node.properties = { dataImagePath: src, dataImageAlt: String(alt ?? '') };
         return;
       }
-      if (node.tagName === 'a' && typeof href === 'string' && /^file:\/\//i.test(href)) {
+      if (node.tagName === 'a' && typeof href === 'string' && (/^file:\/\//i.test(href) || (images && !!href && !/^(?:[a-z][a-z\d+.-]*:|[\s#?\\/])|[\p{Cc}\p{Cf}]/iu.test(href)))) {
         node.properties.dataFileHref = href;
         node.properties.href = '#file-preview';
       }
@@ -229,9 +229,9 @@ export function Markdown({ content, onLinkClick, renderCode, renderTable, render
     const fileHref = node?.properties.dataFileHref;
     const target = typeof fileHref === 'string' ? fileHref : href;
     const localOnly = onLinkClick && /^(?:file:|[A-Za-z]:[/\\]|(?!tel:|mailto:)[a-z][a-z\d+.-]*:\d)/i.test(target);
-    return <a href={localOnly ? "#" : href} onClick={onLinkClick ? event => {
+    return <a href={localOnly || fileHref ? "#file-preview" : href} onClick={onLinkClick ? event => {
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      if (onLinkClick(target, event) === true || localOnly) event.preventDefault();
-    } : undefined}>{children}</a>;
+      if (onLinkClick(target, event) === true || localOnly || fileHref) event.preventDefault();
+    } : undefined}>{onLinkClick && (fileHref || localOnly) && <FileTypeIcon name={target.split(/[?#]/)[0]} />}{children}</a>;
   } }}>{content}</Streamdown></markdownTableRenderer.Provider></markdownCodeRenderer.Provider></markdownImageRenderer.Provider>;
 }

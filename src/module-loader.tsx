@@ -28,29 +28,52 @@ function retainStyle(url: string) {
     if (--style.mounts === 0) { style.link.remove(); styles.delete(url); }
   } };
 }
+function sourceUrl(page: Page, sequence = 0) {
+  return page.hasVendorJavascript
+    ? `/api/web/pages/${encodeURIComponent(page.module)}/${encodeURIComponent(page.id)}/${encodeURIComponent(page.revision)}/source${sequence ? `?attempt=${sequence}` : ""}`
+    : `${assets(page, "source")}${sequence ? `&attempt=${sequence}` : ""}`;
+}
+// Only prepare registered assets. File reads still start on user selection.
+export function prepareWorkspace(page: Page) {
+  const key = pageKey(page) + ':0';
+  // Import the dependency graph too. A modulepreload alone can leave vendor requests until first click.
+  if (!components.has(key)) {
+    const loading = loadComponent(page, key);
+    components.set(key, lazy(() => loading));
+    void loading.then(module => components.set(key, module.default), () => {});
+  }
+  const style = page.hasStyle || page.css ? retainStyle(assets(page, 'style')) : undefined;
+  let released = false;
+  function release() {
+    if (released) return;
+    released = true;
+    style?.release();
+  }
+  void style?.ready.catch(release);
+  return release;
+}
 function pageComponent(page: Page, attempt: number) {
   const revision = pageKey(page), key = `${revision}:${attempt}`;
   // Keep the same React component type after the lazy import resolves.
   const cached = components.get(key);
   if (cached) return cached;
-  const component = lazy(async () => {
-    const sequence = importAttempts.get(revision) ?? 0;
-    importAttempts.set(revision, sequence + 1);
-    const url = page.hasVendorJavascript
-      ? `/api/web/pages/${encodeURIComponent(page.module)}/${encodeURIComponent(page.id)}/${encodeURIComponent(page.revision)}/source${sequence ? `?attempt=${sequence}` : ""}`
-      : `${assets(page, "source")}${sequence ? `&attempt=${sequence}` : ""}`;
-    try {
-      const module = await import(url);
-      if (typeof module.default !== "function") throw new Error(t("页面需要默认导出 React 组件"));
-      return { default: module.default };
-    } catch (error) {
-      // Browsers cache failed dynamic imports. A newly mounted page must be able to retry.
-      components.delete(key);
-      throw error;
-    }
-  });
+  const component = lazy(() => loadComponent(page, key));
   components.set(key, component);
   return component;
+}
+async function loadComponent(page: Page, key: string) {
+  const revision = pageKey(page);
+  const sequence = importAttempts.get(revision) ?? 0;
+  importAttempts.set(revision, sequence + 1);
+  const url = sourceUrl(page, sequence);
+  try {
+    const module = await import(url);
+    if (typeof module.default !== 'function') throw new Error(t('页面需要默认导出 React 组件'));
+    return { default: module.default };
+  } catch (error) {
+    components.delete(key);
+    throw error;
+  }
 }
 export function PageSkeleton({ layout }: { layout?: Page["layout"] }) {
   return <div className="page-skeleton" data-layout={layout} role="status"><span>{t("正在读取应用页面……")}</span><i /><i /><i /></div>;

@@ -85,6 +85,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
   };
   const eventStreams = new Set<ReadableStreamDefaultController<Uint8Array>>();
   const encoder = new TextEncoder();
+  let fileReads = 0, directoryReads = 0;
   let previewedFile: { providerId: string; path: string } | undefined;
   let sentDraft: string | undefined;
   const sendReceipt = Promise.withResolvers<void>();
@@ -186,10 +187,11 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
           return Response.json({kind:'image',name:'overview.webp',path:'/work/docs/atlas-ui/overview.webp',url:'/api/web/file-preview/11111111-1111-4111-8111-111111111111'});
         }
         previewedFile = args;
-        return Response.json({ kind: 'text', path: args.path, name: args.path.split('/').at(-1), url: '/api/web/file-preview/fixture' });
+        if (args.path === 'notes/example.md') return Response.json({ kind:'text', path:args.path, name:'example.md', revision:'r1', text:'First line\nSecond line\nThird line\n\n[Local reference](other.ts)\n\n' + 'More text\n\n'.repeat(60), url:'/api/web/file-preview/fixture' });
+        return Response.json({ kind: 'text', path: args.path, name: args.path.split('/').at(-1), revision:'r1', url: '/api/web/file-preview/fixture' });
       }
     }
-    if (path === '/api/web/file-preview/fixture') return new Response('First line\nSecond line\nThird line');
+    if (path === '/api/web/file-preview/fixture') { fileReads++; return new Response('First line\nSecond line\nThird line'); }
     if (path.startsWith('/api/web/pages/mermaid/')) {
       const asset = path.split('/').at(-1);
       if (path.includes('/broken/')) return new Response(null, { status: 404 });
@@ -219,6 +221,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       const { target, args } = await request.json();
       if (target === 'files.list') { libraryRequests++; return Response.json({ entries: [] }); }
       if (target === 'chat.workspace' && args.action === 'list') {
+        directoryReads++;
         assert.equal(args.path, binding.path);
         assert.equal(args.providerId, 'pi');
         return Response.json({ truncated: false, entries: emptyWorkspace ? [] : largeWorkspace && !args.relative ? Array.from({ length: 1000 }, (_, i) => ({ kind: 'file', name: 'file-' + i })) : args.relative ? [{ kind: 'file', name: 'example.md' }] : [{ kind: 'directory', name: 'notes' }, { kind: 'file', name: '.hidden' }, { kind: 'directory', name: 'build', ignored: true }] });
@@ -680,11 +683,49 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     await buildDir.waitFor();
     assert.equal(await hiddenFile.count(), 0);
     await ignored.click();
-    await panelBody.getByText('notes', { exact: true }).click();
-    await panelBody.getByText('example.md', { exact: true }).click();
+    const measureVisible = async (label: string, selector: string) => {
+      await page.locator(selector).first().waitFor();
+      const elapsed = await page.evaluate(async selector => {
+        const start = performance.now();
+        const element = document.querySelector<HTMLElement>(selector)!;
+        element.click();
+        const target = selector.endsWith('"notes"]') ? '.files-tree-row [title="notes/example.md"]' : '.chat-file-pane .markdown';
+        while (!document.querySelector(target)?.textContent?.trim()) {
+          if (performance.now() - start > 5000) throw Error('Timed out opening ' + selector);
+          await new Promise(requestAnimationFrame);
+        }
+        await new Promise(requestAnimationFrame);
+        return Math.round(performance.now() - start);
+      }, selector);
+      console.log('files-visible-ms', label, elapsed);
+    };
+    await measureVisible('directory', '.files-tree-row [title="notes"]');
+    const initialReads = directoryReads, initialFiles = fileReads;
+    await panelBody.getByText('notes', {exact:true}).click();
+    await panelBody.getByText('example.md', {exact:true}).waitFor({state:'hidden'});
+    await measureVisible('cached directory', '.files-tree-row [title="notes"]');
+    assert.equal(directoryReads, initialReads);
+    await measureVisible('markdown', '.files-tree-row [title="notes/example.md"]');
     // [FILES-106] Workspace and message files open inside the current pane, never a modal.
     await page.locator('.chat-file-pane').getByText('First line Second line Third line', {exact:true}).waitFor();
     assert.equal(await page.getByRole('dialog', {name:'example.md'}).count(), 0);
+    assert.equal(fileReads, initialFiles);
+    const filePane = page.locator('.chat-file-pane');
+    assert.equal(await filePane.locator('.chat-file-tabs').count(), 1);
+    assert.equal(await filePane.locator('.ui-file-type[aria-hidden=true] svg').count() >= 1, true);
+    await filePane.getByRole('link',{name:'Local reference'}).click();
+    await filePane.locator('.preview-path[title="notes/other.ts"]').waitFor();
+    await filePane.locator('.cm-content[aria-readonly=true][contenteditable=false]').waitFor({timeout:4000});
+    await filePane.getByRole('button',{name:'Back',exact:true}).click();
+    await filePane.locator('.markdown').waitFor();
+    await filePane.getByRole('separator').press('ArrowLeft');
+    assert.equal(await filePane.getByRole('separator').getAttribute('aria-valuenow'), '55');
+    await filePane.locator('.markdown').evaluate(node => node.scrollTop = 190);
+    await filePane.getByRole('button',{name:'Collapse files'}).click();
+    await filePane.waitFor({state:'hidden'});
+    await page.getByRole('button',{name:'Restore files'}).click();
+    await page.waitForFunction(() => (document.querySelector('.chat-file-pane .markdown')?.scrollTop ?? 0) > 100, undefined, {timeout:3500});
+    await page.screenshot({path:testInfo.outputPath('files-split.png')});
     await page.getByRole('button', {name:'Keep open', exact:true}).click();
     await page.waitForFunction(()=>Object.keys(sessionStorage).some(key=>key.startsWith('chat.files.') && sessionStorage.getItem(key)?.includes('notes/example.md')));
     await page.setViewportSize({width:390,height:844});

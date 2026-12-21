@@ -7,6 +7,7 @@ import { AppShell } from "./app-shell";
 import { SystemProviders, SystemView } from "./pages";
 import { ModuleSettingsPanel, useModuleSettings } from "./system/declarative-settings";
 import { Settings2 } from "lucide-react";
+import { prepareWorkspace } from './module-loader';
 import { PageView, renderInlineSlot, WorkspaceSidebar } from "./application-pages";
 import { registeredDeps, registeredRoute, type Deps, type Page } from "./registered-page";
 import { EventsDisconnected, emitModuleEvent, WebRequestError, type ModuleModalRequest, type ModuleModalSlotRequest } from "./module-host";
@@ -237,6 +238,10 @@ function App() {
     enabled: activePage?.layout === "workspace" || activePage?.module === "chat",
   });
   const inlinePages = inlineInventory.isError ? undefined : inlineInventory.data;
+  const workspaceFiles = activePage?.module === 'chat' && inlinePages?.find(page => page.module === 'files' && page.id === 'workspace' && page.match?.slot === 'files.workspace');
+  useEffect(() => {
+    if (workspaceFiles) return prepareWorkspace(workspaceFiles);
+  }, [workspaceFiles]);
   const sidebars = useMemo(() => inlinePages?.filter(page => page.match?.slot === "workspace.sidebar" && page.moduleId !== activePage?.moduleId)
     .map(page => localizePage(page, locale)).sort((a, b) => a.module.localeCompare(b.module) || a.id.localeCompare(b.id)), [inlinePages, activePage, locale]);
   const fileHandlers = useMemo(() => inlinePages?.flatMap(page => page.match?.slot === 'files.open' ? [{ ...page.match,

@@ -244,3 +244,7 @@
 @media (prefers-reduced-motion: reduce) {
   :is(.web-shell-app,.web-shell-login,[data-base-ui-portal]) :is(.ui-button,.ui-spinner,.renderer-composer,.chat-trace-trigger > svg,.chat-sidebar *,.ui-sheet,.ui-dialog,.ui-select-popup,.shell-menu,.ui-backdrop) { transition: none !important; animation: none !important; }
 }
+
+.ui-file-type { display:inline-flex; inline-size:16px; block-size:16px; flex:none; vertical-align:-.18em; }
+.ui-file-type > svg { inline-size:100%; block-size:100%; }
+.markdown a .ui-file-type { margin-inline-end:4px; }

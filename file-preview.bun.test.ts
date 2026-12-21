@@ -48,6 +48,24 @@ test("[WEB-036] a preview expires at its original two-minute deadline", async ()
   }
 });
 
+test('[WEB-036] preview v3 delivers small text with one authenticated inspection', async () => {
+  const bridge = createHttpTransfers();
+  let calls = 0;
+  const preview = createFilePreview(async ({version,args}) => {
+    calls++;
+    expect(version).toBe(3);
+    return { data: bridge.offer('GET', () => Response.json({kind:'text', path:'/a', name:'a', size:3, revision:'one', mime:'text/plain', text:'好'}), String(args.token)) };
+  }, async args => {
+    expect(args).toEqual({id:'fixture',declarationsOnly:true});
+    return {items:[{id:'fixture',inspections:[{query:'preview',scope:'provider',version:3}]}]};
+  });
+  try {
+    const response = await preview.open(new Request('http://localhost/', {method:'POST',body:JSON.stringify({providerId:'fixture',path:'/a',action:'stat'})}));
+    expect(await response.json()).toMatchObject({text:'好',revision:'one'});
+    expect(calls).toBe(1);
+  } finally { bridge.close(); }
+});
+
 test("[WEB-035] [WEB-036] v2 uses fresh credentials for metadata and content without falling back to v1", async () => {
   const bridge = createHttpTransfers();
   const file = { kind: "text", path: "/project/report.txt", name: "report.txt", size: 5, revision: "r1", mime: "text/plain" };

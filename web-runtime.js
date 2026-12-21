@@ -6898,7 +6898,7 @@ function createPages(deps) {
   };
 }
 async function describeCatalog(options = {}) {
-  const base = { runtime: "react", components: ["PageShell", "PageHeader", "FilterBar", "PageGrid", "SectionPanel", "SectionCard", "StatusBanner", "ItemRow", "RowActionMenu", "BoundedList", "SettingsForm", "SettingRow", "StickyFormBar", "SplitWorkspace", "DecisionCard", "DataTable", "StatCard", "SettingsSection", "FieldGroup", "Button", "Input", "Textarea", "Select", "FilterablePicker", "Dialog", "AlertDialog", "Sheet", "Tabs", "Badge", "Markdown", "ScrollArea", "ScrollList", "useSelectionMotion", "CheckControl", "Disclosure", "Progress", "ContextMeter", "InputGroup", "InputGroupAddon", "InputGroupButton", "InputGroupTextarea", "Attachment", "AttachmentGroup", "Trace", "CodeBlock", "Questionnaire", "ConversationKit"], rules: [
+  const base = { runtime: "react", components: ["PageShell", "PageHeader", "FilterBar", "PageGrid", "SectionPanel", "SectionCard", "StatusBanner", "ItemRow", "RowActionMenu", "BoundedList", "SettingsForm", "SettingRow", "StickyFormBar", "SplitWorkspace", "DecisionCard", "DataTable", "StatCard", "SettingsSection", "FieldGroup", "Button", "Input", "Textarea", "Select", "FilterablePicker", "Dialog", "AlertDialog", "Sheet", "Tabs", "Badge", "Markdown", "ScrollArea", "ScrollList", "useSelectionMotion", "FileTypeIcon", "CheckControl", "Disclosure", "Progress", "ContextMeter", "InputGroup", "InputGroupAddon", "InputGroupButton", "InputGroupTextarea", "Attachment", "AttachmentGroup", "Trace", "CodeBlock", "Questionnaire", "ConversationKit"], rules: [
     "Compose slot components first (PageHeader + FilterBar + SectionPanel + ItemRow / BoundedList / SettingsForm / SplitWorkspace) and add module-scoped layout CSS as needed. Custom CSS in buildChronaPage is capped at 64 KiB. Prefer semantic color tokens for themed elements. Shared overlays inherit the module container.",
     'Import { buildChronaPage } from "@chrona/web-ui/build-page" in build.ts to bundle a default React component wrapped with defineChronaPage. Import UI and data hooks from "@chrona/web-ui". The browser import map supplies React, React DOM, Query and icons.',
     "author.template variant:page supplies complete locked sources and workspace shims (.chrona/, bunfig.toml, tsconfig.json) and writes dist/page.js and optional dist/page.css with bun run build.",
@@ -9784,7 +9784,7 @@ function createFilePreview(inspect, providers, inspectRun) {
     const range = request.headers.get("range");
     if (range !== null && range.length > 80)
       return Response.json({ code: "invalid" }, { status: 400 });
-    const token = version === 2 ? randomBytes3(32).toString("hex") : undefined;
+    const token = version >= 2 ? randomBytes3(32).toString("hex") : undefined;
     const preview = {
       ...args,
       ...scope === "provider" && baseDir && { baseDir },
@@ -9798,7 +9798,7 @@ function createFilePreview(inspect, providers, inspectRun) {
       result = await inspectRun({ ...run, providerId, preview });
     } else
       result = await inspect({ providerId, query: "preview", version, args: preview });
-    if (version === 2) {
+    if (version >= 2) {
       const { data } = transferOffer.parse(result);
       return fetch(`http://127.0.0.1:${data.port}/file`, { headers: { authorization: `Bearer ${token}` }, redirect: "error", signal: request.signal, proxy: "" });
     }
@@ -9814,11 +9814,11 @@ function createFilePreview(inspect, providers, inspectRun) {
   return {
     async open(request) {
       const input = selection.parse(await request.json());
-      const declaration = providerEntries.parse(await providers({ id: input.providerId }));
+      const declaration = providerEntries.parse(await providers({ id: input.providerId, declarationsOnly: true }));
       const inspections = declaration.items.find((item) => item.id === input.providerId)?.inspections ?? [];
       const supports = (version, scope) => inspections.some((item) => item.query === "preview" && item.scope === scope && item.version === version);
       const scope = supports(2, "run") ? "run" : "provider";
-      const version = scope === "run" || supports(2, "provider") ? 2 : supports(1, "provider") ? 1 : 0;
+      const version = scope === "run" ? 2 : supports(3, "provider") ? 3 : supports(2, "provider") ? 2 : supports(1, "provider") ? 1 : 0;
       if (!version)
         return Response.json({ code: "provider_upgrade_required" }, { status: 503, headers: safeHeaders });
       const response = await provider(input, request, scope, version);
@@ -9838,7 +9838,8 @@ function createFilePreview(inspect, providers, inspectRun) {
         return Response.json({ code: "capacity" }, { status: 429, headers: safeHeaders });
       const ref = crypto.randomUUID();
       links.set(ref, { identity: owner2(request), expires: now + 120000, input: { ...input, path: entry.path, baseDir: undefined }, file: entry, version, scope });
-      return Response.json({ ...entry, expires: now + 120000, url: `/api/web/file-preview/${ref}` }, { headers: safeHeaders });
+      const text = version === 3 && entry.kind === "text" && entry.size <= 32768 ? string2().max(32768).optional().parse(data.text) : undefined;
+      return Response.json({ ...entry, text, expires: now + 120000, url: `/api/web/file-preview/${ref}` }, { headers: safeHeaders });
     },
     async content(request, ref) {
       const link = links.get(ref);

@@ -1615,8 +1615,9 @@ for (const viewport of viewports) {
       await button(page, "Sign in").click();
       expect((await events).headers()["content-type"]).toContain("text/event-stream");
       const chat = await registration("chat", "main");
-      const viewer = await registration("files", "preview");
-      for (const [name, id, pageRegistration] of [["chat", "main", chat], ["files", "preview", viewer]] as const) {
+      await expect.poll(async () => (await page.request.get(instance.origin + '/api/web/pages/files/workspace')).status()).toBe(200);
+      const viewer = await registration("files", "workspace");
+      for (const [name, id, pageRegistration] of [["chat", "main", chat], ["files", "workspace", viewer]] as const) {
         const module = instance.modules.get(name)!;
         expect(pageRegistration).toMatchObject({ module: name, id, moduleId: module.id, hash: module.hash });
       }
@@ -1763,13 +1764,35 @@ for (const viewport of viewports) {
       await test.step("[FOUND-021] Render a Provider file link beginning at the start of a Markdown paragraph", async () => {
         await expect(thread(page).getByRole("link", { name: unindentedFileLabel, exact: true })).toBeVisible();
       });
+      if (viewport.width === 1440) await test.step('Open the bound workspace tree', async () => {
+        await page.evaluate(() => document.addEventListener('click', () => performance.mark('open-tree'), { capture:true, once:true }));
+        await page.getByRole('button', {name:'Extensions',exact:true}).click();
+        await page.waitForFunction(() => document.querySelector('.files-tree-row [title="report.txt"]')?.getClientRects().length);
+        console.log('tree-visible-ms', Math.round(await page.evaluate(() => performance.measure('tree','open-tree').duration)));
+        await page.locator('.workspace-panel-actions button').last().click();
+      });
       await test.step("Open the registered file preview and reject a different session or changed file", async () => {
         const metadata = page.waitForResponse(response => new URL(response.url()).pathname === "/api/web/file-preview" && response.request().method() === "POST");
+        await page.evaluate(() => document.addEventListener('click', () => performance.mark('open-file'), { capture:true, once:true }));
         await thread(page).getByRole("link", { name: fileLabel, exact: true }).click();
         const open = await metadata;
         expect(open.request().postDataJSON()).toMatchObject({ providerId, path: instance.report, action: "stat" });
         expect(open.ok(), await open.text()).toBe(true);
         const preview = await open.json() as { url: string };
+        const dialog = page.locator('.chat-file-pane');
+        const closePreview = () => dialog.getByRole('button', { name: /^(Close |关闭 )report\.txt$/ }).click();
+        await page.waitForFunction(line => {
+          if (!document.querySelector<HTMLElement>('.chat-file-pane')?.innerText?.includes(line)) return false;
+          performance.mark('file-visible');
+          return true;
+        }, originalContents.trim().split('\n')[1]!);
+        console.log('file-visible-ms', viewport.width, await page.evaluate(() => {
+          const { startTime, duration } = performance.measure('preview','open-file','file-visible');
+          return JSON.stringify({ total:Math.round(duration), requests:performance.getEntriesByType('resource')
+            .filter(r => r.startTime >= startTime && /file-preview|pages\/files|page-vendors/.test(r.name))
+            .map(r => [r.name.includes('file-preview') ? 'preview' : 'asset', Math.round(r.startTime-startTime), Math.round(r.duration)]) });
+        }));
+        await expect(dialog.getByText(originalContents.trim().split("\n")[1]!, { exact: true })).toBeVisible();
         if (runPreview) {
           const payload = open.request().postDataJSON();
           expect(payload.run).toEqual({ id: waiting.id, runId: waiting.active?.runId });
@@ -1796,8 +1819,6 @@ for (const viewport of viewports) {
           expect(await part.text()).toBe(originalContents.slice(0, 9));
           expect((await page.request.get(`${instance.origin}${preview.url}`, { headers: { Range: "bytes=999-" } })).status()).toBe(416);
         }
-        const dialog = page.getByRole("dialog", { name: fileName });
-        await expect(dialog.getByText(originalContents.trim().split("\n")[1]!, { exact: true })).toBeVisible();
         await noOverflow(page);
         const alternate = await browser.newContext();
         try {
@@ -1810,11 +1831,11 @@ for (const viewport of viewports) {
         const stale = await page.request.get(`${instance.origin}${preview.url}`);
         expect(stale.status()).toBe(409);
         expect(await stale.json()).toEqual({ code: "conflict" });
-        await page.keyboard.press("Escape");
+        await closePreview();
         await expect(dialog).toHaveCount(0);
         await thread(page).getByRole("link", { name: fileLabel, exact: true }).click();
         await expect(dialog.getByText(changedContents.trim(), { exact: true })).toBeVisible();
-        await page.keyboard.press("Escape");
+        await closePreview();
       });
 
       if (viewport.width === viewports[0].width) {

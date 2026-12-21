@@ -301,6 +301,10 @@
   :is(.web-shell-app,.web-shell-login,[data-base-ui-portal]) :is(.ui-button,.ui-spinner,.renderer-composer,.chat-trace-trigger > svg,.chat-sidebar *,.ui-sheet,.ui-dialog,.ui-select-popup,.shell-menu,.ui-backdrop) { transition: none !important; animation: none !important; }
 }
 
+.ui-file-type { display:inline-flex; inline-size:16px; block-size:16px; flex:none; vertical-align:-.18em; }
+.ui-file-type > svg { inline-size:100%; block-size:100%; }
+.markdown a .ui-file-type { margin-inline-end:4px; }
+
 @layer components {
   .ui-picker, .ui-picker-toolbar, .ui-picker-footer { display: grid; gap: 10px; min-inline-size: 0; }
   .ui-picker-pills, .ui-picker-path, .ui-picker-check { display: flex; align-items: center; gap: 6px; min-inline-size: 0; }

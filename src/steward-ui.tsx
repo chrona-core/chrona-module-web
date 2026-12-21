@@ -1,3 +1,4 @@
+import { FileTypeIcon } from './controls';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Check, Copy, Ellipsis } from "lucide-react";
 import { Menu } from "@base-ui/react/menu";
@@ -73,7 +74,7 @@ function Toasts() {
 export function ToastProvider({ children }: { children: ReactNode }) { return <Toast.Provider>{children}<Toasts /></Toast.Provider>; }
 export function UserBubble({ author, time, actions, children }: { author: string; time?: string; actions?: ReactNode; children: ReactNode }) { return <Message author={author} time={time} actions={actions} tone="user">{children}</Message>; }
 export function TraceList({ children, title }: { children: ReactNode; title: string }) { return <Disclosure className="ui-trace" title={title}>{children}</Disclosure>; }
-export function AttachmentChip({ href, label }: { href: string; label: string }) { return <a href={href} className="ui-badge" download>{label}</a>; }
+export function AttachmentChip({ href, label }: { href: string; label: string }) { return <a href={href} className="ui-badge" download><FileTypeIcon name={label}/>{label}</a>; }
 export const ConversationKit = { MessageScroller, MessageItem: Message, UserBubble, TraceList, QuestionnaireCard: DecisionCard, AttachmentChip, ComposerBox: Composer };
 
 export type RowActionItem = {

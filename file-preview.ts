@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 
 type Inspect = (args: { providerId: string; query: string; version: number; args: Record<string, unknown> }) => Promise<unknown>;
-type Providers = (args: { id: string }) => Promise<unknown>;
+type Providers = (args: { id: string; declarationsOnly: boolean }) => Promise<unknown>;
 const id = z.string().min(1).max(150);
 const runSelection = z.strictObject({ id, runId: id });
 const selection = z.strictObject({ providerId: id, path: z.string().min(1).max(4096), baseDir: z.string().min(1).max(4096).optional(),
@@ -47,7 +47,7 @@ export function createFilePreview(inspect: Inspect, providers: Providers, inspec
     const { providerId, run, baseDir, ...args } = input;
     const range = request.headers.get("range");
     if (range !== null && range.length > 80) return Response.json({ code: "invalid" }, { status: 400 });
-    const token = version === 2 ? randomBytes(32).toString("hex") : undefined;
+    const token = version >= 2 ? randomBytes(32).toString("hex") : undefined;
     const preview = { ...args, ...(scope === "provider" && baseDir && { baseDir }),
       ...(revision !== undefined && { action: "content", revision, ...(range !== null && { range }) }), ...(token && { token }) };
     let result: unknown;
@@ -55,7 +55,7 @@ export function createFilePreview(inspect: Inspect, providers: Providers, inspec
       if (!run || !inspectRun) return Response.json({ code: "forbidden" }, { status: 403 });
       result = await inspectRun({ ...run, providerId, preview });
     } else result = await inspect({ providerId, query: "preview", version, args: preview });
-    if (version === 2) {
+    if (version >= 2) {
       const { data } = transferOffer.parse(result);
       return fetch(`http://127.0.0.1:${data.port}/file`, { headers: { authorization: `Bearer ${token}` }, redirect: "error", signal: request.signal, proxy: "" });
     }
@@ -71,11 +71,11 @@ export function createFilePreview(inspect: Inspect, providers: Providers, inspec
   return {
     async open(request: Request) {
       const input = selection.parse(await request.json());
-      const declaration = providerEntries.parse(await providers({ id: input.providerId }));
+      const declaration = providerEntries.parse(await providers({ id: input.providerId, declarationsOnly: true }));
       const inspections = declaration.items.find(item => item.id === input.providerId)?.inspections ?? [];
       const supports = (version: number, scope: "provider" | "run") => inspections.some(item => item.query === "preview" && item.scope === scope && item.version === version);
       const scope = supports(2, "run") ? "run" : "provider";
-      const version = scope === "run" || supports(2, "provider") ? 2 : supports(1, "provider") ? 1 : 0;
+      const version = scope === "run" ? 2 : supports(3, "provider") ? 3 : supports(2, "provider") ? 2 : supports(1, "provider") ? 1 : 0;
       if (!version) return Response.json({ code: "provider_upgrade_required" }, { status: 503, headers: safeHeaders });
       const response = await provider(input, request, scope, version);
       if (!response.ok) return failure(response);
@@ -88,7 +88,8 @@ export function createFilePreview(inspect: Inspect, providers: Providers, inspec
       if (links.size >= 256) return Response.json({ code: "capacity" }, { status: 429, headers: safeHeaders });
       const ref = crypto.randomUUID();
       links.set(ref, { identity: owner(request), expires: now + 120_000, input: { ...input, path: entry.path, baseDir: undefined }, file: entry, version, scope });
-      return Response.json({ ...entry, expires:now+120_000, url: `/api/web/file-preview/${ref}` }, { headers: safeHeaders });
+      const text = version === 3 && entry.kind === 'text' && entry.size <= 32768 ? z.string().max(32768).optional().parse(data.text) : undefined;
+      return Response.json({ ...entry, text, expires:now+120_000, url: `/api/web/file-preview/${ref}` }, { headers: safeHeaders });
     },
     async content(request: Request, ref: string) {
       const link = links.get(ref);

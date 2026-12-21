@@ -48,6 +48,7 @@ const registration: AgentProviderRegistration = {
   capabilities: { conversation: true, completion: false, native: false, images: true, interactions: true, resume: true, liveTranscript: true },
   endpoints: { health: "health", start: "start", status: "status", inject: "inject", abort: "abort", release: "release", transcript: "transcript", inspect: "inspect" },
   inspections: [...["environment", "directories", "models", "preview", "workspace"].map(query => ({ query, scope: "provider" as const, version: 1 })),
+    { query: 'preview', scope: 'provider', version: 3 }, { query: 'workspace', scope:'provider', version:2 },
     { query: 'commands', scope: 'run', version: 1 }, { query: 'template', scope: 'run', version: 1 }],
 };
 
@@ -121,7 +122,11 @@ async function syntheticProvider(root: string, projectPath: string, stream = fal
       const alternate = args.providerId === alternateProviderId;
       const input = args.args as { action?: string; path?: string; baseDir?: string; revision?: string; range?: string; includeHidden?: boolean };
       let data: unknown;
-      if (query === 'workspace') data = await inspectWorkspace(directories, workspaceArgs.parse(input));
+      if (query === 'workspace') {
+        const { locality, hostId, ...target } = args.args as Record<string,unknown>;
+        if (args.version === 2) { assert.equal(locality,'local'); assert.equal(hostId,'local'); }
+        data = await inspectWorkspace(directories, workspaceArgs.parse(target));
+      }
       else if (query === 'template') {
         assert.ok(args.operationId);
         assert.deepEqual(input, { name: 'weekly' });
@@ -147,9 +152,13 @@ async function syntheticProvider(root: string, projectPath: string, stream = fal
           return { result: await antigravity.handle("inspect", inspect) };
         }
         const path = { ...input, path: input.path };
-        data = bridge.offer(async signal => input.action === "content"
-          ? streamPreviewFile(directories, path, input.revision!, signal, input.range)
-          : Response.json(await describePreviewPath(directories, path)));
+        data = await bridge.inspect(Number(args.version), input, async (_, signal) => {
+          if (input.action === 'content') return streamPreviewFile(directories, path, input.revision!, signal, input.range);
+          const entry = await describePreviewPath(directories, path);
+          if (args.version !== 3 || entry.kind !== 'text' || entry.size > 32768) return Response.json(entry);
+          const body = await streamPreviewFile(directories, path, entry.revision, signal);
+          return Response.json({ ...entry, text:await body.text() });
+        });
       }
       return { result: { query, version: args.version, data } };
     }
