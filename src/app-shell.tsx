@@ -62,8 +62,7 @@ function applyTheme(theme: Theme) {
   const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
   if (meta) meta.content = theme === "system" ? "light dark" : theme;
 }
-function ThemePicker() {
-  const t = useTranslation();
+function useTheme() {
   const [theme, setTheme] = useState<Theme>(() => {
     const saved = localStorage.getItem("chrona.theme");
     return saved === "light" || saved === "dark" ? saved : "system";
@@ -82,6 +81,10 @@ function ThemePicker() {
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
   }, []);
+  return {theme, setTheme};
+}
+function ThemePicker({theme, setTheme}: ReturnType<typeof useTheme>) {
+  const t = useTranslation();
   const Icon = theme === "light" ? Sun : theme === "dark" ? Moon : Monitor;
   return <Menu.Root>
     <Menu.Trigger className="ui-button" data-variant="ghost" data-size="icon" aria-label={t("主题")}><Icon size={17} /></Menu.Trigger>
@@ -125,6 +128,15 @@ export function AppShell({ authenticated, path, pageTitle, pageActions, layout, 
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
   }, []);
+  const [mobile, setMobile] = useState(() => matchMedia('(max-width: 767px)').matches);
+  useEffect(() => {
+    const media = matchMedia('(max-width: 767px)');
+    const sync = () => setMobile(media.matches);
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
+  const theme = useTheme();
+  const [appearance, setAppearance] = useState(false);
   const [pinDialogOpen, setPinDialogOpen] = useState(false);
   const current = activeNavigation(path);
   useSelectionMotion(rail, '.shell-nav [aria-current="page"]', path);
@@ -201,7 +213,7 @@ export function AppShell({ authenticated, path, pageTitle, pageActions, layout, 
       <span className="shell-title">{authenticated ? context : "Chrona"}</span>
       <div className="shell-actions">{pageActions}
         {authenticated && <Button className="shell-mobile-search" variant="ghost" size="icon-sm" aria-label={t("搜索应用和设置")} onClick={() => setFinding(true)}><Search size={16} /></Button>}
-        <LanguageSelect /><ThemePicker />
+        {(!authenticated || !mobile) && <><LanguageSelect /><ThemePicker {...theme} /></>}
         {authenticated && <Menu.Root><Menu.Trigger className="ui-button" data-variant="ghost" data-size="icon-sm" aria-label={t("导航与账户")} title={t("导航与账户")}><CircleUser size={16} strokeWidth={1.5} aria-hidden="true" /></Menu.Trigger>
           <Menu.Portal><Menu.Positioner align="end" sideOffset={6} className="ui-menu-position"><Menu.Popup className="shell-menu">
             {shortcuts.length > 0 && <div className="shell-menu-label">{t("已固定应用")}</div>}
@@ -209,6 +221,7 @@ export function AppShell({ authenticated, path, pageTitle, pageActions, layout, 
               const item = shortcutTarget(pin, navigationPages);
               return item.href && <Menu.LinkItem key={`${pin.moduleId}:${pin.pageId}`} href={item.href}><item.Icon size={14} aria-hidden="true" />{item.title}</Menu.LinkItem>;
             })}
+            {mobile && <Menu.Item onClick={() => setAppearance(true)}>{t('语言')} · {t('主题')}</Menu.Item>}
             <Menu.Item onClick={() => setPinDialogOpen(true)}><Grid2X2 size={14} aria-hidden="true" />{t("添加应用到导航")}</Menu.Item>
             <div className="shell-menu-separator" role="separator" />
             <Menu.LinkItem href="/activity"><Monitor size={14} aria-hidden="true" />{t("系统与活动")}</Menu.LinkItem>
@@ -222,6 +235,9 @@ export function AppShell({ authenticated, path, pageTitle, pageActions, layout, 
     {authenticated && <nav className="shell-mobile" aria-label={t("主导航")}>
       {mobileNavigation.map(({ href, label, Icon }) => <span key={href}><a href={href} aria-label={t(label)} aria-current={current === href ? "page" : undefined}><Icon size={18} aria-hidden="true" /><span>{t(label)}</span></a></span>)}
     </nav>}
+    {mobile && appearance && <Dialog open closeLabel={t('关闭')} title={t('语言') + ' · ' + t('主题')} onClose={() => setAppearance(false)}>
+      <div className="ui-actions"><LanguageSelect /><ThemePicker {...theme} /></div>
+    </Dialog>}
     {authenticated && finding && <FindPage pages={navigationPages} close={() => setFinding(false)} />}
     {authenticated && <PinnedAppsDialog open={pinDialogOpen} onClose={() => setPinDialogOpen(false)} pages={navigationPages} shortcuts={shortcuts} />}
   </div>;

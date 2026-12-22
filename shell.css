@@ -61,6 +61,10 @@
 .app-management { display: grid; gap: 12px; max-inline-size: 64rem; margin-inline: auto; }
 .app-management-tabs { display: flex; flex-wrap: wrap; gap: 2px; margin: 0; border-block-end: 1px solid var(--border-subtle); position: sticky; inset-block-start: var(--shell-header-height, 52px); z-index: 7; background: var(--bg-canvas); }
 .app-management-tabs :is(a, button) { display: inline-flex; align-items: center; gap: 6px; min-block-size: 38px; padding: 6px 12px; border: 0; border-block-end: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13.5px; font-weight: 550; cursor: pointer; }
+@media (max-width: 767px) {
+  .app-management-tabs { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin; scrollbar-color:var(--border-strong) transparent; }
+  .app-management-tabs :is(a,button) { white-space:nowrap; flex:none; min-block-size:44px; }
+}
 .app-management-tabs [aria-current="page"] { border-block-end-color: var(--accent); color: var(--accent); font-weight: 600; }
 .app-management-tabs :is(a, button):hover { background: var(--bg-subtle); color: var(--fg); text-decoration: none; }
 .app-management-content { min-inline-size: 0; padding: 16px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--card); box-shadow: var(--panel-shadow); }
@@ -143,6 +147,9 @@
 }
 .shell-title { font-size: 13px; font-weight: 550; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .shell-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+@media (max-width:767px) {
+  .web-shell-app .shell-actions > .ui-button { min-inline-size:44px; min-block-size:44px; }
+}
 .shell-language { max-width: 8.5rem; }
 .shell-language .ui-select-trigger { min-height: 32px; font-size: 13px; padding-block: 3px; }
 .web-shell-app > main { grid-column: 2; grid-row: 2; padding: clamp(14px, 2.2vw, 24px) clamp(14px, 2.5vw, 28px); min-inline-size: 0; overflow-wrap: anywhere; }

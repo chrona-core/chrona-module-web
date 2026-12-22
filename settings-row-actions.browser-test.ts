@@ -141,6 +141,15 @@ test("[WEB-068] row allowlists, empty collections and host confirmation fit thre
         })).toBe(true);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+      if (viewport.width === 390) {
+        expect(await fallback.evaluate(element => {
+          const title = element.querySelector('.ui-item-main')!.getBoundingClientRect();
+          return [...element.querySelectorAll('button')].every(button => {
+            const rect = button.getBoundingClientRect();
+            return rect.top >= title.bottom && rect.height >= 44;
+          });
+        })).toBe(true);
+      }
       await page.screenshot({ path: testInfo.outputPath(`host-actions-${suffix}.png`) });
 
       await button(fallback, "Roll back").click();

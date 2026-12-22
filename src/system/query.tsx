@@ -1,4 +1,5 @@
 import { useTranslation } from "../locale";
+import { StatusBanner } from "../page-layout";
 import { Button as ShadcnButton } from "../controls";
 import { useCallback, useContext } from "react";
 import { useQuery as useCachedQuery } from "@tanstack/react-query";
@@ -12,5 +13,7 @@ export function useQuery<T>(tool: string, args: Record<string, unknown> = {}, _s
 }
 export function QueryStatus({ query }: { query: { data: unknown; error: string; retry: () => void } }) {
   const t = useTranslation();
-  return query.error ? <div role="alert"><p className="error">{t("读取失败：")}{query.error}</p><ShadcnButton type="button" onClick={query.retry}>{t("重试")}</ShadcnButton></div> : query.data === undefined ? <p role="status" className="muted">{t("加载中……")}</p> : null;
+  if (query.error) return <StatusBanner tone="danger" title={t("读取失败：") + t(query.error)}
+    action={<ShadcnButton size="sm" type="button" onClick={query.retry}>{t("重试")}</ShadcnButton>} />;
+  return query.data === undefined ? <StatusBanner title={t("加载中……")} /> : null;
 }

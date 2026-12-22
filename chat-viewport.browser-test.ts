@@ -31,7 +31,7 @@ const filePage = { module: 'files', moduleId: 'files', id: 'preview', title: 'Fi
 const workspacePage = { ...filePage, id:'workspace', surface:'inline', match:{slot:'files.workspace'}, hasStyle:true };
 const mermaid = join(root, '../chrona-module-mermaid/dist');
 const diagram = 'graph TD\n  A[Start] --> B[Finish]';
-test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069] [CHAT-090] Chat preserves viewport, task and conversation behavior', async ({ page }, testInfo) => {
+test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069] [CHAT-083] [FILES-106] [CHAT-090] Chat preserves viewport, task and conversation behavior', async ({ page }, testInfo) => {
   test.slow();
   const registration = await createRegistrationTest(join(mermaid, '../index.ts'));
   const renderers = await (async () => {
@@ -187,7 +187,8 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
           return Response.json({kind:'image',name:'overview.webp',path:'/work/docs/atlas-ui/overview.webp',url:'/api/web/file-preview/11111111-1111-4111-8111-111111111111'});
         }
         previewedFile = args;
-        if (args.path === 'notes/example.md') return Response.json({ kind:'text', path:args.path, name:'example.md', revision:'r1', text:'First line\nSecond line\nThird line\n\n[Local reference](other.ts)\n\n' + 'More text\n\n'.repeat(60), url:'/api/web/file-preview/fixture' });
+        if (args.path === 'notes/other.ts') return Response.json({kind:'text',name:'other.ts',path:args.path,url:'/api/web/file-preview/fixture',text:'const message = "Hello";\n// read data\nexport function count(items: string[]) { return items.length + 123; }',revision:'r2'});
+        if (args.path === 'notes/example.md') return Response.json({ kind:'text', path:binding.path + '/' + args.path, name:'example.md', revision:'r1', text:'First line\nSecond line\nThird line\n\n[Local reference](./other.ts)\n\n' + 'More text\n\n'.repeat(60), url:'/api/web/file-preview/fixture' });
         return Response.json({ kind: 'text', path: args.path, name: args.path.split('/').at(-1), revision:'r1', url: '/api/web/file-preview/fixture' });
       }
     }
@@ -224,7 +225,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
         directoryReads++;
         assert.equal(args.path, binding.path);
         assert.equal(args.providerId, 'pi');
-        return Response.json({ truncated: false, entries: emptyWorkspace ? [] : largeWorkspace && !args.relative ? Array.from({ length: 1000 }, (_, i) => ({ kind: 'file', name: 'file-' + i })) : args.relative ? [{ kind: 'file', name: 'example.md' }] : [{ kind: 'directory', name: 'notes' }, { kind: 'file', name: '.hidden' }, { kind: 'directory', name: 'build', ignored: true }] });
+        return Response.json({ truncated: false, entries: emptyWorkspace ? [] : largeWorkspace && !args.relative ? Array.from({ length: 1000 }, (_, i) => ({ kind: 'file', name: 'file-' + i })) : args.relative ? [{ kind: 'file', name: 'example.md' }, {kind:'file', name:'other.ts'}] : [{ kind: 'directory', name: 'notes' }, { kind: 'file', name: '.hidden' }, { kind: 'directory', name: 'build', ignored: true }] });
       }
       if (target === 'remind.list') return Response.json({ reminders: [{ key: 'one', text: 'Check sidebar', status: 'active' }] });
       if (target === 'token-usage.overview') {
@@ -712,14 +713,39 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     assert.equal(fileReads, initialFiles);
     const filePane = page.locator('.chat-file-pane');
     assert.equal(await filePane.locator('.chat-file-tabs').count(), 1);
-    assert.equal(await filePane.locator('.ui-file-type[aria-hidden=true] svg').count() >= 1, true);
+    for (const icon of [filePane.locator('.chat-file-strip .ui-file-type[aria-hidden=true] svg'),panelBody.locator('.files-tree-row[data-current=true] .ui-file-type svg')]) {
+      const box = await icon.first().boundingBox();
+      assert(box && box.width === 16 && box.height === 16, 'file symbols share a 16px box');
+    }
     await filePane.getByRole('link',{name:'Local reference'}).click();
     await filePane.locator('.preview-path[title="notes/other.ts"]').waitFor();
     await filePane.locator('.cm-content[aria-readonly=true][contenteditable=false]').waitFor({timeout:4000});
-    await filePane.getByRole('button',{name:'Back',exact:true}).click();
+    await panelBody.locator('.files-tree-row[data-current=true] [title="notes/other.ts"]').waitFor({timeout:4000});
+    await filePane.locator('[aria-pressed=true][title="notes/other.ts"]').waitFor();
+    const keyword = filePane.locator('.tok-keyword').first();
+    await keyword.waitFor({timeout:4000});
+    const color = () => keyword.evaluate(el => getComputedStyle(el).color);
+    const light = await color();
+    await page.emulateMedia({colorScheme:'dark'});
+    await page.waitForFunction(light => getComputedStyle(document.querySelector('.chat-file-pane .tok-keyword')!).color !== light,light,{timeout:3500});
+    assert.equal(await color(),'rgb(214, 186, 255)');
+    await page.waitForFunction(()=>document.querySelectorAll('.mermaid-diagram img').length && Array.from(document.querySelectorAll<HTMLImageElement>('.mermaid-diagram img')).every(img=>img.naturalWidth>0));
+    await page.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a instanceof CSSTransition).map(a=>a.finished.catch(()=>{}))));
+    await page.screenshot({path:testInfo.outputPath('files-dark.png')});
+    await page.emulateMedia({colorScheme:'light'});
+    await filePane.getByRole('button',{name:'All files'}).click();
+    await page.locator('.chat-all-files').getByText('notes/example.md').click();
+    await filePane.getByRole('button',{name:'Close other.ts'}).click();
     await filePane.locator('.markdown').waitFor();
     await filePane.getByRole('separator').press('ArrowLeft');
     assert.equal(await filePane.getByRole('separator').getAttribute('aria-valuenow'), '55');
+    const divider = filePane.getByRole('separator');
+    for(let i=0;i<5;i++) await divider.press('ArrowRight');
+    assert.equal(await divider.getAttribute('aria-valuenow'),'30');
+    assert(await divider.evaluate(el=>el.matches(':focus-visible') && getComputedStyle(el).outlineStyle === 'none' && getComputedStyle(el).boxShadow.includes('inset')));
+    assert(await filePane.locator('.preview-actions').first().evaluate(el => el.scrollWidth <= el.clientWidth && el.clientHeight < 55));
+    await divider.press('Home');
+    await divider.press('ArrowLeft');
     await filePane.locator('.markdown').evaluate(node => node.scrollTop = 190);
     await filePane.getByRole('button',{name:'Collapse files'}).click();
     await filePane.waitFor({state:'hidden'});
@@ -731,6 +757,11 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     await page.setViewportSize({width:390,height:844});
     await page.locator('.chat-file-pane').waitFor();
     await page.locator('.chat-task-main').first().waitFor({ state: 'hidden', timeout: 3000 });
+    await filePane.getByRole('button',{name:'Back to chat'}).click({timeout:4000});
+    await page.getByRole('button',{name:'Restore files'}).click();
+    await filePane.locator('.markdown').waitFor();
+    assert((await filePane.getByRole('button',{name:'Close example.md'}).boundingBox())!.height >= 44);
+    await page.screenshot({path:testInfo.outputPath('files-phone.png')});
     await page.setViewportSize({width:1440,height:900});
     assert.equal(previewedFile?.path, 'notes/example.md');
     assert.equal(previewedFile?.providerId, 'pi');
@@ -739,6 +770,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     await page.getByRole('button', {name:'Split',exact:true}).click();
     await page.locator('.chat-task-main').first().waitFor({ state: 'visible', timeout: 3000 });
     await page.getByRole('button', {name:'Close example.md'}).click();
+    await page.waitForFunction(()=>document.activeElement?.matches('[title="notes/example.md"], .chat-task-main textarea, .chat-extension-toggle'),undefined,{timeout:2500});
     assert.equal(libraryRequests, 0);
     await page.screenshot({ path: testInfo.outputPath('sidebar-files.png') });
     await switchPanel('Reminders');

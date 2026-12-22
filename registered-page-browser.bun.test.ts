@@ -305,11 +305,14 @@ test.describe("registered apps tabs", () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath(`apps-tabs-${viewport.width}.png`) });
     }
+    await page.getByRole('button', { name: 'Navigation and account' }).click();
+    await page.getByRole('menuitem', { name: 'Language · Theme' }).click();
     await page.getByRole("button", { name: "Theme", exact: true }).click();
     await page.getByRole("menuitemradio", { name: "Dark", exact: true }).click();
     await page.getByRole("combobox", { name: "Language" }).click();
     await page.getByRole("option", { name: "简体中文" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await page.getByRole('button',{name:'关闭',exact:true}).click();
     await expect(page.getByRole("tab", { name: "报告" })).toHaveAttribute("title", "浏览测试内容。");
     await expect(panel).toHaveAccessibleName("报告");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -340,7 +343,9 @@ test.describe("registered apps tabs", () => {
 
     await page.goto(`${workbenchOrigin}/apps/workbench-id?tab=settings`);
     await expect(page).toHaveURL(`${workbenchOrigin}/modules/workbench-id?tab=settings`);
-    await expect(page.locator('main input[name="compact"]')).toBeVisible();
+    await expect(page.locator('main').getByRole('checkbox')).toBeVisible();
+    await page.locator('.app-management-tabs a[href$="tab=activity"]').click();
+    await expect(page.locator('.app-management-tabs a[aria-current=page][href$="tab=activity"]')).toBeInViewport({ratio:1});
   });
 });
 
@@ -627,8 +632,7 @@ test("[WEB-041] [WEB-046] [WEB-048] [WEB-056] registered workbench geometry, nav
   await page.waitForFunction(() => location.pathname === "/modules/workbench-id" && location.search === "?tab=settings");
   await page.waitForSelector('main .app-management', { state: "attached" });
   expect(await page.$('.app-settings-overlay')).toBeNull();
-  await page.waitForSelector('main input[name="compact"]', { state: "attached" });
-  await page.click('main input[name="compact"]');
+  await page.locator('main').getByRole('checkbox', { name: 'Compact workbench' }).check();
   const saved = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/modules/workbench-id/settings'));
   await page.click('main .app-management-content form button[type="submit"]');
   expect((await saved).ok()).toBe(true);
@@ -637,7 +641,7 @@ test("[WEB-041] [WEB-046] [WEB-048] [WEB-056] registered workbench geometry, nav
   await page.waitForSelector('.shell-header .shell-page-settings', { state: "attached", timeout: 5000 });
   await page.click('.shell-header .shell-page-settings');
   const sheet = page.locator(".app-settings-overlay");
-  const compact = sheet.locator('input[name="compact"]');
+  const compact = sheet.getByRole('checkbox', {name: 'Compact workbench'});
   await expect(compact).toBeChecked();
   await compact.uncheck();
   await page.route("**/api/web/modules/workbench-id/settings", route => route.request().method() === "POST"

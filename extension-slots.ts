@@ -32,7 +32,7 @@ export type SidebarOptions = {
   conversationId?: string; contextId?: string; drawer?: boolean; onClose(): void;
 };
 export type WorkspaceInput = { slot: 'files.workspace' } & (
-  | { view: 'file'; scope?: string; file: ChatFilePreviewInput & { run?: { id: string; runId: string } } }
+  | { view: 'file'; scope?: string; navigateFile?(path: string): void; file: ChatFilePreviewInput & { run?: { id: string; runId: string } } }
   | { view: 'tree'; activePath?: string; scope: string; label: string; root: string;
       list(relative: string): Promise<{ entries: { name: string; kind: 'file' | 'directory'; ignored?: boolean }[]; truncated: boolean }>;
       review(): void; insert(path: string): void; preview(path: string, name: string, mode?: 'keep' | 'side'): void }

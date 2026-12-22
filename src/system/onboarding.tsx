@@ -139,8 +139,8 @@ function Wizard({ initial }: { initial: OnboardingProgress }) {
     </> : <SectionPanel title={t("2. 安装并启用应用")} headingRef={heading}
       subtitle={t("已启用 {{value1}} / {{value2}} 个应用。检查下方权限并批准，各应用才会启用。", { value1: String(activated), value2: String(requested.length) })}
       action={<Button type="button" disabled={action.pending} onClick={back}>{t("返回选择")}</Button>}>
-      <QueryStatus query={approvals} />
-      {catalog.data && requested.map((item, index) => {
+      {(catalog.data || approvals.error) && <QueryStatus query={approvals} />}
+      {catalog.data && (approvals.data || approvals.error) && requested.map((item, index) => {
         if (!item) return <StatusBanner key={index} title={t("商店中缺少该应用")} tone="warning" />;
         const approval = approvals.data?.find(row => row.id === item.approvalId && row.action === "activate_module");
         return approval ? <Approval key={approval.id} props={{ approval, summarize: true }} />

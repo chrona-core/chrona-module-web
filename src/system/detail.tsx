@@ -1,4 +1,4 @@
-import { Button, Disclosure } from "../controls";
+import { Button, Disclosure, revealActiveTab } from "../controls";
 import { Activity, ArrowLeft, ArrowUpRight, LayoutList, Pause, Play, Settings2, Wrench } from "lucide-react";
 import { ModuleSettingsPanel, useModuleSettings } from "./declarative-settings";
 import { PinAppButton } from "../pinned-apps";
@@ -215,6 +215,7 @@ export function Detail({ route, system = false, overlay }: {
     return true;
   });
   const tab = tabs.some(([key]) => key === selected) ? selected : "overview";
+
   const id = encodeURIComponent(route.id);
   const base = system ? `/modules/system/${id}` : `/modules/${id}`;
   return <div className="app-management">
@@ -224,7 +225,7 @@ export function Detail({ route, system = false, overlay }: {
       {app && pages.data && <PinAppButton pages={pagesForApp(pages.data, app)} />}
     </div>}
     {system && <p className="muted">{t("内核接口，随 Chrona 版本更新。")} {view?.runtime ? runtimeCapabilityBoundary() : t("在此查看合同与运行记录。")}</p>}
-    <nav className="app-management-tabs" aria-label={t("应用标签")}>
+    <nav ref={list => revealActiveTab(list)} className="app-management-tabs" aria-label={t("应用标签")}>
       {tabs.map(([key, label]) => {
         const Icon = tabIcons[key as keyof typeof tabIcons];
         const content = <><Icon size={16} aria-hidden="true" />{t(label)}</>;

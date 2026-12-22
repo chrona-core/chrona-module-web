@@ -79,7 +79,7 @@ export function ProviderSettings({ selected, onboarding = false, selectedModules
   const [configureId, setConfigureId] = useState<string>();
   const testConnection = useAction();
   const wizardHeading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { wizardHeading.current?.focus(); }, []);
+  useEffect(() => { wizardHeading.current?.focus(); }, [!!providers.data]);
   const data = providers.data, hosts = data?.hosts ?? [], drivers = hosts.flatMap(host => host.drivers);
   const remote = data?.remoteModule, chat = data?.chatModule;
   const online = hosts.filter(host => host.drivers.some(driver => driver.available)).length;
@@ -110,7 +110,7 @@ export function ProviderSettings({ selected, onboarding = false, selectedModules
     </>} />
     <QueryStatus query={providers} />
     {action.error && <Alert>{action.error}</Alert>}
-    <SectionPanel title={t("3. 配置模型并开始对话")} headingRef={wizardHeading}>
+    {data && <SectionPanel title={t("3. 配置模型并开始对话")} headingRef={wizardHeading}>
       {candidates.length > 1 && <Select label={t("新对话默认")} value={defaultDriver?.id || ""}
         options={candidates.map(driver => ({ value: driver.id, label: driver.name }))}
         onChange={setDefaultId} />}
@@ -150,7 +150,7 @@ export function ProviderSettings({ selected, onboarding = false, selectedModules
           await action.call("module-settings-write", { id: chat.id, input: { action: "write", values: { defaultProvider: defaultDriver.id } } });
           await onComplete();
         })}>{t("下一步，选择应用")}</Button>
-    </SectionPanel>
+    </SectionPanel>}
   </PageShell>;
   return <PageShell width="standard">
     <PageHeader level={1} title={t("模型提供方")} actions={<>

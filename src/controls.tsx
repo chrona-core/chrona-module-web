@@ -36,6 +36,19 @@ import { useId, type ComponentProps, type ReactNode } from "react";
 const special = new Map(Object.entries({ 'agents.md': Robot, 'readme.md': Readme, 'package.json': Node, 'tsconfig.json': Tsconfig, 'bun.lock': Bun, 'bun.lockb': Bun, '.gitignore': Git, '.env': Gear, dockerfile: Docker }));
 const types = new Map(Object.entries({ ts: TypeScript, mts: TypeScript, tsx: Reactts, js: Js, mjs: Js, cjs: Js, jsx: Reactjs, css: BracketsPurple, html: CodeOrange, json: BracketsYellow, jsonc: BracketsYellow, md: MarkdownIcon, mdx: MarkdownIcon, markdown: MarkdownIcon, nix: Nix, pdf: PDF, svg: SVG, png: Image, jpg: Image, jpeg: Image, gif: Image, webp: Image, zip: Zip, gz: Zip, tar: Zip, py: Python, rs: Rust, go: Go, java: Java, sh: Shell, bash: Shell, sql: Database, yaml: Yaml, yml: Yaml, mp3: Audio, wav: Audio, mp4: Video, webm: Video }));
 const folders = new Map(Object.entries({ src: FolderSrc, docs: FolderDocuments, components: FolderComponents, config: FolderConfig, node_modules: FolderNodeModules, test: FolderRedCode, tests: FolderRedCode, '.git': FolderRed }));
+// Reveal the active tab on selection or resize without moving ancestor scroll areas.
+export function revealActiveTab(list: HTMLElement | null) {
+  if (!list || typeof ResizeObserver === 'undefined') return;
+  const reveal = () => {
+    if (list.scrollWidth <= list.clientWidth) return;
+    const options = { block: 'nearest', inline: 'nearest', container: 'nearest' } as const;
+    list.querySelector('[aria-selected=true], [aria-current=page]')?.scrollIntoView(options);
+  };
+  const observer = new ResizeObserver(reveal);
+  observer.observe(list);
+  return () => observer.disconnect();
+}
+
 export function FileTypeIcon({ name, directory = false }: { name: string; directory?: boolean }) {
   const base = name.split(/[/\\]/).pop()!.toLowerCase();
   const Icon = directory ? (base.startsWith('chrona-module-') ? FolderPurpleCode : folders.get(base) ?? FolderPurple)

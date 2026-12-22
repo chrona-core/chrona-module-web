@@ -11,7 +11,7 @@ import { defaultComponents, defaultRehypePlugins, Streamdown } from "streamdown"
 import { Children, cloneElement, createContext, isValidElement, useContext, useId, useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { CodeBlock } from "./steward-ui";
 import { useTranslation } from "./locale";
-import { Button, ControlInput, FileTypeIcon } from "./controls";
+import { Button, ControlInput, FileTypeIcon, revealActiveTab } from "./controls";
 import type { MarkdownTableInput } from "../extension-slots";
 
 export {
@@ -84,7 +84,7 @@ export function List({ children, empty }: { children?: ReactNode; empty?: string
 }
 export function Tabs({ items, value, onChange, label }: { items: { value: string; label: string }[]; value: string; onChange: (value: string) => void; label?: string }) {
   return <BaseTabs.Root value={value} onValueChange={next => onChange(String(next))}>
-    <BaseTabs.List className="ui-tabs" aria-label={label}>{items.map(item => <BaseTabs.Tab key={item.value} value={item.value}>{item.label}</BaseTabs.Tab>)}</BaseTabs.List>
+    <BaseTabs.List ref={list => revealActiveTab(list)} className="ui-tabs" aria-label={label}>{items.map(item => <BaseTabs.Tab key={item.value} value={item.value}>{item.label}</BaseTabs.Tab>)}</BaseTabs.List>
   </BaseTabs.Root>;
 }
 export function Table({ columns, rows, caption }: { columns: string[]; rows: ReactNode[][]; caption?: string }) {
