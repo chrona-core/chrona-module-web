@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { moduleTemplate } from '../chrona-module-author/template';
 import { test, expect, viewports } from './browser-test.fixture';
 import { createRegistrationTest } from './registration-test';
-import { buildChronaPage } from './sdk/build-page';
+import { buildModule, prepareModule } from '../Chrona/apps/cli/src/config';
 import { webAssets } from './web-assets';
 
 async function generate(dir: string, name: string, workspace: boolean) {
@@ -16,9 +16,10 @@ async function generate(dir: string, name: string, workspace: boolean) {
     }
     await Bun.write(join(dir, file.path), text);
   }
-  const bundle = await buildChronaPage({ entry: join(dir, 'src/App.tsx'), module: name });
-  await Bun.write(join(dir, 'dist/page.js'), bundle.javascript);
-  return createRegistrationTest(join(dir, 'index.ts'));
+  const cache = join(dir, '..', 'cache'), release = join(dir, '..', `${name}-release`);
+  await prepareModule(dir, cache);
+  await buildModule(dir, release, { cache, webSdk: join(import.meta.dir, 'sdk/build-page.js') });
+  return createRegistrationTest(join(release, 'index.ts'));
 }
 
 test('[AUTHOR-001] [WEB-073] generated checklist, workspace and read-only panel', async ({ page }, info) => {

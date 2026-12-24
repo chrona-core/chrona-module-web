@@ -2,7 +2,7 @@ import { applicationCall, chrona, ModelError, on, onDisconnect, readItems } from
 import { z } from "zod";
 import { storage } from "chrona/storage";
 import { settingsAction, settingsActionResult, settingsView as declarativeSettingsView } from "./declarative-settings";
-import { createPages, PageRejection, pageToolNames, vendorJavascriptFile, type Caller, type ModuleState, type PageTool } from "./pages";
+import { createPages, pageDirectory, PageRejection, pageToolNames, vendorJavascriptFile, type Caller, type ModuleState } from "./pages";
 import { shareVendorImports } from "./page-resources";
 import { transferPageFile } from "./page-transfer";
 import { todayView } from "./today";
@@ -132,12 +132,7 @@ function events() {
 }
 // Pages apps register (module-dependency-direction §4); `tools` is what this page may call of that app.
 const workspace = storage.resource("workspace", "tree");
-const pages = createPages({ dataDir: workspace, moduleDir: chrona.paths.module, modules: () => readItems(call, "modules.list") as Promise<ModuleState[]>,
-  toolInventory: () => readItems<PageTool & { target: string | { moduleId: string; tool: string }; label?: string }>(call, "modules.tools", { detail: true }),
-  tools: async module => {
-  const tools = await readItems(call, "modules.tools", { query: module, detail: true }) as (PageTool & { target: string | { moduleId: string; tool: string }; label?: string })[];
-  return new Map(tools.filter(tool => (tool.label ?? (typeof tool.target === "string" ? tool.target : "")).startsWith(`${module}.`)).map(tool => [(tool.label ?? (typeof tool.target === "string" ? tool.target : "")).slice(module.length + 1), tool]));
-} });
+const pages = createPages({ dataDir: workspace, moduleDir: chrona.paths.module, ...pageDirectory(call) });
 on("tool", async (event: { id: string; args: Args; caller?: Caller }) => {
   // Chrona records the caller of every routed call; only the build's smoke start sends a tool event without one.
   if (event.id === "today") return { result: event.caller ? await todayView(call, async () => (await recentChat()).map(row => ({

@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { runInNewContext } from "node:vm";
-import { createPages, type Deps, type ModuleState, type PageTool } from "./pages";
+import { createApplicationCall } from "../Chrona/packages/app-sdk/helpers";
+import { createPages, pageDirectory, type Deps, type ModuleState, type PageTool } from "./pages";
 
 const dirs: string[] = [];
 afterEach(async () => { for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true }); });
@@ -230,14 +230,8 @@ test("Web page wiring reads the callable tool directory through its existing SDK
       return args.cursor ? { items: [item("beta")], nextCursor: null } : { items: [item("alpha")], nextCursor: "tools-next" };
     },
   };
-  // Evaluate the real callbacks and shared SDK helpers without starting Web's server or timers.
-  const entry = await Bun.file(new URL("./index.ts", import.meta.url)).text();
-  const helpers = (await Bun.file(new URL("../Chrona/packages/app-sdk/helpers.ts", import.meta.url)).text())
-    .replace(/^export /gm, "");
-  const call = entry.slice(entry.indexOf("const call ="), entry.indexOf("\nconst STATUS"));
-  const pages = entry.slice(entry.indexOf("const pages = createPages("), entry.indexOf('\non("tool"'));
-  const script = new Bun.Transpiler({ loader: "ts" }).transformSync(`${helpers}\nconst applicationCall = createApplicationCall((target, args, options) => chrona.call(target, args, options), () => chrona.dependencies);\n${call}\n${pages}\nglobalThis.wiredPages = pages;`);
-  const wired = runInNewContext(`${script}\nglobalThis.wiredPages;`, { chrona: sdk, workspace: f.dataDir, createPages, createMaterialAdmission: () => ({}) }) as ReturnType<typeof createPages>;
+  const call = createApplicationCall(<T>(target: unknown, args = {}) => sdk.call(String(target), args) as Promise<T>, () => sdk.dependencies);
+  const wired = createPages({ dataDir: f.dataDir, ...pageDirectory(call) });
   for (const module of ["alpha", "beta"]) await wired.tool("page-set", input, { kind: "module", module, moduleId: `${module}-id`, hash: "approved" });
   requests.length = 0;
   expect((await wired.list()).map(page => page.module)).toEqual(["alpha", "beta"]);

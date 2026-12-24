@@ -49,6 +49,7 @@ export async function createRegistrationTest(entry: string, options: { manifest?
     ModelError, readItems,
     storage: { resource(name: string, kind: string) {
       const resource = manifest.storage?.[name];
+      if (kind === "kv" && resource?.kind === "kv") return new Map();
       if (kind === "sqlite" && resource?.kind === "sqlite") return () => {
         const db = new Database(join(root, `${name}.sqlite`));
         disconnectHandlers.push(() => db.close());

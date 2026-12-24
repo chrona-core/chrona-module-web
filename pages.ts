@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { readItems } from "chrona";
 import { parse } from "es-module-lexer/js";
 import { z } from "zod";
 import { importedNames, inlineReact, pageCustomCssLimit, pageJavascriptLimit, runtimeImports } from "./runtime-map";
@@ -13,7 +14,8 @@ export type Caller = { kind: string; module?: string; moduleId?: string; hash?: 
 export type ModuleState = { id: string; name: string; status: string; activeHash: string | null };
 type Schema = { properties?: Record<string, unknown>; required?: string[]; [key: string]: unknown };
 export type PageTool = { readOnly?: boolean; inputSchema: Schema; moduleId: string; visibility?: readonly string[]; agentCallable?: boolean };
-export type Deps = { dataDir: string; moduleDir?: string; modules: () => Promise<ModuleState[]>; tools: (module: string) => Promise<Map<string, PageTool>>; toolInventory?: () => Promise<(PageTool & { target: string | { moduleId: string; tool: string }; label?: string })[]>; now?: () => Date };
+type InventoryTool = PageTool & { target: string | { moduleId: string; tool: string }; label?: string };
+export type Deps = { dataDir: string; moduleDir?: string; modules: () => Promise<ModuleState[]>; tools: (module: string) => Promise<Map<string, PageTool>>; toolInventory?: () => Promise<InventoryTool[]>; now?: () => Date };
 const slug = z.string().regex(/^[a-z][a-z0-9-]{0,40}$/);
 const pageMatch = z.discriminatedUnion("slot", [
   z.object({ slot: z.literal('files.open'), extensions: z.array(z.string().regex(/^\.[a-z0-9_+-]{1,64}$/)).min(1).max(128),
@@ -73,6 +75,10 @@ async function readRuntimeExports(root: string): Promise<RuntimeExports> {
 
 /** Validate executable source without evaluating app code in the server. */
 export function pageErrors(input: unknown, runtime?: RuntimeExports): string[] {
+  const result = parsePage(input, runtime);
+  return Array.isArray(result) ? result : [];
+}
+function parsePage(input: unknown, runtime?: RuntimeExports): Definition | string[] {
   const parsed = pageDefinition.safeParse(input);
   if (!parsed.success) return parsed.error.issues.map(issue => `${issue.path.join(".")}: ${issue.message}`);
   const { surface, match, javascript, css, vendorCss, vendorJavascript = {} } = parsed.data;
@@ -103,7 +109,7 @@ export function pageErrors(input: unknown, runtime?: RuntimeExports): string[] {
     console.error(JSON.stringify({ component: "web", event: "invalid_page_source", error: String(error) }));
     return ["页面 JavaScript 无效"];
   }
-  return [];
+  return parsed.data;
 }
 export function pageToolNames(page: Pick<Page, "tools" | "content" | "transfer">) {
   return [...new Set([...page.tools, ...(page.content ? [page.content.tool] : []), ...(page.transfer ? [page.transfer.tool] : [])])];
@@ -129,16 +135,42 @@ function toolContracts(page: Pick<PageRecord, "moduleId" | "tools" | "content" |
     return [name, fingerprint(tool.inputSchema)];
   }));
 }
+function indexTools(items: InventoryTool[]) {
+  const directory = new Map<string, Map<string, PageTool>>();
+  for (const item of items) {
+    const label = item.label ?? (typeof item.target === "string" ? item.target : "");
+    const dot = label.indexOf(".");
+    if (dot < 1) continue;
+    const module = label.slice(0, dot);
+    if (!directory.has(module)) directory.set(module, new Map());
+    directory.get(module)!.set(label.slice(dot + 1), item);
+  }
+  return directory;
+}
+export function pageDirectory(call: (target: string, args: Args) => Promise<unknown>) {
+  return {
+    modules: () => readItems<ModuleState>(call, "modules.list"),
+    toolInventory: () => readItems<InventoryTool>(call, "modules.tools", { detail: true }),
+    async tools(module: string) {
+      const items = await readItems<InventoryTool>(call, "modules.tools", { query: module, detail: true });
+      return indexTools(items).get(module) ?? new Map<string, PageTool>();
+    },
+  };
+}
 /** One inventory per navigation, including when multiple pages belong to the same app. */
 function listTools(deps: Deps): Deps["tools"] {
   const cache = new Map<string, ReturnType<Deps["tools"]>>();
-  let inventory: Promise<(PageTool & { target: string | { moduleId: string; tool: string }; label?: string })[]> | undefined;
+  let inventory: Promise<ReturnType<typeof indexTools> | undefined> | undefined;
+  async function lookup(module: string) {
+    if (!deps.toolInventory) return deps.tools(module);
+    const directory = await (inventory ??= deps.toolInventory().then(indexTools, error => {
+      console.error(JSON.stringify({ component: "web", event: "page_inventory_failed", error: String(error) }));
+      return undefined;
+    }));
+    return directory ? directory.get(module) ?? new Map<string, PageTool>() : deps.tools(module);
+  }
   return module => {
-    if (!cache.has(module)) cache.set(module, deps.toolInventory
-      ? (inventory ??= deps.toolInventory()).then(items => new Map(items.filter(item => (item.label ?? (typeof item.target === "string" ? item.target : "")).startsWith(`${module}.`)).map(item => [(item.label ?? (typeof item.target === "string" ? item.target : "")).slice(module.length + 1), item])), error => {
-        console.error(JSON.stringify({ component: "web", event: "page_inventory_failed", error: String(error) }));
-        return deps.tools(module);
-      }) : deps.tools(module));
+    if (!cache.has(module)) cache.set(module, lookup(module));
     return cache.get(module)!;
   };
 }
@@ -193,9 +225,9 @@ export function createPages(deps: Deps) {
   async function register(args: Args, caller: Caller | undefined) {
     const identity = owner(caller, await modules());
     const exports = deps.moduleDir ? await (runtime ??= readRuntimeExports(deps.moduleDir).catch(error => { runtime = undefined; throw error; })) : undefined;
-    const errors = pageErrors(args, exports);
-    if (errors.length) throw new PageRejection(errors.join("；"));
-    const definition: Definition = pageDefinition.parse(args), current = await deps.tools(identity.module);
+    const definition = parsePage(args, exports);
+    if (Array.isArray(definition)) throw new PageRejection(definition.join("；"));
+    const current = await deps.tools(identity.module);
     const contracts = toolContracts({ ...definition, ...identity }, current);
     const all = await load(), others = all.filter(page => !(page.moduleId === identity.moduleId && page.hash === identity.hash && page.id === definition.id));
     const sameVersion = others.filter(page => page.moduleId === identity.moduleId && page.hash === identity.hash);
