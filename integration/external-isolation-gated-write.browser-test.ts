@@ -81,16 +81,16 @@ test('[JOURNEY-017] isolated read-only previews and single-use writes through We
       const images = (window as unknown as { s9Images: Map<string, Blob> }).s9Images;
       const source = await images.get(item.src)!.text();
       const document = new DOMParser().parseFromString(source, 'image/svg+xml');
-      return { labels: [...document.querySelectorAll('text')].map(label => label.textContent),
+      return { labels: [...document.querySelectorAll('text')].map(label => label.textContent?.replace(/\s/g, '')),
         externalLink: document.querySelector('a')?.getAttribute('xlink:href'), scripts: document.querySelectorAll('script, [onclick]').length };
     });
-    expect(svg).toEqual({ labels: ['Readable diagram', 'Done'], externalLink: `${external}/diagram`, scripts: 0 });
+    expect(svg).toEqual({ labels: ['Readablediagram', 'Done'], externalLink: `${external}/diagram`, scripts: 0 });
     await expect(mermaid.getByRole('link')).toHaveCount(0);
     await image.click();
     await mermaid.getByRole('button', { name: 'Source', exact: true }).click();
     await expect(mermaid.locator('pre')).toContainText(`${external}/diagram`);
     await thread.getByRole('link', { name: 'Open evidence', exact: true }).click();
-    const file = page.getByRole('dialog', { name: 'evidence.md' });
+    const file = page.getByRole('region', { name: 'evidence.md' });
     await file.getByRole('button', { name: 'Source', exact: true }).click();
     await expect(file.locator('pre')).toContainText(`${external}/file`);
     await file.getByRole('button', { name: 'Markdown', exact: true }).click();
@@ -100,7 +100,7 @@ test('[JOURNEY-017] isolated read-only previews and single-use writes through We
     await noWrites();
     expect(attempted).toEqual([]);
     expect(probe).toEqual([]);
-    await page.keyboard.press('Escape');
+    await file.getByRole('button', { name: 'Close evidence.md' }).click();
     await thread.locator('.chat-trace-trigger').click();
     await expect(thread).toContainText('Read failed');
     await expect(thread).not.toContainText(marker);

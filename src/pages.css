@@ -156,6 +156,11 @@
 .ui-item-title-line { display: flex; align-items: center; gap: 8px; min-inline-size: 0; }
 .ui-item-title { font-size: 14px; font-weight: 550; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-item-subtitle { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.config-history { grid-template-columns: minmax(0, 1fr); }
+.config-history .ui-table td { overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .config-history .ui-table :is(th, td) { padding-inline: 5px; }
+}
 .module-status-list .ui-item-title-line { flex-wrap: wrap; gap: 3px 8px; }
 .module-status-list :is(.ui-item-subtitle, .ui-badge, .ui-item-title) { white-space: normal; overflow-wrap: anywhere; max-inline-size: 100%; }
 .ui-item-trailing { display: flex; align-items: center; gap: 6px; flex: none; }

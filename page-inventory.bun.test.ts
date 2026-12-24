@@ -237,7 +237,7 @@ test("Web page wiring reads the callable tool directory through its existing SDK
   const call = entry.slice(entry.indexOf("const call ="), entry.indexOf("\nconst STATUS"));
   const pages = entry.slice(entry.indexOf("const pages = createPages("), entry.indexOf('\non("tool"'));
   const script = new Bun.Transpiler({ loader: "ts" }).transformSync(`${helpers}\nconst applicationCall = createApplicationCall((target, args, options) => chrona.call(target, args, options), () => chrona.dependencies);\n${call}\n${pages}\nglobalThis.wiredPages = pages;`);
-  const wired = runInNewContext(`${script}\nglobalThis.wiredPages;`, { chrona: sdk, createPages, createMaterialAdmission: () => ({}) }) as ReturnType<typeof createPages>;
+  const wired = runInNewContext(`${script}\nglobalThis.wiredPages;`, { chrona: sdk, workspace: f.dataDir, createPages, createMaterialAdmission: () => ({}) }) as ReturnType<typeof createPages>;
   for (const module of ["alpha", "beta"]) await wired.tool("page-set", input, { kind: "module", module, moduleId: `${module}-id`, hash: "approved" });
   requests.length = 0;
   expect((await wired.list()).map(page => page.module)).toEqual(["alpha", "beta"]);

@@ -371,6 +371,51 @@ test('[CHAT-082] Today takes another browser tab to the original pending questio
   } finally { await other.close(); }
 });
 
+for (const [index, viewport] of viewports.entries()) {
+  test(`[CHAT-093] [CHAT-094] provider slash commands and compacted history ${viewport.width}`, async ({ page }) => {
+    await using instance = await createChatRecoveryInstance({ stream: index !== 0, remote: index === 2 });
+    await page.setViewportSize(viewport);
+    await existing(page, instance.origin);
+    const input = composer(page), menu = page.locator('.chat-command-list');
+    await button(page, 'Collapse reply').click();
+    await expect(thread(page).locator('.markdown')).toHaveCount(0);
+    await button(page, 'Expand reply').click();
+    await expect(reply(page)).toBeVisible();
+    await input.fill('/');
+    await expect(menu.getByText('/audit', {exact:true})).toBeVisible();
+    await expect(menu.getByText('/fixture-op', {exact:true})).toBeVisible();
+    await menu.getByText('/compact', {exact:true}).click();
+    await expect(input).toHaveValue('/compact ');
+    await input.fill('/compact keep decisions');
+    await input.press('Enter');
+    expect(instance.provider.starts).toHaveLength(1);
+    await button(page,'Send command').click();
+    const status = thread(page).locator('.chat-compression');
+    const { updateTool, finishStream } = instance.provider.stream;
+    try {
+      await expect(status).toContainText('Compacting context');
+      await expect(reply(page)).toBeVisible();
+      updateTool.resolve();
+      await expect(status).toContainText('Retrying compaction');
+      await expect(reply(page)).toBeVisible();
+    } finally { updateTool.resolve(); finishStream.resolve(); }
+    await expect(status).toContainText('Context compacted');
+    await expect(button(page,'Stop run')).toHaveCount(0);
+    await expect(status).toHaveCount(1);
+    await expect(reply(page)).toHaveCount(0);
+    await status.getByRole('button').click();
+    await expect(status).toContainText('Archived project notes');
+    await expect(status).toContainText('75%');
+    await page.reload();
+    await expect(thread(page).locator('.chat-compression')).toContainText('Context compacted');
+    await button(page,'Expand compacted messages').click();
+    await expect(reply(page)).toBeVisible();
+    await button(page,'Collapse compacted messages').click();
+    await expect(reply(page)).toHaveCount(0);
+    expect(instance.provider.starts.map(start => start.providerOptions?.command)).toEqual([undefined,'compact']);
+  });
+}
+
 test('[CHAT-088] preview is editable and a raw command needs a separate idle confirmation', async ({ page }) => {
   await using instance = await createChatRecoveryInstance();
   await openFreshChat(page, instance.origin);
@@ -611,6 +656,32 @@ test('[CHAT-083] phone switches independent drafts and reopens a closed tab', as
   await button(page, 'Reopen closed tab').click();
   await expect(composer(page)).toHaveValue('phone B');
   expect(instance.provider.starts).toHaveLength(0);
+});
+
+test('[CHAT-016] existing thread stays visible while two uploads await a fresh read', async ({page}) => {
+  await using instance = await createChatRecoveryInstance();
+  await page.setViewportSize({width:1920,height:1000});
+  await existing(page, instance.origin);
+  const release = Promise.withResolvers<void>();
+  await page.route('**/api/web/call', async route => {
+    if (route.request().postDataJSON().target === 'chat.read') await release.promise;
+    await route.continue();
+  });
+  try {
+    await page.locator('.chat-composer input[type=file]').setInputFiles(['image.png','preview-1.png'].map(name => ({
+      name, mimeType:picture.mime, buffer:Buffer.from(picture.base64,'base64'),
+    })));
+    await expect(page.locator('.chat-draft-files')).toContainText('preview-1.png');
+    await expect(reply(page)).toBeVisible({timeout:1500});
+    await expect(page.locator('.chat-welcome')).toHaveCount(0);
+    await expect(composer(page)).toHaveValue(draft);
+    await expect.poll(() => page.locator('.chat-draft-files img').evaluateAll(images => images.filter(img => (img as HTMLImageElement).naturalWidth > 0).length)).toBe(2);
+    const paragraph = thread(page).locator('.markdown p').filter({hasText:siblingText}).last();
+    expect(await paragraph.evaluate(el => el.parentElement!.clientWidth - el.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
+  } finally { release.resolve(); }
+  await button(page, 'Remove attachment · image.png').click();
+  await expect(page.locator('.chat-draft-files .chat-thumbnail')).toHaveCount(1);
+  await expect(reply(page)).toBeVisible();
 });
 
 test('[CHAT-084] concurrent image uploads stay in their own panes when the left response arrives last', async ({ page }) => {

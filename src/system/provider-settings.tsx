@@ -100,7 +100,7 @@ export function ProviderSettings({ selected, onboarding = false, selectedModules
   const manage = (module: { id: string; name: string }, title: string) => setDrawer({ ...module, title });
   const setDefault = (value: string) => void action.act(async () => {
     if (!chat) return;
-    await action.call("module-settings-write", { id: chat.id, input: { action: "write", values: { defaultProvider: value } } });
+    await action.call("module-settings-write", { id: chat.id, input: { action: "write", base: chat.base, values: { defaultProvider: value } } });
     providers.retry();
   });
   if (onComplete) return <PageShell width="narrow">
@@ -147,7 +147,7 @@ export function ProviderSettings({ selected, onboarding = false, selectedModules
       <Button variant="primary" disabled={action.pending || !chatReady || !chat || !defaultDriver?.available || (defaultDriver.moduleName === "direct" && tested !== defaultDriver.id)}
         onClick={() => void action.act(async () => {
           if (!chat || !defaultDriver) return;
-          await action.call("module-settings-write", { id: chat.id, input: { action: "write", values: { defaultProvider: defaultDriver.id } } });
+          await action.call("module-settings-write", { id: chat.id, input: { action: "write", base: chat.base, values: { defaultProvider: defaultDriver.id } } });
           await onComplete();
         })}>{t("下一步，选择应用")}</Button>
     </SectionPanel>}

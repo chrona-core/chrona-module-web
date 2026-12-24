@@ -21,7 +21,7 @@ test("[WEB-072] [FILES-010] [FILES-011] [FILES-012] Files browses, edits and mov
     return response.json();
   };
   try {
-    await instance.prepareReleases({ files: resolve(import.meta.dir, "../../chrona-module-files") });
+    await instance.prepareReleases({ files: resolve(import.meta.dir, "../../release/files") });
     const empty = instance.start();
     await expect.poll(async () => {
       try { return (await instance.get("/ready")).status; } catch { return 0; }

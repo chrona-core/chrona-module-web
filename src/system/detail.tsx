@@ -114,20 +114,6 @@ function Versions({ app }: { app: App }) {
             {version.hash.slice(0, 8)} · {version.hash === app.activeHash ? t("当前") : version.status}
           </p>
           {version.errors ? <p className="error">{version.errors.join("；")}</p> : null}
-          {app.capabilities.rollback &&
-          app.status !== "migrating" &&
-          app.activeHash &&
-          version.status === "approved" &&
-          version.hash !== app.activeHash ? (
-            <SystemAction
-              props={{
-                label: t("回滚到此版本"),
-                tool: "module-rollback",
-                args: { id: app.id, hash: version.hash },
-                confirm: t("回滚 {{value1}} 到 {{value2}}？如需恢复数据，会另行请你确认。", { value1: app.name, value2: version.hash.slice(0, 8) }),
-              }}
-            />
-          ) : null}
         </div>
       ))}
     </List>
@@ -138,7 +124,7 @@ function Advanced({ app }: { app: App }) {
   return <Stack>
     <DiagnosticsPanel app={app} />
     <Disclosure title={t("工具契约")}><Contracts name={app.name} system={false} /></Disclosure>
-    <Disclosure title={t("版本与回滚")}><Versions app={app} /></Disclosure>
+    <Disclosure title={t("版本记录")}><Versions app={app} /></Disclosure>
   </Stack>;
 }
 function AppActivity({ app }: { app: App }) {

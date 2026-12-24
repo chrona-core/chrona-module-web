@@ -4,14 +4,14 @@ import { join, resolve } from "node:path";
 import { moduleInstallResultSchema } from "../../Chrona/packages/contracts/src/steward/module-lifecycle";
 import { createInitialInstallationInstance, exampleFiles } from "./initial-installation.fixture";
 
-const authorRoot = resolve(import.meta.dir, "../../chrona-module-author");
+const authorRoot = resolve(import.meta.dir, "../../release/author");
 export const exampleName = "example-notes";
 export const setupPassword = "synthetic-e03-notes-password";
 export const upgradedHeading = "Migrated personal note";
 export const migrationFailure = "E03 abort after writing staged note";
 
 export async function installAuthorUpgradeFixture(instance: Awaited<ReturnType<typeof createInitialInstallationInstance>>, withChat = false) {
-  await instance.prepareReleases({ author: authorRoot, ...(withChat ? { chat: resolve(import.meta.dir, "../../chrona-module-chat") } : {}) });
+  await instance.prepareReleases({ author: authorRoot, ...(withChat ? { chat: resolve(import.meta.dir, "../../release/chat") } : {}) });
   const install = async (name: string) => {
     let receipt = moduleInstallResultSchema.parse(await instance.admin("install", name));
     if (receipt.status === "pending_approval" && receipt.approvalId) {
@@ -52,7 +52,7 @@ Anti-Bloat keeps the same two tools and adds no external dependencies.
 - [x] Keep the same registered route and note tools in the proposed material.
 
 ## Verification
-The fixture uses the existing note tools. Browser acceptance exercises the proposed migration and rollback.
+The fixture uses the existing note tools. Browser acceptance exercises the migration and verifies the retained note.
 `;
 
 export async function writeUpgradeMaterial(root: string, outcome: "fail" | "succeed") {
@@ -65,11 +65,12 @@ export async function writeUpgradeMaterial(root: string, outcome: "fail" | "succ
     "observation-declarations.json": JSON.stringify({ schema: 1, points: [], rationale: "The synthetic note and its lifecycle receipts are only used in isolated acceptance." }),
     "migrate.ts": `import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-const migration = JSON.parse(await Bun.stdin.text()).migrate;
-if (migration.from !== 1 || migration.to !== 2) throw new Error("Expected note schema 1 → 2");
-const note = join(process.env.CHRONA_DATA!, "note.txt");
-writeFileSync(note, "Migrated: " + readFileSync(note, "utf8"));
-${outcome === "fail" ? `throw new Error(${JSON.stringify(migrationFailure)});` : ""}
+import { runMigration } from "chrona/storage";
+await runMigration(1, 2, directory => {
+  const note = join(directory, "note.txt");
+  writeFileSync(note, "Migrated: " + readFileSync(note, "utf8"));
+  ${outcome === "fail" ? `console.error(${JSON.stringify(migrationFailure)}); process.exit(73);` : ""}
+});
 `,
   };
   await Promise.all(Object.entries(files).map(([path, text]) => writeFile(join(workspace, path), text)));

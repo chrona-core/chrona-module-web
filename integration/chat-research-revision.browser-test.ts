@@ -25,7 +25,8 @@ async function workSnapshot(instance: Instance) {
     db.moduleInvocation.findMany({ where: { mode: "async" }, select: { id: true, target: true, tool: true }, orderBy: { id: "asc" } }),
   ]);
   return { modules, versions, timers, backgroundRuns, queuedWork,
-    files: await fileSnapshot(instance.content("files")), fileHistory: await fileSnapshot(instance.data("files")) };
+    files: await fileSnapshot(join(instance.content("files"), ".chrona-resources/documents")),
+    fileHistory: await fileSnapshot(join(instance.data("files"), ".chrona-resources/versions")) };
 }
 
 test("[JOURNEY-009] direct answers and a Provider failure leave no side work", async ({ page }) => {
@@ -114,7 +115,7 @@ test("[JOURNEY-001] [JOURNEY-010] research, reopen, and revise one saved artifac
     await expect(write(third, unknownKey)).rejects.toMatchObject({ code: "unknown" });
     return `The write response was lost. The change is pending verification under receipt key ${unknownKey}.`;
   } });
-  reportPath = join(instance.content("files"), reportName);
+  reportPath = join(instance.content("files"), ".chrona-resources/documents", reportName);
   await openJourneyChat(page, instance.origin);
   await sendPrompt(page, research);
   await expect(thread(page).getByText(gap, { exact: false })).toBeVisible();
@@ -124,10 +125,10 @@ test("[JOURNEY-001] [JOURNEY-010] research, reopen, and revise one saved artifac
     const response = await opened;
     expect(response.request().postDataJSON()).toMatchObject({ path: reportPath, action: "stat" });
     expect(response.ok(), await response.text()).toBe(true);
-    const dialog = page.getByRole("dialog", { name: reportName });
-    for (const text of [departure, source, gap]) await expect(dialog.getByText(text, { exact: true })).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(dialog).toHaveCount(0);
+    const previewPane = page.getByRole("region", { name: reportName });
+    for (const text of [departure, source, gap]) await expect(previewPane.getByText(text, { exact: true })).toBeVisible();
+    await previewPane.getByRole("button", { name: `Close ${reportName}` }).click();
+    await expect(previewPane).toHaveCount(0);
   };
   await preview("Open ferry report", "Weekday departure: 09:20.");
   expect(await instance.call("files.read", { path: reportName })).toMatchObject({ content: first });
@@ -147,7 +148,7 @@ test("[JOURNEY-001] [JOURNEY-010] research, reopen, and revise one saved artifac
   const history = async () => (await instance.call<{ versions: { version: string; hash: string }[] }>("files.history", { path: reportName })).versions;
   const versions = await history();
   expect(versions.map(item => item.hash)).toEqual([sha256(first), sha256(second)]);
-  const savedVersion = (index: number) => readFile(join(instance.data("files"), "history", sha256(reportName), versions[index]!.version), "utf8");
+  const savedVersion = (index: number) => readFile(join(instance.data("files"), ".chrona-resources/versions/history", sha256(reportName), versions[index]!.version), "utf8");
   expect(await savedVersion(0)).toBe(first);
   expect(await instance.call("files.list", { dir: "" })).toMatchObject({ entries: [{ kind: "file", name: reportName, path: reportName }] });
 

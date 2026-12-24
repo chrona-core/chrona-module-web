@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { Page } from "@playwright/test";
 import { createServerApp } from "../../Chrona/apps/server/src/app";
 import { createStewardRuntime } from "../../Chrona/apps/server/src/steward-runtime";
 import { moduleManifestSchema, runtimeStartSchema, type ModuleManifest, type RuntimeStart } from "../../Chrona/packages/contracts/src/steward";
-import { installTestModuleVersion, testReleasePackages } from "../../Chrona/packages/kernel/src/__testing__/module-release-test-fixture";
+import { installTestModuleVersion, selectTestVersion } from "../../Chrona/packages/kernel/src/__testing__/module-release-test-fixture";
 import { testModuleProcess } from "../../Chrona/packages/kernel/src/__testing__/module-test-process";
 import { testProviderManifest } from "../../Chrona/packages/kernel/src/__testing__/test-provider-process";
 import { testDb } from "../../Chrona/packages/kernel/src/__testing__/test-db";
+import { checkoutModule } from "../../Chrona/packages/kernel/src/modules/module-files";
 import { snapshotModuleMaterial, storeVersionMaterial } from "../../Chrona/packages/kernel/src/modules/module-artifacts";
 import { callSync, kernelOrigin } from "../../Chrona/packages/kernel/src/modules/module-calls";
 import { moduleSupervisor } from "../../Chrona/packages/kernel/src/modules/module-supervisor";
@@ -38,20 +39,7 @@ export const providerId = "journey-provider";
 const setupKey = "synthetic-journey-bootstrap";
 const password = "synthetic-journey-owner-password";
 const model = { id: "journey/model", label: "Journey fixture" };
-const webRoot = resolve(import.meta.dir, "..");
-const moduleRoot = (name: string) => resolve(webRoot, `../chrona-module-${name}`);
 export const sha256 = (value: Uint8Array | string) => createHash("sha256").update(value).digest("hex");
-
-async function releaseFiles(directory: string) {
-  // Parallel browser work can change checkout directory metadata during an otherwise valid read.
-  for (let attempt = 0; ; attempt++) {
-    try { return await snapshotModuleMaterial(dirname(directory), basename(directory)); }
-    catch (error) {
-      if (attempt === 2 || !(error instanceof Error) || error.message !== "Module material changed during snapshot") throw error;
-      await Bun.sleep(100 * (attempt + 1));
-    }
-  }
-}
 
 async function fixtureProvider(root: string, { reply, dropToolReplyKey }: Options) {
   const directories = await createDirectoryBrowser(root, [root]);
@@ -163,16 +151,17 @@ export async function createJourneyInstance(options: Options) {
   const provider = await fixtureProvider(dataDir, options);
   cleanup.defer(provider.close);
   const peers = [{ manifest: providerManifest, peer: provider.peer }, ...(options.peers ?? [])];
-  const directories = { web: webRoot, chat: moduleRoot("chat"), ...Object.fromEntries((options.releases ?? []).map(name => [name, moduleRoot(name)])) };
   const platform = join(dataDir, "platform");
   const modules = new Map<string, { id: string; hash: string }>();
-  for (const [name, directory] of Object.entries(directories)) {
-    const files = await releaseFiles(directory);
+  for (const name of ["web", "chat", ...options.releases ?? []]) {
+    const files = await snapshotModuleMaterial(resolve(import.meta.dir, "../../release"), name);
     const manifestFile = files.find(file => file.path === "module.json")!;
     const manifest = moduleManifestSchema.parse(JSON.parse(new TextDecoder().decode(manifestFile.bytes)));
     const hash = await storeVersionMaterial(platform, files);
-    const { id } = await db.module.create({ data: { workspaceId, name, status: "active", activeHash: hash } });
+    await checkoutModule(platform, `store/${hash}`, files);
+    const { id } = await db.module.create({ data: { workspaceId, name } });
     await db.moduleVersion.create({ data: { moduleId: id, hash, manifest, source: "user", status: "approved", intent: {}, report: {} } });
+    await selectTestVersion({ db, dataDir }, id, hash);
     modules.set(name, { id, hash });
   }
   for (const { manifest } of peers) {
@@ -197,7 +186,6 @@ export async function createJourneyInstance(options: Options) {
   const start = async () => {
     runtime = createStewardRuntime(db, { dataDir, now: options.now, tickSeconds: 0.25, timers: globalThis });
     const { ports } = runtime;
-    ports.packages = testReleasePackages(dataDir, directories);
     const sandbox = ports.sandbox!;
     ports.sandbox = { ...sandbox, startModule(input) {
       const synthetic = peers.find(({ manifest }) => manifest.name === input.identity.name);

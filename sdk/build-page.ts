@@ -1,6 +1,7 @@
 import { realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { inlineReact, pageCustomCssLimit, pageJavascriptLimit, runtimeImports } from "../runtime-map";
+import { parse } from "es-module-lexer/js";
+import { importedNames, inlineReact, pageCustomCssLimit, pageJavascriptLimit, runtimeImports } from "../runtime-map";
 
 
 type VendorImports = Readonly<Record<string, readonly string[]>>;
@@ -49,6 +50,21 @@ export async function buildChronaVendorJavascript(root: string, imports: VendorI
   })));
 }
 
+declare const CHRONA_RUNTIME_EXPORTS: string;
+// The published builder travels alone in the catalog. Keep the icon inventory compressed.
+const runtimeExports: Record<string, string[]> | undefined = typeof CHRONA_RUNTIME_EXPORTS === "undefined" ? undefined :
+  JSON.parse(new TextDecoder().decode(Bun.gunzipSync(Buffer.from(CHRONA_RUNTIME_EXPORTS, "base64"))));
+function checkRuntimeImports(source: string) {
+  if (!runtimeExports) return;
+  const [imports] = parse(source);
+  for (const item of imports) {
+    if (item.d !== -1 || !item.n || !Object.hasOwn(runtimeExports, item.n)) continue;
+    const exports = runtimeExports[item.n]!;
+    const missing = importedNames(source.slice(item.ss, item.s - 1)).filter(name => !exports.includes(name));
+    if (missing.length) throw new Error(`${item.n} does not export ${missing.join(", ")}`);
+  }
+}
+
 export async function buildChronaPage({ entry, module, css, vendorStyles = [], vendorRoot }: {
   entry: string; module: string; css?: string; vendorStyles?: readonly string[]; vendorRoot?: string;
 }) {
@@ -88,5 +104,7 @@ export async function buildChronaPage({ entry, module, css, vendorStyles = [], v
   const vendorCss = vendorParts.join("\n").trim();
   if (/@(?:import|scope)\b/i.test(vendorCss)) throw new Error("Bundle vendor CSS before Web applies its scope");
   const vendorJavascript = root && vendorPaths.size ? await buildChronaVendorJavascript(root, vendorImports) : undefined;
+  checkRuntimeImports(javascript);
+  for (const source of Object.values(vendorJavascript ?? {})) checkRuntimeImports(source);
   return { javascript, ...(stylesheet ? { css: stylesheet } : {}), ...(vendorCss ? { vendorCss } : {}), ...(vendorJavascript ? { vendorJavascript } : {}) };
 }

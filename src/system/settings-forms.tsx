@@ -5,6 +5,8 @@ import { Button as ShadcnButton } from "../controls";
 import { SettingRow } from "../steward-ui";
 import { useId, useState } from "react";
 import { useAction } from "./action";
+import { useQuery } from "./query";
+import type { GenerationView } from "./generations";
 import type { CapRow } from "./model-settings";
 import type { GlobalSettings, KernelModelCaps } from "./types";
 
@@ -25,9 +27,16 @@ function values(form: HTMLFormElement) {
 }
 function useSaveSettings() {
   const action = useAction(), [message, setMessage] = useState("");
+  const current = useQuery<GenerationView>("generations");
   const save = (settings: Record<string, unknown>, success = t("已保存")) => {
     setMessage(t("正在保存……"));
-    void action.act(async () => { await action.call("settings-update", { settings }); setMessage(success); });
+    void action.act(async () => {
+      const base = current.data;
+      if (!base?.last) throw new Error(t("请刷新页面后重试。"));
+      await action.call("settings-update", { settings, baseline: base.baseline, revision: base.last.revision });
+      setMessage(success);
+      action.refresh();
+    });
   };
   return { ...action, message, save };
 }

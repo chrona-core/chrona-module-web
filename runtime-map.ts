@@ -1,3 +1,13 @@
+export function importedNames(clause: string) {
+  const tokens = clause.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n\r]*/g, " ").trim();
+  const named = tokens.match(/\{([^}]*)\}/)?.[1]?.split(",").flatMap(binding => {
+    const name = binding.trim().split(/\s+/)[0];
+    return name ? [name] : [];
+  }) ?? [];
+  if (/^import\s*[^\s{*]/.test(tokens)) named.unshift("default");
+  return named;
+}
+
 export const runtimeImports = {
   react: "/runtime/react.js",
   "react/jsx-runtime": "/runtime/jsx-runtime.js",

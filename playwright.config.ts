@@ -6,6 +6,7 @@ export default defineConfig({
     "chat-viewport.browser-test.ts",
     "provider-dashboard.browser-test.ts",
     "app-layout.browser-test.ts",
+    "config-history.browser-test.ts",
     "author-template.browser-test.ts",
     "registered-page-browser.bun.test.ts",
     "react-pages-browser.bun.test.ts",

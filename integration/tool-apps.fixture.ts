@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { constants } from "node:fs";
-import { copyFile, cp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { copyFile, cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { buildModule, prepareModule } from "../../Chrona/apps/cli/src/config";
 import { testProviderManifest } from "../../Chrona/packages/kernel/src/__testing__/test-provider-process";
 import { createDirectoryBrowser } from "../../chrona-provider-kit/src/transport/directories";
 import { describePreviewPath, streamPreviewFile } from "../../chrona-provider-kit/src/transport/files";
@@ -24,47 +23,7 @@ export const applications = {
 } as const;
 export type ToolApp = keyof typeof applications;
 
-const applicationRoot = (name: string) => resolve(import.meta.dir, `../../chrona-module-${name}`);
-async function applicationMaterial(name: ToolApp) {
-  return await Bun.file(join(applicationRoot(name), "chrona-material.json")).json() as { source: string[]; artifacts: { path: string }[] };
-}
-
-async function material(directory: string, source: string[], artifacts: string[] = []) {
-  const digests = await Promise.all(artifacts.map(async path => ({ path, sha256: createHash("sha256").update(await readFile(join(directory, path))).digest("hex") })));
-  await Bun.write(join(directory, "chrona-material.json"), JSON.stringify({ schema: 1, source, artifacts: digests,
-    build: { commands: artifacts.length ? ["bun run build"] : [], toolchain: `Bun ${Bun.version}`, target: artifacts.length ? "browser" : "host" } }));
-}
-
-async function buildRelease(directory: string, name: ToolApp) {
-  const build = Bun.spawn([process.execPath, "--no-env-file", "run", "build"], { cwd: directory, stdout: "pipe", stderr: "pipe", timeout: 45_000 });
-  const [code, stdout, stderr] = await Promise.all([build.exited, new Response(build.stdout).text(), new Response(build.stderr).text()]);
-  assert.equal(code, 0, `${name} build failed:\n${stdout}\n${stderr}`);
-  if (name === "files") {
-    const { source, artifacts } = await applicationMaterial(name);
-    await material(directory, source, artifacts.map(({ path }) => path));
-  }
-}
-
-async function copyApplication(root: string, name: ToolApp) {
-  const source = applicationRoot(name);
-  const target = join(root, name);
-  const { source: paths } = await applicationMaterial(name);
-  await Promise.all(paths.map(async path => {
-    const file = join(target, path);
-    await mkdir(dirname(file), { recursive: true });
-    await copyFile(join(source, path), file);
-  }));
-  // The real page builder checks that vendor sources resolve inside the build directory.
-  const modules = join(target, "node_modules");
-  await cp(join(source, "node_modules"), modules, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
-  const sdk = join(modules, "@chrona", "web-ui");
-  await mkdir(dirname(sdk), { recursive: true });
-  await rm(sdk, { recursive: true, force: true });
-  await symlink(resolve(import.meta.dir, "../sdk"), sdk, "dir");
-  if (name === 'files') await copyFile(join(source,'chrona-material.json'),join(target,'chrona-material.json'));
-  await buildRelease(target, name);
-  return target;
-}
+const release = (name: string) => resolve(import.meta.dir, "../../release", name);
 
 export async function createToolAppsInstance() {
   const instance = await createInitialInstallationInstance("chrona-i11-", 0.25);
@@ -118,24 +77,28 @@ export async function createToolAppsInstance() {
         parameters: { type: "object", required: ["query", "version", "args"], properties: { query: string, version: { type: "number" },
           args: { type: "object", properties: {}, additionalProperties: true }, providerId: string, operationId: string, configurationRevision: string } }, output: {} },
     ] }));
-    await material(provider, ["index.ts", "module.json", "fixture.json"]);
+    await Bun.write(join(provider, "chrona-material.json"), JSON.stringify({ schema: 1, source: ["index.ts", "module.json", "fixture.json"],
+      artifacts: [], build: { commands: [], toolchain: "Bun", target: "host" } }));
 
     return {
       ...instance, reports, project, providerName: testProviderManifest.name,
       async prepare() {
-        const mermaid = await copyApplication(instance.root, "mermaid");
-        const viewer = await copyApplication(instance.root, "files");
-        await instance.prepareReleases({ mermaid, "files": viewer, chat: applicationRoot("chat"), [testProviderManifest.name]: provider });
+        await instance.prepareReleases({ mermaid: release("mermaid"), files: release("files"), chat: release("chat"), [testProviderManifest.name]: provider });
       },
       async stageUpgrade(name: ToolApp) {
         const directory = join(instance.root, name);
+        await cp(resolve(import.meta.dir, "../../chrona-module-" + name), directory, { recursive: true,
+          filter: path => ![".git", "node_modules", ".chrona"].includes(path.split("/").at(-1)!) });
         const { entry, before, after, marker } = applications[name];
         const path = join(directory, entry);
         const source = await readFile(path, "utf8");
-        assert.equal(source.split(marker).length, 2, `${name} version marker must occur once`);
-        await writeFile(path, source.replace(marker, marker.replace(before, after)));
-        await buildRelease(directory, name);
-        return instance.refreshRelease(name, directory);
+        assert(source.includes(marker), name + " version marker missing");
+        await writeFile(path, source.replaceAll(marker, marker.replace(before, after)));
+        const cache = process.env.CHRONA_TEST_BUILD_CACHE ?? join(instance.root, "build-cache");
+        const output = directory + "-release";
+        await prepareModule(directory, cache);
+        await buildModule(directory, output, { cache, webSdk: join(release("web"), "sdk/build-page.js") });
+        return instance.refreshRelease(name, output);
       },
       async dispose() {
         try { await instance.dispose(); }

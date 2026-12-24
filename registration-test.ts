@@ -1,12 +1,13 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
+import { Database } from "bun:sqlite";
 import { compileModuleOutput, moduleManifestSchema, moduleRuntimeParams } from "../Chrona/packages/contracts/src/steward";
 import { normalizedToolInputSchema, validateToolArgs } from "../Chrona/packages/kernel/src/modules/module-tool-contract";
-import { createPages, type PageTool } from "./pages";
-import webManifest from "./module.json";
+import { createPages, PageRejection, type PageTool } from "./pages";
+import webManifest from "../release/web/module.json";
 import { readItems } from "../Chrona/packages/app-sdk/helpers";
 
 type Call = { target: string; args: Record<string, unknown>; result?: unknown; error?: unknown };
@@ -23,7 +24,7 @@ class ModelError extends Error {
  * Bundling a private SDK shim avoids Bun mock.module's process-wide import cache. Caller identity
  * and own-tool contracts come from the app manifest, never from registration arguments.
  * Build the portable .mjs in a Chrona checkout with:
- * bun build.ts --registration-test-only /absolute/support-directory
+ * bun registration-test-build.ts /absolute/support-directory
  * Copy that single file beside an ordinary app test and import createRegistrationTest from it.
  * Supported SDK surface: on('register') or legacy on('activated'), onDisconnect cleanup, chrona.paths, synchronous chrona.call to web.*, ModelError.
  * This is trusted in-process app code, not a sandbox or proof of kernel activation/browser behavior.
@@ -46,6 +47,16 @@ export async function createRegistrationTest(entry: string, options: { manifest?
   const disconnectHandlers: (() => void | Promise<void>)[] = [];
   const sdk = {
     ModelError, readItems,
+    storage: { resource(name: string, kind: string) {
+      const resource = manifest.storage?.[name];
+      if (kind === "sqlite" && resource?.kind === "sqlite") return () => {
+        const db = new Database(join(root, `${name}.sqlite`));
+        disconnectHandlers.push(() => db.close());
+        return db;
+      };
+      if (kind !== "tree" || resource?.kind !== "tree") throw new Error("Expected a declared file tree");
+      return join(root, resource.area, name);
+    } },
     onDisconnect(handler: () => void | Promise<void>) { disconnectHandlers.push(handler); },
     on(event: string, handler: Activated | ToolHandler) {
       if (event === kind) activated = handler as Activated;
@@ -70,9 +81,8 @@ export async function createRegistrationTest(entry: string, options: { manifest?
             const result = await pages.tool(tool.name, validated, caller);
             parsed = compileModuleOutput(tool.output).parse(result);
           } catch (error) {
-            // Web's handler currently lets plain registration Errors escape. The SDK sends
-            // errorCode only for ModelError, so routed callers receive failed, not invalid.
-            throw new ModelError("failed", (error instanceof Error ? error.message : String(error)).slice(0, 2000));
+            throw new ModelError(error instanceof PageRejection ? error.code : "failed",
+              (error instanceof Error ? error.message : String(error)).slice(0, 2000));
           }
           call.result = structuredClone(parsed);
           return parsed;
@@ -86,13 +96,15 @@ export async function createRegistrationTest(entry: string, options: { manifest?
   }
   try {
     Reflect.set(globalThis, key, sdk);
+    // Bundled page loaders may resolve resources relative to import.meta.url.
+    for (const asset of ["meta.json", "dist"]) await symlink(join(dirname(manifestPath), asset), join(root, asset));
     await mkdir(sdk.chrona.paths.data, { recursive: true });
     await mkdir(sdk.chrona.paths.content, { recursive: true });
     const build = await Bun.build({ entrypoints: [entry], target: "bun", format: "esm", packages: "bundle", plugins: [{ name: "registration-sdk", setup(build) {
-      build.onResolve({ filter: /^chrona$/ }, () => ({ path: "sdk", namespace: "registration-sdk" }));
+      build.onResolve({ filter: /^chrona(?:\/storage)?$/ }, () => ({ path: "sdk", namespace: "registration-sdk" }));
       build.onLoad({ filter: /.*/, namespace: "registration-sdk" }, () => ({ loader: "js", contents: `
         const sdk = globalThis[${JSON.stringify(key)}];
-        export const chrona = sdk.chrona, on = sdk.on, onDisconnect = sdk.onDisconnect, ModelError = sdk.ModelError, readItems = sdk.readItems;
+        export const chrona = sdk.chrona, storage = sdk.storage, on = sdk.on, onDisconnect = sdk.onDisconnect, ModelError = sdk.ModelError, readItems = sdk.readItems;
       ` }));
     } }] });
     if (!build.success) throw new AggregateError(build.logs, "Cannot build registration test app");

@@ -12,7 +12,7 @@ async function readJson<T = unknown>(response: APIResponse | Response): Promise<
 }
 
 for (const viewport of viewports) {
-  test(`[WEB-017] ${viewport.width === viewports[0].width ? "[CHAT-030] " : ""}E03 reviews Author material, recovers a failed upgrade and rolls back at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+  test(`[WEB-017] ${viewport.width === viewports[0].width ? "[CHAT-030] " : ""}E03 reviews Author material, preserves data through a failed and successful migration at ${viewport.width}×${viewport.height}`, async ({ page }) => {
     test.skip(process.platform === "win32", "The existing CLI signal checks and offline Bun launcher require POSIX");
     test.setTimeout(90_000);
     const instance = await createInitialInstallationInstance("chrona-e03-", 0.25);
@@ -54,6 +54,7 @@ for (const viewport of viewports) {
         await stop(await start());
         return installAuthorUpgradeFixture(instance, withChat);
       });
+      const [{ generationId }] = JSON.parse((await instance.cli("generation", "list")).stdout);
       const host = running = await start();
       const app = `/modules/${example.id}`;
       const summary = () => get(`${app}/summary`);
@@ -131,7 +132,7 @@ for (const viewport of viewports) {
         return pending;
       };
       const expectReceipt = async (pending: CandidateReceipt, state: "rejected" | "approved", selected: boolean) => {
-        const terminal = { ...pending, state, member: { ...pending.member, status: state, selected } };
+        const terminal = { ...pending, state, ...(state === "rejected" ? { activationFailed: true } : {}), member: { ...pending.member, status: state, selected } };
         await expect.poll(() => receipt({ receiptId: pending.receiptId }), { timeout: 15_000 }).toEqual(terminal);
         expect(await receipt({ requestKey: pending.requestKey })).toEqual(terminal);
       };
@@ -193,34 +194,25 @@ for (const viewport of viewports) {
         expect((await delivery(missing)).deliveries.find(item => item.receiptId === missing)).toMatchObject({ state: "回执核对未知", error: expect.stringContaining("Candidate receipt not found") });
       });
 
-      await test.step("Roll back from the native version controls and restore the original note", async () => {
-        const route = `${api}${app}/rollback`;
-        const readOnly = await page.request.get(route);
-        expect(readOnly.status()).toBe(404);
-        const unavailable = await page.request.post(route, { data: { hash: "0".repeat(64) } });
-        expect(unavailable.ok(), await unavailable.text()).toBe(true);
-        expect(await unavailable.json()).toMatchObject({ moduleId: example.id, operationId: expect.any(String), status: "failed",
-          error: { code: "conflict", message: "Module version is not approved" } });
-        expect(await summary()).toMatchObject({ app: { id: example.id, activeHash: upgraded.member.hash } });
-        await page.goto(`${instance.origin}${app}?tab=versions`);
-        await button("Versions and rollback").click();
-        await expect(page.getByText(`${upgraded.member.hash.slice(0, 8)} · Current`, { exact: true })).toBeVisible();
-        await button("Roll back to this version").click();
-        const confirmation = page.getByRole("alertdialog");
-        await expect(confirmation).toContainText(`Roll back ${exampleName} to ${example.hash.slice(0, 8)}?`);
-        const requested = postResponse(`${app}/rollback`);
-        await confirmation.getByRole("button", { name: "Confirm", exact: true }).click();
-        const rollback = await readJson<{ approvalId: string }>(await requested);
-        expect(rollback).toMatchObject({ status: "pending_approval", approvalId: expect.any(String) });
+      await test.step("Keep the migrated note and its history without a single-application rollback", async () => {
+        const retired = await page.request.post(api + app + "/rollback", { data: { hash: example.hash } });
+        expect(retired.status()).toBe(404);
+        await page.goto(instance.origin + app + "?tab=tools");
+        await button("Version history").click();
+        await expect(page.getByText(upgraded.member.hash.slice(0, 8) + " · Current", { exact: true })).toBeVisible();
+        await expect(button("Roll back to this version")).toHaveCount(0);
         await expectVersion(upgraded.member.hash, upgradedHeading, "E03 note after the upgrade");
-        const preview = await showReview(rollback.approvalId, example.hash, `回滚模块 ${exampleName}`);
-        await expect(preview).toContainText("before-rollback-");
-        await approve(rollback.approvalId);
-        await expectVersion(example.hash, "Personal note", originalNote);
-        await expectReceipt(upgraded, "approved", false);
-        await expectReceipt(failed, "rejected", false);
       });
       await stop(host);
+      running = undefined;
+      const incompatible = await instance.cli("generation", "activate", generationId);
+      expect(incompatible.code).not.toBe(0);
+      expect(incompatible.stderr).toMatch(/data schema|migration|data format/i);
+      running = await start();
+      expect(await summary()).toMatchObject({ app: { id: example.id, activeHash: upgraded.member.hash } });
+      await page.goto(instance.origin + notes);
+      await expect(noteStatus()).toHaveText("Saved note: E03 note after the upgrade");
+      await stop(running!);
       running = undefined;
     } catch (error) {
       if (running) {

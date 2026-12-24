@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import "../../Chrona/packages/kernel/src/modules/module-effects";
-import { cp, mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { mkdtemp, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { moduleManifestSchema } from "@chrona/contracts/steward";
 import { createScriptSandbox } from "../../Chrona/packages/host/src/runtime/script-sandbox";
 import { moduleSupervisor } from "../../Chrona/packages/kernel/src/modules/module-supervisor";
@@ -9,49 +9,34 @@ import { callSync, kernelOrigin } from "../../Chrona/packages/kernel/src/modules
 import { notifyLifecycle } from "../../Chrona/packages/kernel/src/notify-user";
 import { recordApprovalFact, selectFactConsumer } from "../../Chrona/packages/kernel/src/notification-facts";
 
-import { seedTestModuleRelease, testReleasePackages } from "../../Chrona/packages/kernel/src/__testing__/module-release-test-fixture";
+import { installTestModuleVersion, selectTestVersion } from "../../Chrona/packages/kernel/src/__testing__/module-release-test-fixture";
 import { snapshotModuleMaterial, storeVersionMaterial } from "../../Chrona/packages/kernel/src/modules/module-artifacts";
-import { resolveExternalRelease } from "../../Chrona/packages/kernel/src/modules/module-release";
+import { checkoutModule } from "../../Chrona/packages/kernel/src/modules/module-files";
 import { testDb } from "../../Chrona/packages/kernel/src/__testing__/test-db";
 import { registerSystemModules } from "../../Chrona/packages/kernel/src/system/system-modules";
 import type { StewardPorts } from "../../Chrona/packages/kernel/src/ports";
 
 test("web.today routes through the real web and notify modules without recursion or moving decisions", async () => {
   registerSystemModules();
-  const dataDir = await mkdtemp("/tmp/chrona-overview-routed-"), resources = join(dataDir, "platform/external"), db = testDb();
+  const dataDir = await mkdtemp("/tmp/chrona-overview-routed-"), resources = join(import.meta.dirname, "../../release"), db = testDb();
   const runtime = createScriptSandbox({ dataDir, executionMode: "trusted-local", moduleSdk: join(import.meta.dirname, "../../Chrona/packages/app-sdk") });
-  const ports: StewardPorts = { db, dataDir, now: () => new Date("2026-11-07T04:00:00Z"), publicUrl: null, moduleExternalResources: resources,
+  const ports: StewardPorts = { db, dataDir, now: () => new Date("2026-11-07T04:00:00Z"), publicUrl: null, moduleSdk: join(import.meta.dirname, "../../Chrona/packages/app-sdk"),
     sandbox: { ...runtime.health, runModule: runtime.runModule, startModule: runtime.startModule } };
   try {
     const workspaceId = (await db.workspace.create({ data: { name: "overview" } })).id;
     for (const name of ["web", "notify"]) {
-      await mkdir(resources, { recursive: true });
-      const source = join(import.meta.dirname, "../..", `chrona-module-${name}`), destination = join(resources, name);
-      const material = await Bun.file(join(source, "chrona-material.json")).json() as { source: string[]; artifacts: { path: string }[] };
-      for (const path of ["chrona-material.json", ...material.source, ...material.artifacts.map(item => item.path)]) {
-        const target = join(destination, path);
-        await mkdir(dirname(target), { recursive: true });
-        await cp(join(source, path), target);
-      }
-      await seedTestModuleRelease(resources, name);
-      const modules = join(destination, "node_modules");
-      const { dependencies, devDependencies } = await Bun.file(join(source, "package.json")).json();
-      for (const dependency of Object.keys({ ...dependencies, ...devDependencies })) {
-        const target = join(modules, dependency);
-        await mkdir(dirname(target), { recursive: true });
-        await symlink(join(source, "node_modules", dependency), target);
-      }
-      ports.packages = testReleasePackages(resources);
-      const release = await resolveExternalRelease(ports, name);
-      const module = await db.module.create({ data: { workspaceId, name, activeHash: release.hash } });
-      await db.moduleVersion.create({ data: { moduleId: module.id, hash: release.hash, manifest: release.manifest, source: "user", status: "approved", intent: {}, report: {} } });
+      const files = await snapshotModuleMaterial(resources, name);
+      const manifest = moduleManifestSchema.parse(JSON.parse(new TextDecoder().decode(files.find(file => file.path === "module.json")!.bytes)));
+      const hash = await storeVersionMaterial(join(dataDir, "platform"), files);
+      await checkoutModule(join(dataDir, "platform"), "store/" + hash, files);
+      const module = await db.module.create({ data: { workspaceId, name } });
+      await db.moduleVersion.create({ data: { moduleId: module.id, hash, manifest, source: "user", status: "approved", intent: {}, report: {} } });
+      await selectTestVersion(ports, module.id, hash);
       if (name === "notify") await selectFactConsumer(db, workspaceId, module.id, ports.now());
-      expect(await storeVersionMaterial(join(dataDir, "platform"), await snapshotModuleMaterial(resources, name))).toBe(release.hash);
     }
-    const entry = await db.module.create({ data: { workspaceId, name: "owner-entry", activeHash: "e".repeat(64) } });
-    await db.moduleVersion.create({ data: { moduleId: entry.id, hash: entry.activeHash!, manifest: moduleManifestSchema.parse({ manifestVersion: 1, version: "0.1.0", name: entry.name, entry: "index.ts", keepAlive: true, effects: [], uses: ["*"], tests: ["test.ts"],
-        admin: true
-    }), source: "user", status: "approved", intent: {}, report: {} } });
+    const entry = await db.module.create({ data: { workspaceId, name: "owner-entry" } });
+    entry.activeHash = await installTestModuleVersion(ports, entry, moduleManifestSchema.parse({ manifestVersion: 1, version: "0.1.0",
+      name: entry.name, entry: "index.ts", keepAlive: true, effects: [], uses: ["*"], tests: ["test.ts"], admin: true }));
     const approval = await db.approval.create({ data: { workspaceId, action: "modify_external", title: "更新外部记录", detail: "修改项目记录", preview: "用户决定", payload: { kind: "fixture_external_change" } } });
     await recordApprovalFact(db, approval);
     await recordApprovalFact(db, approval);
@@ -74,7 +59,7 @@ test("web.today routes through the real web and notify modules without recursion
     expect(await db.moduleInvocation.count({ where: { target: "web", tool: "today", status: "succeeded" } })).toBe(1);
     expect((await callSync(ports, kernelOrigin(workspaceId), "notify.list", {})).output).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ title: "模块连续失败，已暂停", body: expect.stringContaining("fixture") })]) });
     await expect(callSync(ports, origin, "notify.lifecycle", { key: "forged", kind: "module-paused", facts: "{}" })).rejects.toMatchObject({ code: "not_found" });
-    await db.module.updateMany({ where: { workspaceId, name: "web" }, data: { status: "paused" } });
+    await db.module.updateMany({ where: { workspaceId, name: "web" }, data: { status: "paused", runtimeHold: "fault" } });
     await expect(callSync(ports, origin, "web.today", {})).rejects.toMatchObject({ code: "unavailable" });
     expect((await callSync(ports, origin, "activity.runtime", {})).output).toMatchObject({ provider: { available: false } });
     await expect(callSync(ports, origin, "notify.approval", { approval: "fake", title: "fake", action: "fake", detail: "", preview: "" })).rejects.toMatchObject({ code: "not_found" });

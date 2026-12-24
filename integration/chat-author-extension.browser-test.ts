@@ -110,11 +110,12 @@ test("[JOURNEY-012] Chat submits checked Author material for the owner to approv
   };
 
   await openJourneyChat(page, instance.origin);
+  const workspace = join(instance.content("author"), ".chrona-resources/workspace");
   const before = await instance.db.module.findMany({ orderBy: { id: "asc" } });
   await sendPrompt(page, oneOff);
   await expect(thread(page).getByText("The weekday ferry departs at 09:40.", { exact: true })).toBeVisible();
   await expect.poll(async () => (await readConversation(page)).active).toBeNull();
-  expect(await readdir(instance.content("author"))).toEqual([]);
+  expect(await readdir(workspace)).toEqual([]);
   expect(await instance.db.module.findMany({ orderBy: { id: "asc" } })).toEqual(before);
   expect(await instance.db.approval.count()).toBe(0);
   expect(await instance.db.candidateAdmission.count()).toBe(0);

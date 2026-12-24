@@ -59,7 +59,7 @@ export function ModuleSettingsPanel({ id, name, onSave }: { id: string; name: st
   const credentials = data?.credentials.filter(secret => !bound.has(secret.name)) ?? [];
   return <>
     <QueryStatus query={query} />
-    {data?.view && <DeclarativeSettingsForm id={id} view={data.view} declared={data.credentials.map(secret => secret.name)} refresh={() => { query.retry(); onSave?.(); }} />}
+    {data?.view && <DeclarativeSettingsForm id={id} base={data.base} view={data.view} declared={data.credentials.map(secret => secret.name)} refresh={() => { query.retry(); onSave?.(); }} />}
     {credentials.length > 0 && <SectionPanel title={t("访问凭据")}>
       <Credentials props={{ permissions: { module: name, secrets: credentials.map(secret => ({ ...secret, fields: data?.view?.credentialFields?.[secret.name] ?? [] })), model: null, capabilities: [], grants: [], approvals: [] } }} />
     </SectionPanel>}
@@ -67,7 +67,7 @@ export function ModuleSettingsPanel({ id, name, onSave }: { id: string; name: st
   </>;
 }
 
-export function DeclarativeSettingsForm({ id, view, declared, refresh }: { id: string; view: SettingsView; declared: string[]; refresh: () => void }) {
+export function DeclarativeSettingsForm({ id, base, view, declared, refresh }: { id: string; base?: ModuleSettings["base"]; view: SettingsView; declared: string[]; refresh: () => void }) {
   const t = useTranslation();
   const action = useAction();
   const confirm = useConfirmation();
@@ -84,7 +84,7 @@ export function DeclarativeSettingsForm({ id, view, declared, refresh }: { id: s
     if (dirty) next.add(id); else next.delete(id);
     return next;
   });
-  const command = (input: SettingsAction) => action.call("module-settings-write", { id, input });
+  const command = (input: SettingsAction) => action.call("module-settings-write", { id, input: base && input.action === "write" ? { ...input, base } : input });
   const run = (work: () => Promise<void>) => void action.act(async () => { setMessage(""); await work(); refresh(); });
   const banners = (items: SettingsView["banners"]) => items?.map((banner, index) => <StatusBanner key={index} tone={banner.tone === "danger" || banner.tone === "warning" || banner.tone === "success" || banner.tone === "info" ? banner.tone : "neutral"} title={banner.text} />);
   const binding = (field: CollectionField) => field.secretBinding && declared.includes(field.secretBinding.secretName) ? field.secretBinding : undefined;
@@ -147,14 +147,15 @@ export function DeclarativeSettingsForm({ id, view, declared, refresh }: { id: s
           event.preventDefault();
           const form = event.currentTarget;
           const change = { action: "write", values: formValues(plain, form, view.values, true) } as const;
-          const groups = new Map<string, [string, HTMLInputElement][]>();
-          const inputs = form.querySelectorAll<HTMLInputElement>("[data-settings-secret-name]");
-          for (const [index, field] of secrets.entries()) {
-            const input = inputs[index];
-            if (input?.value) groups.set(field.secretName, [...groups.get(field.secretName) ?? [], [field.secretField, input]]);
-          }
+          const inputs = Array.from(form.querySelectorAll<HTMLInputElement>("[data-settings-secret-name]"));
           run(async () => {
-            if (groups.size && section.validate) await validate(change);
+            const validation = section.validate && inputs.some(input => input.value) ? await validate(change) : undefined;
+            const groups = new Map<string, [string, HTMLInputElement][]>();
+            for (const [index, field] of secrets.entries()) {
+              const input = inputs[index];
+              const key = secrets.length === 1 ? validation?.credentialField ?? field.secretField : field.secretField;
+              if (input?.value) groups.set(field.secretName, [...groups.get(field.secretName) ?? [], [key, input]]);
+            }
             for (const [name, fields] of groups) await saveSecret(name, fields);
             if (plain.length) await command(change);
             dirtySection(section.id, false);
@@ -176,7 +177,7 @@ export function DeclarativeSettingsForm({ id, view, declared, refresh }: { id: s
                 })}>{t("清除")}</Button>}</span>
             </div>;
           })}</div>
-          <div className="declarative-settings-footer"><Button type="submit" variant="primary" size="sm" disabled={action.pending}>{t("保存")}</Button></div>
+          {(secrets.length > 0 || plain.some(field => !field.immutableOnEdit)) && <div className="declarative-settings-footer"><Button type="submit" variant="primary" size="sm" disabled={action.pending}>{t("保存")}</Button></div>}
         </form>}
         {section.fields.filter(field => field.kind === "collection").map(field => {
           const items = Array.isArray(view.values[field.key]) ? view.values[field.key] as Values[] : [];

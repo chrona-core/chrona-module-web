@@ -4,8 +4,8 @@ import { test, viewports } from './browser-test.fixture';
 import { webAssets } from './web-assets';
 import { createRegistrationTest } from './registration-test';
 
-const root = import.meta.dir;
-const chat = join(root, '../chrona-module-chat/dist');
+const root = join(import.meta.dir, '../release');
+const chat = join(root, 'chat/dist');
 const registered = { module: 'chat', moduleId: 'chat', id: 'main', title: 'Chat', layout: 'workspace', revision: '1', hash: 'fixture', hasStyle: true, content: { tool: 'attachment-content' }, transfer: { tool: 'file-transfer' }, tools: ['catalog', 'list', 'read', 'transcript-page', 'project', 'browse-directories', 'workspace', 'draft', 'execute'], keyed: [], props: {} };
 const transcript = [
   { kind: 'tool', tool: 'fixture.read', callId: 'read', args: JSON.stringify({ command: 'read example.txt\n  --check' }) },
@@ -26,14 +26,16 @@ const transcript = [
     conversationId: 'delegated', runId: 'child-run', pendingApproval: { id: 'approval', tool: 'fixture.write' },
   } },
 ];
-const fileViewer = join(root, '../chrona-module-files/dist');
+const fileViewer = join(root, 'files/dist');
 const filePage = { module: 'files', moduleId: 'files', id: 'preview', title: 'File preview', layout: 'document', surface: 'modal', match: { slot: 'chat.file-preview' }, revision: '1', hash: 'fixture', hasVendorJavascript: true, tools: [], keyed: [], props: {} };
 const workspacePage = { ...filePage, id:'workspace', surface:'inline', match:{slot:'files.workspace'}, hasStyle:true };
-const mermaid = join(root, '../chrona-module-mermaid/dist');
+const mermaid = join(root, 'mermaid/dist');
 const diagram = 'graph TD\n  A[Start] --> B[Finish]';
 test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] [CHAT-069] [CHAT-083] [FILES-106] [CHAT-090] Chat preserves viewport, task and conversation behavior', async ({ page }, testInfo) => {
   test.slow();
-  const registration = await createRegistrationTest(join(mermaid, '../index.ts'));
+  const register = (name: string) => createRegistrationTest(join(import.meta.dir, `../chrona-module-${name}/index.ts`),
+    { manifest: join(root, name, 'module.json') });
+  const registration = await register('mermaid');
   const renderers = await (async () => {
     try {
       await registration.activate();
@@ -46,7 +48,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
     }
   })();
   const panels = await Promise.all(['files', 'remind', 'token-usage'].map(async name => {
-    const module = await createRegistrationTest(join(root, '../chrona-module-' + name, 'index.ts'));
+    const module = await register(name);
     try {
       await module.activate();
       const [entry] = await module.pages.list(true, 'inline', 'workspace.sidebar');
@@ -152,7 +154,7 @@ test('[WEB-070] [CHAT-050] [WEB-056] [WEB-026] [CHAT-066] [CHAT-067] [CHAT-068] 
       'remote-offline-pi': { environment: { ...environment('remote', 'Offline'), hostId: 'offline' }, offline: true, offlineReason: 'Fixture offline', models: [] },
     },
   };
-  const webAsset = webAssets(root);
+  const webAsset = webAssets(join(root, 'web'));
   const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request, server) {
     const path = new URL(request.url).pathname;
     if (path.startsWith('/runtime/') || path === '/style.css') return webAsset(request);

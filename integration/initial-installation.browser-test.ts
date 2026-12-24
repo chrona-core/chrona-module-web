@@ -87,7 +87,7 @@ test("[CLI-009] [STORE-004] interactive Setup omits retired modules from the ins
   test.setTimeout(100_000);
   const instance = await createInitialInstallationInstance("chrona-retired-apps-");
   try {
-    await instance.prepareReleases({ chat: resolve(import.meta.dir, "../../chrona-module-chat"), store: resolve(import.meta.dir, "../../chrona-module-store") });
+    await instance.prepareReleases({ chat: resolve(import.meta.dir, "../../release/chat"), store: resolve(import.meta.dir, "../../release/store") });
     await instance.prepareSetup();
     const server = instance.startInteractiveSetup([["将安装 Web 与应用商店以启动浏览器向导 [Y/n]", "y"]]);
     const issued = await server.setupLink;
@@ -115,7 +115,7 @@ test("[CLI-009] [STORE-004] interactive Setup omits retired modules from the ins
   } finally { await instance.dispose(); }
 });
 
-test("[WEB-066] [STORE-027] [STORE-017] [DIRECT-001] [DIRECT-002] first sign-in configures a direct model and receives a Chat reply", async ({ page }, info) => {
+test("[WEB-082] [WEB-066] [STORE-027] [STORE-017] [DIRECT-001] [DIRECT-002] first sign-in configures a direct model and receives a Chat reply", async ({ page }, info) => {
   test.skip(process.platform === "win32", "The CLI fixture uses POSIX signals");
   test.setTimeout(120_000);
   const instance = await createInitialInstallationInstance("chrona-direct-first-run-", 1);
@@ -144,8 +144,8 @@ test("[WEB-066] [STORE-027] [STORE-017] [DIRECT-001] [DIRECT-002] first sign-in 
       usage: { prompt_tokens: 10, completion_tokens: 8 } });
   } });
   try {
-    await instance.prepareReleases(Object.fromEntries(["store", "chat", "direct", "files", "notify", "remind"].map(name =>
-      [name, resolve(import.meta.dir, `../../chrona-module-${name}`)])));
+    await instance.prepareReleases(Object.fromEntries(["store", "chat", "direct", "pi", "files", "notify", "remind"].map(name =>
+      [name, resolve(import.meta.dir, `../../release/${name}`)])));
     await instance.prepareSetup();
     const releaseHash = async (name: string) => moduleMaterialDigest(await snapshotModuleMaterial(join(instance.root, "external"), name, { verifyTree: true }));
     const [webHash, storeHash] = await Promise.all([releaseHash("web"), releaseHash("store")]);
@@ -215,14 +215,20 @@ test("[WEB-066] [STORE-027] [STORE-017] [DIRECT-001] [DIRECT-002] first sign-in 
     await expect(heading).toBeVisible();
     const guide = page.getByRole("region", { name: "3. Configure your model and start chatting" });
     await expect(guide.getByLabel("API Key")).toBeVisible();
-    await guide.getByLabel("API Key").fill("synthetic-wrong-key");
+    const keyInput = guide.getByLabel("API Key");
+    const initialField = await keyInput.getAttribute("data-settings-secret-field");
+    await keyInput.fill("synthetic-wrong-key");
     await guide.getByLabel("Model ID").fill("fixture-model");
     await guide.getByLabel("Base URL").fill(new URL("/v1", model.url).href);
     await guide.getByRole("button", { name: "Save", exact: true }).click();
     await expect(guide.getByText("Saved.", { exact: true })).toBeVisible();
     await guide.getByRole("button", { name: "Test connection" }).click();
     await expect(guide.getByText("The model service rejected authentication. Check the API key and model permissions.")).toBeVisible();
-    await guide.getByLabel("API Key").fill("synthetic-direct-key");
+    await expect(keyInput).not.toHaveAttribute("data-settings-secret-field", initialField!);
+    await expect(guide.getByLabel("Base URL")).toBeDisabled();
+    await guide.getByRole("button", { name: "Clear", exact: true }).click();
+    await expect(guide.getByLabel("Base URL")).toBeEnabled();
+    await keyInput.fill("synthetic-direct-key");
     await guide.getByRole("button", { name: "Save", exact: true }).click();
     await expect(guide.getByText("Saved.", { exact: true })).toBeVisible();
     await guide.getByRole("button", { name: "Test connection" }).click();
@@ -276,12 +282,28 @@ test("[WEB-066] [STORE-027] [STORE-017] [DIRECT-001] [DIRECT-002] first sign-in 
     const next = page.getByRole("button", { name: "下一步，选择应用" });
     await expect(next).toBeDisabled();
     await page.getByRole("button", { name: "测试连接", exact: true }).click();
+    const chat = (await instance.admin<Module[]>("modules")).find(module => module.name === "chat")!;
+    const chatUrl = api + "/modules/" + chat.id + "/settings";
+    const readChat = async () => (await page.request.get(chatUrl)).json();
+    const changeChat = (values: Record<string, string>, base: unknown) => page.request.post(chatUrl, { data: { action: "write", values, base } });
+    const policy = { channelToolMode: "selected", channelTools: "files.read" };
+    const original = await readChat();
+    const configured = await changeChat(policy, original.base);
+    expect(configured.ok(), await configured.text()).toBe(true);
+    expect((await changeChat({ channelToolMode: "none" }, original.base)).status()).toBe(409);
+    await expect.poll(async () => (await readChat()).view.values.channelToolMode).toBe("selected");
     await next.click();
     const submitted: string[] = [];
     page.on("request", request => { if (/onboarding\/(install|selected)$/.test(request.url())) submitted.push(request.url()); });
     const remind = page.getByRole("checkbox", { name: "提醒" });
     const notify = page.getByRole("checkbox", { name: "通知" });
     await expect(remind).not.toBeChecked();
+    const settings = await readChat();
+    expect(settings.view.values).toEqual({ ...policy, defaultProvider: "direct" });
+    const current = async () => (await (await page.request.get(api + "/generations/current")).json()).generation.baseline;
+    const before = await current();
+    expect((await changeChat({ defaultProvider: "direct" }, settings.base)).ok()).toBe(true);
+    expect(await current()).toBe(before);
     await page.getByRole("button", { name: "工作与学习" }).click();
     await expect(notify).toBeChecked();
     await expect(notify).toBeDisabled();
@@ -340,7 +362,7 @@ test("[WEB-066] [STORE-027] [STORE-017] [DIRECT-001] [DIRECT-002] first sign-in 
   } finally { releaseStream.resolve(); model.stop(true); await instance.dispose(); }
 });
 
-test("[JOURNEY-008] E01 installs approved applications and restores access through the CLI", async ({ page, context }) => {
+test("[WEB-080] [WEB-081] [JOURNEY-008] E01 installs approved applications and restores access through the CLI", async ({ page, context }) => {
   test.skip(process.platform === "win32", "The existing CLI signal checks and offline Bun launcher require POSIX");
   test.setTimeout(120_000);
   const instance = await createInitialInstallationInstance();
@@ -447,22 +469,110 @@ test("[JOURNEY-008] E01 installs approved applications and restores access throu
       expect(saved).toMatchObject({ note: "Offline note at 390×844", activations: 1, pid: expect.any(Number) });
       return saved;
     });
+    await test.step("[WEB-018] [WEB-076] [WEB-078] Apply, save and restore settings within one generation", async () => {
+      const api = instance.origin + "/api/web";
+      const current = async () => (await (await page.request.get(api + "/generations/current")).json()).generation;
+      const original = await current();
+      await page.goto(instance.origin + "/settings");
+      const panel = page.getByRole("region", { name: "System generations" });
+      await expect(panel.getByText("Current · " + original.generationId.slice(0, 12))).toBeVisible();
+      await panel.getByRole("button", { name: "Publication history" }).click();
+      await panel.getByRole("button", { name: "Compare" }).first().click();
+      await expect(panel.getByText(/Stop the service before switching/)).toBeVisible();
+      await expect(panel.getByRole("button", { name: "Switch generation" })).toHaveCount(0);
+      const history = async () => {
+        const response = await page.request.get(api + "/config/history");
+        expect(response.ok(), await response.text()).toBe(true);
+        return (await response.json()).config;
+      };
+      const before = await history();
+      const config = page.getByRole("region", { name: "Current configuration" });
+      await expect(config.getByText(join(instance.root, "config"))).toBeVisible();
+      const timeout = page.getByLabel("Task timeout (minutes)");
+      await timeout.fill("17");
+      await page.getByRole("button", { name: "Save task timeout" }).click();
+      await config.getByRole("button", { name: "Changes since last save" }).click();
+      await expect(config.getByRole("row", { name: /runTimeoutMinutes/ })).toContainText("17");
+      await expect(config.getByText("Applied", { exact: true })).toBeVisible();
+      expect((await current()).generationId).toBe(original.generationId);
+      expect((await history()).entries).toEqual(before.entries);
+      expect((await page.request.post(api + "/settings", { data: { baseline: original.baseline, revision: original.last.revision,
+        settings: { runTimeoutMinutes: 19 } } })).ok()).toBe(false);
+      await config.getByLabel("Version note (optional)").fill("Save timeout");
+      await config.getByRole("button", { name: "Save version", exact: true }).click();
+      await expect(config.getByText(/Version saved ·/)).toBeVisible();
+      await page.reload();
+      await expect(timeout).toHaveValue("17");
+      await config.getByRole("button", { name: "Configuration history" }).click();
+      await expect(config.getByText("Save timeout", { exact: true })).toBeVisible();
+      const previous = config.getByRole("listitem").filter({ hasText: before.entries[0].commit.slice(0, 12) });
+      await previous.getByRole("button", { name: "Compare" }).click();
+      const review = page.getByRole("dialog");
+      await expect(review.getByRole("row", { name: /runTimeoutMinutes/ })).toContainText("17");
+      await review.getByRole("tab", { name: "Source diff" }).click();
+      await expect(review.getByText(/runTimeoutMinutes/).first()).toBeVisible();
+      const choose = review.getByRole("button", { name: "Restore configuration" });
+      await choose.click();
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      expect((await history()).effective.kernel.runTimeoutMinutes).toBe(17);
+      await choose.click();
+      await page.getByRole("button", { name: "Confirm restore" }).click();
+      await expect(config.getByText(/Configuration restored ·/)).toBeVisible();
+      await expect(timeout).toHaveValue("");
+      expect((await history()).entries[0].message).toBe("restore: " + before.entries[0].commit);
+      expect((await current()).generationId).toBe(original.generationId);
+      expect(await readNote()).toEqual(saved);
+      for (const language of ["zh-CN", "en"]) for (const theme of ["dark", "light"]) {
+        await page.evaluate(({ language, theme }) => {
+          localStorage.setItem("chrona.web.language", language); localStorage.setItem("chrona.theme", theme);
+        }, { language, theme });
+        await page.reload();
+        const section = page.getByRole("region", { name: language === "en" ? "System generations" : "系统代际" });
+        await section.getByRole("button", { name: language === "en" ? "Publication history" : "发布历史" }).click();
+        await section.getByRole("button", { name: language === "en" ? "Apps and verification" : "应用与验证状态" }).click();
+        await section.getByRole("button", { name: language === "en" ? "Compare" : "比较差异" }).last().click();
+        await expect(section.getByText(/chrona generation activate/)).toBeVisible();
+        for (const viewport of viewports) {
+          await page.setViewportSize(viewport);
+          await expect(section.getByText(/example-notes · [a-f0-9]{12}/)).toBeVisible();
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+        }
+      }
+      await setViewport(viewports[2]);
+    });
+    await test.step("[WEB-021] Edit static settings without a settings handler and retain maintenance fields", async () => {
+      const url = instance.origin + "/modules/" + example.moduleId + "?tab=settings";
+      await page.goto(url);
+      const title = page.getByLabel("Note title");
+      await expect(title).toHaveValue("Untitled");
+      await expect(page.getByRole("checkbox", { name: "Archive" })).toBeDisabled();
+      await expect(page.getByText(/Edit the configuration source/)).toBeVisible();
+      await title.fill("Team notes");
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+      await page.reload();
+      await expect(title).toHaveValue("Team notes");
+      expect(await readNote()).toEqual(saved);
+    });
     await stop(running);
     expect(() => process.kill(saved.pid, 0)).toThrow();
 
     await test.step("Recover the unavailable Web entry through local CLI commands", async () => {
       const selected = { id: web.moduleId, activeHash: web.hash };
       const webState = async () => (await instance.admin<Module[]>("modules")).find(module => module.id === web.moduleId);
+      const [{ generationId }] = JSON.parse((await instance.cli("generation", "list")).stdout);
+      // Removing the app creates a separate software generation and retains its data for rollback.
+      await instance.admin("remove", example.moduleId!);
       await instance.admin("disable", web.moduleId!);
       expect(await webState()).toMatchObject({ ...selected, status: "paused" });
       const unavailable = await start();
-      expect((await instance.get("/")).status).toBe(404);
-      expect((await authStatus()).status).toBe(404);
+      expect((await instance.get("/")).status).toBe(503);
+      expect((await authStatus()).status).toBe(503);
       const doctor = await instance.cli("doctor");
       expect(doctor.code, doctor.stderr).toBe(0);
       expect(doctor.stdout).toContain("[ok] databaseIntegrity: SQLite integrity check passed");
       expect(doctor.stdout).toContain(`[warning] runtimeLock: Database lock is held by PID ${unavailable.pid}`);
-      const locked = await instance.cli("admin", "rollback", web.moduleId!, web.hash!);
+      const locked = await instance.cli("generation", "activate", generationId);
       expect(locked.code).toBe(1);
       expect(locked.stderr).toContain("database is already in use by another running process");
       expect(await webState()).toMatchObject({ ...selected, status: "paused" });
@@ -478,12 +588,12 @@ test("[JOURNEY-008] E01 installs approved applications and restores access throu
       await Bun.file(path).delete();
 
       const absentHash = "f".repeat(64);
-      const absent = await instance.cli("admin", "rollback", web.moduleId!, absentHash);
+      const absent = await instance.cli("generation", "activate", absentHash);
       expect(absent.code).toBe(1);
-      expect(absent.stderr).toContain("Module version is not approved");
+      expect(absent.stderr).toContain("No record was found");
       expect(await webState()).toMatchObject({ ...selected, status: "paused" });
-      await instance.admin("rollback", web.moduleId!, web.hash!);
-      await instance.admin("enable", web.moduleId!);
+      const restored = await instance.cli("generation", "activate", generationId);
+      expect(restored.code, restored.stderr).toBe(0);
       expect(await webState()).toMatchObject({ ...selected, status: "active" });
     });
 

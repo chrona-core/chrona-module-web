@@ -164,10 +164,17 @@ for (const viewport of viewports) {
             callId: expect.any(String), requestKey: `deliver:${receipt.id}:1`,
           });
         }
-        const showNotices = async () => {
+        const showNotices = async (uncertain = false) => {
           await page.goto(`${instance.origin}/today`);
           const recent = page.getByRole("region", { name: "Recent notifications" });
           for (const [title, text] of [[acceptedTitle, acceptedBody], [lostTitle, lostBody]]) {
+            if (uncertain && title === lostTitle) {
+              const issue = page.getByRole("article").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+              await expect(issue).toContainText("Delivery is unconfirmed. Check before retrying.");
+              await expect(issue).toContainText(text);
+              await expect(recent.getByText(title, { exact: true })).toHaveCount(0);
+              continue;
+            }
             const row = recent.getByRole("button", { name: `${title} ${text}`, exact: true });
             await expect(row).toBeVisible();
             await expect(recent.getByText(title, { exact: true })).toHaveCount(1);
@@ -194,7 +201,7 @@ for (const viewport of viewports) {
         expect(await tool("notify.retry", { id: unknown!.id })).toEqual({ error: "conflict", message: "Only failed notifications may be retried" });
         expect(await notice(lostTitle)).toEqual(unknown);
         expect(instance.deliveries).toHaveLength(2);
-        await first.showNotices();
+        await first.showNotices(true);
       });
 
       await test.step("Cancel the repeats and advance through the next due time without replaying either occurrence", async () => {

@@ -47,6 +47,7 @@ const inventory = [
 let filesDescription = "Files tool description";
 let activityFailure = false, diagnosticsFailure = false, planningChanged = false;
 let settingsVisibility = ["owner"], settingsResponse: unknown;
+let declaredSettings: Args | null = null;
 let credentialsUnavailable = false;
 const settingsView = { version: 1, sections: [{ id: "fixture", title: "Settings", fields: [{ kind: "string", key: "label", label: "Label" }] }], values: { label: "Configured" } };
 const settingsCredentials = [{ name: "files_fixture", configured: true }];
@@ -88,6 +89,8 @@ const module = await startModule(launch, { stubs: Object.fromEntries([
     if (approvalDecisionFailure) throw new Error("Fixture decision rejected");
     return { id: args.approval };
   }),
+  stub("modules.compatibility", args => args.configHistory ? { config: { revision: "worktree" } } : ({ blockers: [], warnings: [], generation: args.settingsModuleId ? declaredSettings : { planId: "a".repeat(64) } })),
+  stub("modules.switch", (args, options) => args.configCommit || args.configRestore ? { commit: "saved" } : ({ status: "awaiting-verification", key: options.key })),
   stub("modules.disable", () => ({ status: "paused" })),
   stub("modules.register", () => ({ requested: true })),
   stub("modules.enable", () => ({ status: "active" })),
@@ -130,7 +133,6 @@ const module = await startModule(launch, { stubs: Object.fromEntries([
     if (inventoryFailure) throw new Error("Fixture module inventory unavailable");
     return { items: inventory, nextCursor: null };
   }),
-  stub("modules.rollback", () => ({ status: "pending_approval", approvalId: "rollback-1" })),
   stub("planning.get", args => {
     if (planningChanged) throw new Error("Tool owner changed after discovery");
     return { plan: 1, ...(Object.keys(args).length ? { args } : {}) };
@@ -156,7 +158,7 @@ const module = await startModule(launch, { stubs: Object.fromEntries([
     if (args.account === "missing") throw new Error("Fixture OAuth account unavailable");
     return authorizationLink;
   }),
-  stub("settings.update", args => args), stub("pi.settings", () => ({ config: null, ready: false })),
+  stub("pi.settings", () => ({ config: null, ready: false })),
   stub("notify.feedback", args => ({ feedback: args.feedback })),
   stub("files.settings", args => {
     if (settingsResponse !== undefined) return settingsResponse;
@@ -312,10 +314,35 @@ try {
   for (const operation of ["disable", "enable", "remove"]) {
     const result = await post(`/api/web/modules/example/${operation}`, { reason: "untrusted replacement" });
     assert.equal(result.status, 200);
-    assert.deepEqual(calls.at(-1), [`modules.${operation}`, { moduleId: "example", reason: operation === "remove" ? "用户在网页申请删除应用" : "用户在网页操作" }]);
+    assert.deepEqual(calls.at(-1), [`modules.${operation}`, { moduleId: "example", ...(operation === "remove" ? { deleteData: true, reason: "用户在网页申请删除应用及数据" } : { reason: "用户在网页操作" }) }]);
     await lifecycle(`$web.module-${operation}`, { id: "app/name" });
     assert.deepEqual(lifecycleCalls.at(-1), [`/modules/app%2Fname/${operation}`, { method: "POST", body: {} }]);
     assert.equal((await get(`/api/web/modules/example/${operation}`)).status, 404);
+  }
+  // WEB-076: owner routes carry the reviewed source and use the explicit request identity.
+  const generation = { sources: { "chrona.config.ts": "export const systemConfig = {modules:{}}" } };
+  assert.equal((await get("/api/web/generations/current")).status, 200);
+  assert.deepEqual(calls.at(-1), ["modules.compatibility", { currentGeneration: true }]);
+  const reviewed = await (await post("/api/web/generations/preview", generation)).json() as { generation: { planId: string } };
+  assert.deepEqual(calls.at(-1), ["modules.compatibility", { generation }]);
+  const key = crypto.randomUUID(), planId = reviewed.generation.planId;
+  assert.equal((await post("/api/web/generations/switch", { generation, key })).status, 400);
+  assert.deepEqual(await (await post("/api/web/generations/switch", { generation, key, planId })).json(), { status: "awaiting-verification", key });
+  assert.deepEqual(calls.at(-1), ["modules.switch", { generation, planId }]);
+  for (const commit of [undefined, "old"]) {
+    const path = "/api/web/config/history" + (commit ? "?commit=" + commit : "");
+    assert.deepEqual(await (await get(path)).json(), { config: { revision: "worktree" } });
+    assert.deepEqual(calls.at(-1), ["modules.compatibility", { configHistory: true, ...(commit && { commit }) }]);
+  }
+  for (const [op, field, input] of [["commit", "configCommit", { message: "", revision: "worktree" }],
+    ["restore", "configRestore", { commit: "old", revision: "reviewed" }]] as const) {
+    const path = "/api/web/config/" + op;
+    assert.deepEqual(await (await post(path, input)).json(), { commit: "saved" });
+    assert.deepEqual(calls.at(-1), ["modules.switch", { [field]: input }]);
+    const writes = calls.length;
+    assert.equal((await post(path, { ...input, revision: undefined })).status, 400);
+    assert.equal((await post(path, { ...input, generation })).status, 400);
+    assert.equal(calls.length, writes);
   }
   const settingsPath = "/api/web/modules/m-files/settings";
   const expectedSettings = { supported: true, credentials: settingsCredentials, view: settingsView };
@@ -345,6 +372,20 @@ try {
   assert.equal((await post(settingsPath, settingsActions[0])).status, 404);
   assert.equal((await post(settingsPath, { action: "item-action", collection: "items" })).status, 400);
   assert.equal(settingsCalls().length, beforeDeniedSettings);
+  // WEB-021: a static declaration needs no running settings handler.
+  const sourceBase = { baseline: "b".repeat(64), revision: "c".repeat(64) };
+  declaredSettings = { base: sourceBase, managed: true, hash: "h", values: { label: "A", command: "" }, schema: {
+    label: { type: "string", description: "Label", apply: "next-task" }, command: { type: "string", description: "Command", apply: "restart" },
+  } };
+  const declared = await (await get(settingsPath)).json();
+  assert.deepEqual(declared.base, sourceBase);
+  assert.equal(declared.view.sections[0].fields[1].immutableOnEdit, true);
+  const changed = { action: "write", values: { label: "B", command: "" }, base: sourceBase };
+  assert.equal((await post(settingsPath, { ...changed, base: { ...sourceBase, revision: "old" } })).status, 409);
+  assert.equal((await post(settingsPath, changed)).status, 200);
+  assert.deepEqual(calls.at(-1), ["modules.switch", { generation: { ...sourceBase, change: { name: "files", settings: { label: "B" } } }, planId }]);
+  assert.equal(settingsCalls().length, beforeDeniedSettings);
+  declaredSettings = null;
   settingsVisibility = ["owner"];
   assert.equal((await post("/api/web/modules/okx/settings", { values: { "max-loss": 50 } })).status, 400);
   assert.equal((await get("/api/web/modules/okx/settings")).status, 404);
@@ -436,13 +477,14 @@ try {
   // Global Settings governs kernel budgets only; applications save through their own pages.
   assert.deepEqual(await (await get("/api/web/settings")).json(), { settings: { timezone: "UTC", runTimeoutMinutes: null, moduleModel: null, modelUsage: [], wake: { minIntervalMs: 60000 } } });
   const wake = { minIntervalMs: 90_500 };
-  assert.equal((await post("/api/web/settings", { wake })).status, 200);
-  assert(calls.some(([target, args]) => target === "settings.update" && (args.wake as typeof wake)?.minIntervalMs === wake.minIntervalMs));
+  const base = { baseline: "b".repeat(64), revision: "c".repeat(64) };
+  assert.equal((await post("/api/web/settings", { ...base, settings: { wake } })).status, 200);
+  assert.deepEqual(calls.findLast(([target]) => target === "modules.switch"), ["modules.switch", { generation: { ...base, kernel: { wake } }, planId }]);
   const beforeOwnSettings = calls.length;
   for (const body of [{ agent: { clear: true } }, { notifications: { dailyCap: 3 } }]) {
     assert.equal((await post("/api/web/settings", body)).status, 400);
   }
-  assert.equal(calls.slice(beforeOwnSettings).some(([target]) => ["settings.update", "notify.settings", "pi.settings"].includes(target)), false);
+  assert.equal(calls.slice(beforeOwnSettings).some(([target]) => ["modules.switch", "notify.settings", "pi.settings"].includes(target)), false);
   assert.equal((await module.fetch("/api/web/credentials")).status, 401);
   assert.deepEqual(await (await get("/api/web/credentials")).json(), credentialMetadata);
   assert.deepEqual(await (await post("/api/web/secrets/okx_demo", { value: { apiKey: "k" } })).json(), { name: "okx_demo", configured: true });
@@ -481,10 +523,9 @@ try {
   assert.equal(calls.slice(beforeForeignAnswer).some(([target]) => target === "chat.answer" || target === "agent.write"), false);
   assert.equal((await post("/api/web/call", { target: "settings.update", args: {} })).status, 404);
 
-  // Lifecycle rollback retains its protected route.
+  // Version selection belongs to the complete generation.
   assert.equal((await post("/api/web/call", { target: "modules.build", args: {} })).status, 404);
-  assert.equal((await post("/api/web/modules/example/rollback", { hash: "a".repeat(64) })).status, 200);
-  assert.deepEqual(calls.at(-1), ["modules.rollback", { moduleId: "example", hash: "a".repeat(64), reason: "用户在网页回滚应用" }]);
+  assert.equal((await post("/api/web/modules/example/rollback", { hash: "a".repeat(64) })).status, 404);
 
   // Apps register pages (module-dependency-direction §4): owned by the recorded caller, checked against the catalog and the app's own tools.
   const tool = (id: string, args: Args, caller?: unknown) => module.send({ trigger: { kind: "tool", id, firedAt: new Date().toISOString(), args, caller }, now: new Date().toISOString(), params: {} });
@@ -624,8 +665,12 @@ try {
   const assets = { id: "assets", title: "Assets", javascript: assetSource, css: assetCss, vendorJavascript: { "vendor-0.js": assetVendor } };
   const firstAssets = (await tool("page-set", assets, files)).result?.result;
   assert.deepEqual((await tool("page-set", assets, files)).result?.result, firstAssets);
-  const missingExport = await tool("page-set", { ...assets, javascript: 'import { MissingPageComponent } from "@chrona/web-ui"; export default MissingPageComponent;' }, files);
-  assert.match(String(missingExport.error), /@chrona\/web-ui does not export MissingPageComponent/);
+  // [WEB-024] The supervisor needs a typed rejection on the wire, even after repeated bad registrations.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const missingExport = await tool("page-set", { ...assets, javascript: 'import { MissingPageComponent } from "@chrona/web-ui"; export default MissingPageComponent;' }, files);
+    assert.match(String(missingExport.error), /@chrona\/web-ui does not export MissingPageComponent/);
+    assert.equal(missingExport.errorCode, "invalid");
+  }
   const assetPath = "/api/web/pages/files/assets";
   for (const [path, body, mime] of [
     [`${assetPath}/source?revision=${firstAssets.revision}`, assetSource, "text/javascript"],

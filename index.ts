@@ -1,11 +1,12 @@
-import { applicationCall, chrona, on, onDisconnect, readItems } from "chrona";
+import { applicationCall, chrona, ModelError, on, onDisconnect, readItems } from "chrona";
 import { z } from "zod";
+import { storage } from "chrona/storage";
 import { settingsAction, settingsActionResult, settingsView as declarativeSettingsView } from "./declarative-settings";
-import { createPages, pageToolNames, vendorJavascriptFile, type Caller, type ModuleState, type PageTool } from "./pages";
+import { createPages, PageRejection, pageToolNames, vendorJavascriptFile, type Caller, type ModuleState, type PageTool } from "./pages";
 import { shareVendorImports } from "./page-resources";
 import { transferPageFile } from "./page-transfer";
 import { todayView } from "./today";
-import { settingsView, updateSettings } from "./settings";
+import { declaredView, publishSettings, settingsView, updateSettings, type DeclaredSettings } from "./settings";
 import { appOverview, systemApps } from "./app-overview";
 import { decodeBase64 } from "./attachments";
 import { createWebHttp, readWebHostConfiguration } from "./http";
@@ -130,7 +131,8 @@ function events() {
   return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache", "x-chrona-reconnect": "update", "x-accel-buffering": "no" } });
 }
 // Pages apps register (module-dependency-direction §4); `tools` is what this page may call of that app.
-const pages = createPages({ dataDir: chrona.paths.data, moduleDir: chrona.paths.module, modules: () => readItems(call, "modules.list") as Promise<ModuleState[]>,
+const workspace = storage.resource("workspace", "tree");
+const pages = createPages({ dataDir: workspace, moduleDir: chrona.paths.module, modules: () => readItems(call, "modules.list") as Promise<ModuleState[]>,
   toolInventory: () => readItems<PageTool & { target: string | { moduleId: string; tool: string }; label?: string }>(call, "modules.tools", { detail: true }),
   tools: async module => {
   const tools = await readItems(call, "modules.tools", { query: module, detail: true }) as (PageTool & { target: string | { moduleId: string; tool: string }; label?: string })[];
@@ -171,7 +173,11 @@ on("tool", async (event: { id: string; args: Args; caller?: Caller }) => {
     if (updated.length) invalidate(...updated);
     return { result: { subscribers: streams.size } };
   }
-  const result = event.caller || event.id === "catalog" ? await pages.tool(event.id, event.args, event.caller) : { ignored: "no caller" };
+  if (!event.caller && event.id !== "catalog") return { result: { ignored: "no caller" } };
+  const result = await pages.tool(event.id, event.args, event.caller).catch(error => {
+    if (error instanceof PageRejection) throw new ModelError(error.code, error.message);
+    throw error;
+  });
   if (event.caller && ["page-set", "page-remove"].includes(event.id)) invalidate("pages", "modules");
   return { result };
 });
@@ -212,24 +218,51 @@ async function moduleSettings(moduleId: string, body?: Args) {
   const parsed = body === undefined ? undefined : settingsAction.safeParse(body);
   if (parsed && !parsed.success) throw Object.assign(new Error("设置操作格式无效"), { code: "invalid" });
   const action = parsed?.data ?? { action: "read" as const };
-  const [modules, secrets] = await Promise.all([
-    readItems<{ id: string; name: string }>(call, "modules.list"),
+  const [modules, secrets, { generation: config }] = await Promise.all([
+    readItems<{ id: string; name: string; status: string }>(call, "modules.list"),
     readItems<{ name: string; configured: boolean; modules: string[] }>(call, "secrets.list"),
+    call("modules.compatibility", { settingsModuleId: moduleId }) as Promise<{ generation: DeclaredSettings | null }>,
   ]);
   const module = modules.find(item => item.id === moduleId);
   if (!module) throw Object.assign(new Error("没有这个模块"), { code: "not_found" });
   const credentials = secrets.filter(secret => secret.modules.includes(module.name)).map(({ name, configured }) => ({ name, configured }));
   const target = { moduleId, tool: "settings" };
-  const reference = await call("modules.tools", { target }).catch((error: unknown) => {
+  const reference = module.status !== "active" ? null : await call("modules.tools", { target }).catch((error: unknown) => {
     if (error && typeof error === "object" && "code" in error && error.code === "not_found") return null;
     throw error;
   }) as { admission?: { visibility: string[] }; inputSchema?: { properties?: Args }; source?: { hash?: string } } | null;
   const visibility = reference?.admission?.visibility;
-  if (visibility?.length !== 1 || visibility[0] !== "owner" || !Object.hasOwn(reference?.inputSchema?.properties ?? {}, "action")) {
+  const properties = reference?.inputSchema?.properties;
+  const supported = visibility?.length === 1 && visibility[0] === "owner" && Object.hasOwn(properties ?? {}, "action");
+  const hash = config?.hash ?? reference?.source?.hash;
+  const options = { expectedTarget: { moduleId, ...(hash ? { hash } : {}) } };
+  if (config && action.action === "write") {
+    if (!action.base || action.base.baseline !== config.base.baseline || action.base.revision !== config.base.revision) {
+      throw new ModelError("conflict", "配置已变化，请刷新后重试。");
+    }
+    const settings = Object.fromEntries(Object.entries(action.values).filter(([key, value]) => config.values[key] !== value));
+    if (!Object.keys(settings).length) return { supported: true, credentials };
+    const actions = properties?.action as { enum?: string[] } | undefined;
+    if (supported && actions?.enum?.includes("validate")) {
+      const validation = properties?.input ? { input: { action: "write", values: { ...config.values, ...settings } } } : { values: settings };
+      const result = await applicationCall(target, { action: "validate", ...validation }, options);
+      if (properties?.input) {
+        const checked = settingsActionResult.parse(result);
+        if (!checked.ok) throw new ModelError("invalid", checked.message);
+      } else declarativeSettingsView.parse(result);
+    }
+    await publishSettings(call, { ...action.base, change: { name: module.name, settings } });
+    return { supported: true, credentials };
+  }
+  if (action.action === "read" && config) {
+    const view = supported ? declarativeSettingsView.parse(await applicationCall(target, action, options)) : undefined;
+    return { supported: true, credentials, base: config.base, view: declaredView(config, view) };
+  }
+  if (!supported) {
     if (body) throw Object.assign(new Error("此模块没有设置工具"), { code: "not_found" });
     return { supported: false, credentials };
   }
-  const result = await applicationCall(target, action, { expectedTarget: { moduleId, ...(reference?.source?.hash ? { hash: reference.source.hash } : {}) } });
+  const result = await applicationCall(target, action, options);
   const resultOnly = action.action === "item-action" || action.action === "validate" || action.action === "test-connection";
   const response = (resultOnly ? settingsActionResult : declarativeSettingsView).safeParse(result);
   if (!response.success) throw Object.assign(new Error("模块设置响应格式无效"), { code: "unavailable" });
@@ -255,8 +288,7 @@ const MODULE_ROUTES: Record<string, (module: string, body: Args) => Promise<unkn
   "POST disable": module => call("modules.disable", { moduleId: module, reason: "用户在网页操作" }, { key: crypto.randomUUID() }),
   "POST register": (module, body) => call("modules.register", { moduleId: module, hash: body.hash }, { key: crypto.randomUUID() }),
   "POST enable": module => call("modules.enable", { moduleId: module, reason: "用户在网页操作" }, { key: crypto.randomUUID() }),
-  "POST remove": module => call("modules.remove", { moduleId: module, reason: "用户在网页申请删除应用" }, { key: crypto.randomUUID() }),
-  "POST rollback": (module, body) => call("modules.rollback", { moduleId: module, hash: body.hash, reason: "用户在网页回滚应用" }, { key: crypto.randomUUID() }),
+  "POST remove": module => call("modules.remove", { moduleId: module, deleteData: true, reason: "用户在网页申请删除应用及数据" }, { key: crypto.randomUUID() }),
 };
 async function moduleRoute({ request, path, body }: ApiContext): Promise<ApiResult> {
   const route = `${request.method} ${path[2]}`;
@@ -278,8 +310,8 @@ async function api(request: Request, path: string[]) {
   const url = new URL(request.url), body = request.method === "POST" ? await request.json() as Args : {};
   const context: ApiContext = { request, url, path, body, route: `${request.method} /${path.join("/")}` };
   const routes: Record<string, ApiHandler> = {
-    "GET /onboarding": () => readOnboarding(chrona.paths.data),
-    "POST /onboarding": () => saveOnboarding(chrona.paths.data, body),
+    "GET /onboarding": () => readOnboarding(workspace),
+    "POST /onboarding": () => saveOnboarding(workspace, body),
     "GET /onboarding/catalog": () => onboardingStore("catalog", { official: true }),
     "POST /onboarding/install": () => onboardingStore("install", z.object({ name: z.string(), commit: z.string() }).strict().parse(body)),
     "POST /onboarding/selected": () => onboardingStore("install-selected", z.object({ items: z.array(z.object({ name: z.string(), commit: z.string() }).strict()).min(1).max(20) }).strict().parse(body)),
@@ -289,6 +321,37 @@ async function api(request: Request, path: string[]) {
     "GET /runtime": () => call("activity.runtime"),
     "GET /recent-chat": () => recentChat(),
     "GET /settings": () => getSettings(),
+    "GET /config/history": () => {
+      const commit = url.searchParams.get("commit");
+      if (commit === "") throw Object.assign(new Error("Invalid configuration version"), { code: "invalid" });
+      return call("modules.compatibility", { configHistory: true, commit: commit ?? undefined });
+    },
+    "POST /config/commit": async () => {
+      const parsed = z.object({ message: z.string(), revision: z.string().min(1) }).strict().safeParse(body);
+      if (!parsed.success) throw Object.assign(new Error("Invalid configuration commit"), { code: "invalid" });
+      const result = await call("modules.switch", { configCommit: parsed.data }, { key: crypto.randomUUID() });
+      invalidate("settings");
+      return result;
+    },
+    "POST /config/restore": async () => {
+      const parsed = z.object({ commit: z.string().min(1), revision: z.string().min(1) }).strict().safeParse(body);
+      if (!parsed.success) throw Object.assign(new Error("Invalid configuration restore"), { code: "invalid" });
+      const result = await call("modules.switch", { configRestore: parsed.data }, { key: crypto.randomUUID() });
+      invalidate("modules", "pages", "settings");
+      return result;
+    },
+    "GET /generations/current": () => call("modules.compatibility", { currentGeneration: true }),
+    "POST /generations/preview": () => call("modules.compatibility", { generation: body }),
+    "POST /generations/switch": () => {
+      const parsed = z.object({ generation: z.record(z.string(), z.unknown()),
+        planId: z.string().regex(/^[0-9a-f]{64}$/), key: z.string().uuid() }).strict().safeParse(body);
+      if (!parsed.success) throw Object.assign(new Error("Invalid generation switch"), { code: "invalid" });
+      const { generation, planId, key } = parsed.data;
+      return call("modules.switch", { generation, planId }, { key }).then(result => {
+        invalidate("modules", "pages", "settings");
+        return result;
+      });
+    },
     "GET /kernel-update": () => call("settings.kernel-update", { action: "status" }),
     "POST /kernel-update": () => call("settings.update-source", z.object({
       source: z.string().min(1).max(1024), autoCheck: z.boolean(), autoDownload: z.boolean(), autoInstall: z.boolean(),
@@ -498,7 +561,7 @@ async function apiResponse(request: Request, path: string[]) {
   }
   catch (error) { return apiError(error); }
 }
-const serveStatic = webAssets(chrona.paths.module);
+const serveStatic = webAssets(chrona.paths.module, process.env.CHRONA_PREVIOUS_CHUNKS ? JSON.parse(process.env.CHRONA_PREVIOUS_CHUNKS) : undefined);
 async function filePreviewPage() {
   const workspace = (await pages.list(true, 'inline', 'files.workspace')).find(page => page.module === 'files' && page.id === 'workspace');
   if (workspace) return workspace;

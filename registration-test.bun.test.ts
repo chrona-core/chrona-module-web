@@ -26,9 +26,9 @@ test("business smoke check catches a missing handler and output contract mismatc
   const valid = await fixture("", ["owner"], "on('tool', () => ({result: {}}));");
   await expect(valid.callTool("play")).resolves.toEqual({});
 });
-test("registration harness rejects invisible tools, extra arguments and unmocked calls", async () => {
+test("[WEB-023] registration harness rejects invisible tools, extra arguments and unmocked calls", async () => {
   const invisible = await fixture(`await chrona.call('web.page-set',${JSON.stringify(input)});`, ["modules"]);
-  await expect(invisible.activate()).rejects.toThrow("play");
+  await expect(invisible.activate()).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("play") });
   const kernelOnly = await fixture(`await chrona.call('web.page-set',${JSON.stringify(input)});`, ["kernel"]);
   await expect(kernelOnly.activate()).rejects.toThrow("play");
   await expect(kernelOnly.callTool("play")).rejects.toThrow("unavailable to the owner");

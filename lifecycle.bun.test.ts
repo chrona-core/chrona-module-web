@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { webAssets } from "./web-assets";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { buildChronaPage } from "./sdk/build-page";
@@ -16,6 +17,23 @@ async function fixture() {
   const deps = { dataDir, modules: async () => modules, tools: async () => tools };
   return { modules, tools, deps, pages: createPages(deps), caller: { kind: "module", module: "alpha", moduleId: "alpha-id", hash: "a" } };
 }
+test("[WEB-079] only intact previous immutable chunks survive replacement", async () => {
+  const root = await mkdtemp("/tmp/chrona-assets-"); dirs.push(root);
+  const hash = "a".repeat(64), path = "runtime/chunk-old.js", contents = "export const old = true;";
+  const digest = new Bun.CryptoHasher("sha256").update(contents).digest("hex");
+  await Bun.write(join(root, hash, path), contents);
+  const serve = webAssets(join(root, "active"), { hash, digests: { [path]: digest, "runtime/main.js": digest } });
+  const request = (name = path, method = "GET") => serve(new Request("http://localhost/" + name, { method }));
+  expect(await (await request()).text()).toBe(contents);
+  expect((await request(path, "HEAD")).headers.get("cache-control")).toContain("immutable");
+  await Bun.write(join(root, hash, "runtime/main.js"), contents);
+  expect((await request("runtime/main.js")).status).toBe(404);
+  await Bun.write(join(root, hash, path), "changed");
+  expect((await request()).status).toBe(404);
+  await Bun.write(join(root, "active", path), "current");
+  expect(await (await request()).text()).toBe("current");
+});
+
 test("[WEB-023] direct page registration validates active caller, source and declared own tools", async () => {
   const f = await fixture();
   await expect(f.pages.tool("page-set", input, undefined)).rejects.toMatchObject({ code: "forbidden" });
@@ -74,6 +92,17 @@ test("[WEB-024] registration persists exact byte limits and refuses a private Re
   ] as const) {
     await expect(f.pages.tool("page-set", { ...page, ...patch }, f.caller)).rejects.toThrow(message);
     expect(await f.pages.get("alpha", "main")).toEqual(original);
+  }
+});
+test("[WEB-024] the published SDK checks actual runtime exports for Chat and Files before registration", async () => {
+  const root = await mkdtemp("/tmp/chrona-page-sdk-"); dirs.push(root);
+  const entry = join(root, "page.js");
+  const sdk = await import(join(import.meta.dir, "sdk/build-page.js"));
+  for (const module of ["chat", "files"]) {
+    await Bun.write(entry, 'import { MissingPageComponent as Icon } from "@chrona/web-ui"; export default Icon;');
+    await expect(sdk.buildChronaPage({ entry, module })).rejects.toThrow("@chrona/web-ui does not export MissingPageComponent");
+    await Bun.write(entry, 'import { PageShell } from "@chrona/web-ui"; export default PageShell;');
+    expect((await sdk.buildChronaPage({ entry, module })).javascript).toContain("PageShell");
   }
 });
 test("[WEB-024] the page builder counts dynamically imported local code and emits npm dependencies separately", async () => {
@@ -162,8 +191,8 @@ test("nested tool inputs remain JSON objects, and exact prefixes determine owner
 test("lifecycle adapter preserves application ID, arguments and failures", async () => {
   const mapped: unknown[] = [], call = systemCall({ web: async (...args) => { mapped.push(args); return {}; }, tool: async () => ({}) });
   await call("$web.tools", { query: "a/b 中", audience: "user" });
-  await call("$web.module-rollback", { id: "original/id", hash: "a".repeat(64) });
-  expect(mapped).toEqual([["/tools?query=a%2Fb%20%E4%B8%AD&audience=user"], ["/modules/original%2Fid/rollback", { method: "POST", body: { hash: "a".repeat(64) } }]]);
+  await call("$web.module-register", { id: "original/id", hash: "a".repeat(64) });
+  expect(mapped).toEqual([["/tools?query=a%2Fb%20%E4%B8%AD&audience=user"], ["/modules/original%2Fid/register", { method: "POST", body: { hash: "a".repeat(64) } }]]);
   const failing = systemCall({ web: async () => { throw new Error("需先处置活动会话"); }, tool: async () => ({}) });
   await expect(failing("$web.module-remove", { id: "web" })).rejects.toThrow("活动会话");
   await expect(call("$web.install", {})).rejects.toThrow("未知系统操作");

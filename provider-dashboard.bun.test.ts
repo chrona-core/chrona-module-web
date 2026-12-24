@@ -14,16 +14,16 @@ function fixture(options: { deferModels?: boolean; failEnvironment?: boolean; fa
   const view = providerDashboard(async (target, args, callOptions) => {
     if (target === "agent.providers") return { items: options.noHosts ? [] : args?.cursor ? remoteRegistrations : registered.slice(0, 1), nextCursor: !options.noHosts && !args?.cursor ? "next" : null };
     if (target === "modules.list") return { items: ["pi", "chat", "remote"].map(name => ({ id: `${name}-id`, name, status: "active", activeHash: `${name}-hash` })) };
+    if (target === "modules.compatibility") {
+      expect(args).toEqual({ settingsModuleId: "chat-id" });
+      return { generation: { base: { baseline: "active", revision: "source" }, values: { defaultProvider: "remote-gpu-pi" } } };
+    }
     if (target === "modules.tools") {
       const toolName = (args?.target as { tool?: string } | undefined)?.tool;
       return { admission: { visibility: ["owner"], readOnly: toolName !== "settings" } };
     }
     if (typeof target !== "string") {
       expect(callOptions?.expectedTarget).toEqual({ moduleId: target.moduleId, hash: `${target.moduleId.split("-")[0]}-hash` });
-      if (target.tool === "settings") {
-        expect(args).toEqual({ action: "read" });
-        return { version: 1, sections: [], values: { defaultProvider: "remote-gpu-pi" } };
-      }
       if (target.tool === "hosts" && options.failHosts) throw new Error("Host list unavailable");
       if (target.tool === "hosts") return options.noHosts || options.removedHosts || options.emptyConfig ? [] : [
         { slug: "gpu", name: "GPU", endpoint: "http://gpu.test", enabled: true, tokenConfigured: true, token: "must-not-be-returned" },
@@ -60,7 +60,7 @@ test('[WEB-019] deferred dashboard skips model calls and checks the registration
 test("groups registered and configured providers without exposing credentials", async () => {
   const { calls, view } = fixture();
   const data = await view;
-  expect(data).toMatchObject({ preferred: "remote-gpu-pi", chatModule: { id: "chat-id", name: "chat" }, remoteModule: { id: "remote-id", name: "remote" } });
+  expect(data).toMatchObject({ preferred: "remote-gpu-pi", chatModule: { id: "chat-id", name: "chat", base: { baseline: "active", revision: "source" } }, remoteModule: { id: "remote-id", name: "remote" } });
   expect(data.items.map(item => item.id)).toEqual(registered.map(item => item.id));
   expect(data.hosts.map(host => host.key)).toEqual(["local:local", "remote:dev_box", "remote:gpu", "remote:staging"]);
   const [local, dev, gpu, staging] = data.hosts;

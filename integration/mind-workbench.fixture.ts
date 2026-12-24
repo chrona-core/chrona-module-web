@@ -69,8 +69,8 @@ export async function startMindWorkbench(page: Page) {
       writeFile(join(provider, "chrona-material.json"), JSON.stringify({ schema: 1, source: ["index.ts", "module.json"],
         artifacts: [], build: { commands: [], toolchain: "Bun", target: "host" } })),
     ]);
-    await instance.prepareReleases({ chat: resolve(import.meta.dir, "../../chrona-module-chat"),
-      mind: resolve(import.meta.dir, "../../chrona-module-mind"), [providerModule]: provider });
+    await instance.prepareReleases({ chat: resolve(import.meta.dir, "../../release/chat"),
+      mind: resolve(import.meta.dir, "../../release/mind"), [providerModule]: provider });
     const bootstrap = await launch();
     const stopped = await bootstrap.stop();
     expect(stopped.code, stopped.stderr).toBe(0);

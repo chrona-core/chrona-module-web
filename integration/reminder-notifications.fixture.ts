@@ -1,7 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
-import { copyFile, mkdir, readFile, rename, symlink, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { mkdir, rename, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { moduleInstallResultSchema } from "../../Chrona/packages/contracts/src/steward/module-lifecycle";
 import { createInitialInstallationInstance } from "./initial-installation.fixture";
 
@@ -10,8 +9,7 @@ export const reminderPage = "reminders";
 export const lostTitle = "Reminder with a lost reply";
 
 function applicationRoot(name: string) {
-  const sibling = resolve(import.meta.dir, `../../chrona-module-${name}`);
-  return existsSync(join(sibling, "module.json")) ? sibling : join(sibling, `chrona-module-${name}`);
+  return resolve(import.meta.dir, "../../release", name);
 }
 
 async function install(instance: Awaited<ReturnType<typeof createInitialInstallationInstance>>, name: string) {
@@ -56,21 +54,7 @@ export async function createReminderNotificationsInstance() {
       const remind = applicationRoot("remind");
       const channel = join(instance.root, channelName);
       await writeChannelMaterial(channel, remind, receiver.url.href);
-      // A split checkout can put the locked Remind dependencies in a separate local directory.
-      const remindDependencies = process.env.CHRONA_TEST_REMIND_NODE_MODULES;
-      let remindRelease = remind;
-      if (remindDependencies) {
-        remindRelease = join(instance.root, "remind-release");
-        await mkdir(remindRelease);
-        const material = await Bun.file(join(remind, "chrona-material.json")).json() as { source: string[]; artifacts: { path: string }[] };
-        await Promise.all(["chrona-material.json", ...material.source, ...material.artifacts.map(artifact => artifact.path)].map(async path => {
-          const target = join(remindRelease, path);
-          await mkdir(dirname(target), { recursive: true });
-          await copyFile(join(remind, path), target);
-        }));
-        await symlink(resolve(remindDependencies), join(remindRelease, "node_modules"), "dir");
-      }
-      await instance.prepareReleases({ notify, remind: remindRelease, [channelName]: channel });
+      await instance.prepareReleases({ notify, remind, [channelName]: channel });
       await advanceClock(Date.now());
       await installClock(instance.root, clock);
       const web = await install(instance, "web");
@@ -111,12 +95,12 @@ if (process.env.CHRONA_MODULE_NAME === "notify") {
 `);
   const launcher = join(root, "bin", "bun");
   const quote = (path: string) => "'" + path.replaceAll("'", "'\\''") + "'";
-  const script = (await readFile(launcher, "utf8")).replace("#!/bin/sh\n", `#!/bin/sh
+  await writeFile(launcher, `#!/bin/sh
 case "$CHRONA_MODULE_NAME" in
   notify|remind) exec ${quote(process.execPath)} --preload ${quote(preload)} "$@" ;;
 esac
-`);
-  await writeFile(launcher, script);
+exec ${quote(process.execPath)} "$@"
+`, { mode: 0o700 });
 }
 
 async function writeChannelMaterial(directory: string, remind: string, receiverUrl: string) {

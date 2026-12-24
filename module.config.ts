@@ -1,4 +1,4 @@
-{
+export const moduleConfig = {
   "manifestVersion": 1,
   "version": "0.1.0",
   "provides": {
@@ -20,7 +20,9 @@
   ],
   "effects": [],
   "admin": true,
-  "uses": ["*"],
+  "uses": [
+    "*"
+  ],
   "tools": [
     {
       "name": "publish",
@@ -110,8 +112,12 @@
               "additionalProperties": true
             }
           },
-          "scheduleAvailable": { "type": "boolean" },
-          "notificationsAvailable": { "type": "boolean" },
+          "scheduleAvailable": {
+            "type": "boolean"
+          },
+          "notificationsAvailable": {
+            "type": "boolean"
+          },
           "upcoming": {
             "type": "array",
             "items": {
@@ -258,23 +264,84 @@
       "name": "remote-entry",
       "contract": "access",
       "description": "Open or close the password-protected loopback Web entry for Device Access.",
-      "visibility": ["modules"],
+      "visibility": [
+        "modules"
+      ],
       "agentTool": false,
       "agentCallable": false,
       "idempotent": true,
-      "parameters": {"type":"object","properties":{"origin":{"type":["string","null"]},"cloudflare":{"type":"boolean"}},"required":["origin"]},
-      "output": {"type":"object","properties":{"port":{"type":["number","null"]}},"required":["port"],"additionalProperties":false}
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cloudflare": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "origin"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "port": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "port"
+        ],
+        "additionalProperties": false
+      }
     },
     {
       "name": "cloudflare-entry",
       "contract": "access",
       "description": "Open or close the loopback Web entry for Device Access Cloudflare configuration without recording the origin input.",
-      "visibility": ["modules"],
+      "visibility": [
+        "modules"
+      ],
       "agentCallable": false,
       "idempotent": true,
       "retainInput": false,
-      "parameters": {"type":"object","properties":{"origin":{"type":["string","null"]}},"required":["origin"]},
-      "output": {"type":"object","properties":{"port":{"type":["number","null"]}},"required":["port"],"additionalProperties":false}
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "origin"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "port": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "port"
+        ],
+        "additionalProperties": false
+      }
     },
     {
       "name": "page-set",
@@ -335,8 +402,14 @@
           },
           "transfer": {
             "type": "object",
-            "properties": { "tool": { "type": "string" } },
-            "required": ["tool"],
+            "properties": {
+              "tool": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tool"
+            ],
             "additionalProperties": false,
             "description": "Own module-only tool issuing an authenticated file transfer grant for {action, ref, name?, mime?}."
           },
@@ -349,21 +422,135 @@
           },
           "surface": {
             "type": "string",
-            "enum": ["page", "modal", "inline"],
+            "enum": [
+              "page",
+              "modal",
+              "inline"
+            ],
             "description": "Defaults to page. Use page for apps.tab. Modal surfaces open separately. Inline surfaces render in a matching host slot."
           },
           "match": {
             "description": "apps.tab contributes a page tab at /apps?tab=<module>/<id> and requires surface page or omission.",
             "anyOf": [
-              { "type": "object", "properties": {
-                "slot": {"type":"string","enum":["files.open"]},
-                "extensions": {"type":"array","items":{"type":"string"}},
-                "modes": {"type":"array","items":{"type":"string","enum":["preview","edit"]}}
-              }, "required":["slot","extensions","modes"],"additionalProperties":false },
-              { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.markdown-code"] }, "language": { "type": "string" } }, "required": ["slot", "language"], "additionalProperties": false },
-              { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.tool-result"] }, "tool": { "type": "string" } }, "required": ["slot", "tool"], "additionalProperties": false },
-              { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.commands"] }, "command": { "type": "string", "description": "2-41 lowercase letters, digits or hyphens, beginning with a letter" }, "conversationAction": { "type": "boolean" } }, "required": ["slot", "command"], "additionalProperties": false },
-              { "type": "object", "properties": { "slot": { "type": "string", "enum": ["chat.conversation-actions", "chat.file-preview", "chat.markdown-table", "chat.composer-footer", "chat.turn-footer", "chat.model-output-footer", "chat.floating-actions", "workspace.sidebar", "files.workspace", "apps.tab", "apps.home"] } }, "required": ["slot"], "additionalProperties": false }
+              {
+                "type": "object",
+                "properties": {
+                  "slot": {
+                    "type": "string",
+                    "enum": [
+                      "files.open"
+                    ]
+                  },
+                  "extensions": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "modes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "preview",
+                        "edit"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "slot",
+                  "extensions",
+                  "modes"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "slot": {
+                    "type": "string",
+                    "enum": [
+                      "chat.markdown-code"
+                    ]
+                  },
+                  "language": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "slot",
+                  "language"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "slot": {
+                    "type": "string",
+                    "enum": [
+                      "chat.tool-result"
+                    ]
+                  },
+                  "tool": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "slot",
+                  "tool"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "slot": {
+                    "type": "string",
+                    "enum": [
+                      "chat.commands"
+                    ]
+                  },
+                  "command": {
+                    "type": "string",
+                    "description": "2-41 lowercase letters, digits or hyphens, beginning with a letter"
+                  },
+                  "conversationAction": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "slot",
+                  "command"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "slot": {
+                    "type": "string",
+                    "enum": [
+                      "chat.conversation-actions",
+                      "chat.file-preview",
+                      "chat.markdown-table",
+                      "chat.composer-footer",
+                      "chat.turn-footer",
+                      "chat.model-output-footer",
+                      "chat.floating-actions",
+                      "workspace.sidebar",
+                      "files.workspace",
+                      "apps.tab",
+                      "apps.home"
+                    ]
+                  }
+                },
+                "required": [
+                  "slot"
+                ],
+                "additionalProperties": false
+              }
             ]
           },
           "vendorCss": {
@@ -397,12 +584,26 @@
             "properties": {
               "en": {
                 "type": "object",
-                "properties": { "title": { "type": "string" }, "description": { "type": "string" } },
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  }
+                },
                 "additionalProperties": false
               },
               "zh-CN": {
                 "type": "object",
-                "properties": { "title": { "type": "string" }, "description": { "type": "string" } },
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  }
+                },
                 "additionalProperties": false
               }
             },
@@ -533,15 +734,28 @@
           "sdk": {
             "type": "object",
             "properties": {
-              "buildPageJs": { "type": "string" },
-              "buildPageDts": { "type": "string" },
-              "webUiDts": { "type": "string" },
+              "buildPageJs": {
+                "type": "string"
+              },
+              "buildPageDts": {
+                "type": "string"
+              },
+              "webUiDts": {
+                "type": "string"
+              },
               "runtimeImports": {
                 "type": "object",
-                "additionalProperties": { "type": "string" }
+                "additionalProperties": {
+                  "type": "string"
+                }
               }
             },
-            "required": ["buildPageJs", "buildPageDts", "webUiDts", "runtimeImports"],
+            "required": [
+              "buildPageJs",
+              "buildPageDts",
+              "webUiDts",
+              "runtimeImports"
+            ],
             "additionalProperties": false
           }
         },
@@ -576,5 +790,15 @@
   },
   "tests": [
     "test.ts"
-  ]
-}
+  ],
+  "metadata": {
+    "schema": 1,
+    "title": "Web",
+    "titleZh": "网页界面",
+    "description": "在浏览器中访问 Chrona 应用、设置和活动。",
+    "descriptionEn": "Open the Chrona browser interface for apps, settings, and activity.",
+    "category": "Core",
+    "categoryZh": "核心组件",
+    "icon": "globe"
+  }
+};

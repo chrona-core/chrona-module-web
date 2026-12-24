@@ -15,7 +15,7 @@ const project = "E02 sample project";
 const draft = "Draft saved while the first answer is pending";
 
 
-test('[CHAT-050] acknowledged send shows a waiting indicator until first output', async ({ page }, testInfo) => {
+test('[CHAT-050] [WEB-023] [WEB-037] acknowledged send shows a waiting indicator until first output', async ({ page }, testInfo) => {
   await using instance = await createChatRecoveryInstance({ stream: true });
   await openFreshChat(page, instance.origin);
   const waiting = thread(page).getByRole('status').filter({ hasText: 'Preparing a reply…' });
@@ -32,6 +32,7 @@ test('[CHAT-050] acknowledged send shows a waiting indicator until first output'
   } finally { instance.provider.stream.finishStream.resolve(); }
   await expect(thread(page).getByText(siblingText)).toBeVisible();
   await expect(waiting).toHaveCount(0);
+  expect(await instance.pageInvocationCount()).toBe(0);
 });
 
 for (const target of ["chat.create", "chat.execute"]) {
@@ -1544,6 +1545,57 @@ test("[JOURNEY-005] [WEB-040] Today opens real approvals, diagnostics, notificat
   await expect(currentChat()).toBeVisible();
   await expect(page.getByText(/Notifications.*unavailable/i)).toBeVisible();
   await expect(page.getByRole("alert").filter({ hasText: /Chat service unavailable/i })).toBeVisible();
+});
+
+test("[WEB-077] stopped transfer keeps messages, attachment bytes and Files without replaying login or work", async ({ page }) => {
+  test.setTimeout(100_000);
+  await using source = await createChatRecoveryInstance();
+  await openFreshChat(page, source.origin);
+  const bytes = Buffer.from(picture.base64, "base64");
+  await page.locator('.chat-composer input[type="file"]').setInputFiles({ name: picture.name, mimeType: picture.mime, buffer: bytes });
+  await expect(page.locator(".chat-draft-files").getByRole("button", { name: picture.name, exact: true })).toBeVisible();
+  await composer(page).fill(siblingPrompt);
+  await button(page, "Send").click();
+  await expect(thread(page).getByText(siblingText, { exact: true })).toBeVisible({ timeout: 15000 });
+  const conversation = new URL(page.url()).searchParams.get("conversation");
+  expect(conversation).toBeTruthy();
+  const file = "reports/迁移测试.txt";
+  expect(await source.document(file, "before transfer")).toMatchObject({ ok: true });
+  const backup = join(source.dataDir, "transfer.db");
+  await page.goto("about:blank");
+  await source.exportStopped(backup);
+  await using target = await createChatRecoveryInstance({ restore: backup });
+  const api = target.origin + "/api/web";
+  expect((await page.request.get(api + "/pages/chat/main")).status()).toBe(401);
+  await readJson(await page.request.post(api + "/auth/setup", { headers: { Authorization: "Bearer " + setupKey }, data: { password } }));
+  await page.context().clearCookies();
+  await readJson(await page.request.post(api + "/auth/login", { data: { password } }));
+  await expect.poll(async () => (await page.request.get(api + "/pages/chat/main")).status()).toBe(200);
+  const current = await readJson<{ generation: { last: { observations: { name: string }[] } } }>(await page.request.get(api + "/generations/current"));
+  expect(current.generation.last.observations.map(item => item.name)).toEqual(expect.arrayContaining(["web", "chat", "files"]));
+  const { revision } = await readJson<{ revision: string }>(await page.request.get(api + "/pages/chat/main"));
+  const data = { target: "chat.read", args: { id: conversation }, page: { module: "chat", id: "main", revision } };
+  const read = await readJson<{ json: string }>(await page.request.post(api + "/call", { data }));
+  const saved = JSON.parse(read.json) as Conversation;
+  expect(saved.messages[0]).toMatchObject({ text: siblingPrompt, attachments: [{ name: picture.name }] });
+  const ref = "chat/" + conversation + "/" + saved.messages[0]!.attachments![0]!.id;
+  const download = await page.request.get(api + "/pages/chat/main/file?" + new URLSearchParams({ ref, revision }));
+  expect(download.ok()).toBe(true);
+  expect(await download.body()).toEqual(bytes);
+  await page.goto(target.origin + "/p/chat/main?conversation=" + conversation);
+  await expect(thread(page).getByText(siblingText, { exact: true })).toHaveCount(1);
+  expect(await target.document(file)).toMatchObject({ content: "before transfer" });
+  expect(await target.document(file, "after transfer")).toMatchObject({ ok: true });
+  expect(await target.document(file)).toMatchObject({ content: "after transfer" });
+  expect(target.provider.starts).toHaveLength(0);
+  await page.goto(target.origin + "/p/chat/main?new=1");
+  await chooseModel(page);
+  await composer(page).fill(siblingPrompt);
+  await button(page, "Send").click();
+  await expect(thread(page).getByText(siblingText, { exact: true })).toBeVisible({ timeout: 15000 });
+  expect(target.provider.starts).toHaveLength(1);
+  await page.goto("about:blank");
+  await target.stopDrained();
 });
 
 test("[WEB-025] [WEB-033] Web keeps a registered file transfer private while serving authenticated files and owner tools", async ({ page }) => {

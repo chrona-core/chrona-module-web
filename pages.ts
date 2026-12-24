@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parse } from "es-module-lexer/js";
 import { z } from "zod";
-import { inlineReact, pageCustomCssLimit, pageJavascriptLimit, runtimeImports } from "./runtime-map";
+import { importedNames, inlineReact, pageCustomCssLimit, pageJavascriptLimit, runtimeImports } from "./runtime-map";
 import { additiveInlineSlots, type PageMatch } from "./extension-slots";
 import { isDeepStrictEqual } from "node:util";
 import { createPageResources, pageResources, vendorBundle, vendorJavascriptFile } from "./page-resources";
@@ -47,8 +47,10 @@ const pageRecord = storedPage.omit({ javascript: true, css: true, vendorCss: tru
 type PageRecord = z.infer<typeof pageRecord>;
 type Definition = z.infer<typeof pageDefinition>;
 type Args = Record<string, unknown>;
-const fail = (message: string, code = "invalid") => Object.assign(new Error(message), { code });
-const stale = () => fail("页面或工具已变化，请重新打开页面", "conflict");
+export class PageRejection extends Error {
+  constructor(message: string, readonly code = "invalid") { super(message); }
+}
+const stale = () => new PageRejection("页面或工具已变化，请重新打开页面", "conflict");
 function contractShape(value: unknown, schema = true, properties = false): unknown {
   if (Array.isArray(value)) return value.map(item => contractShape(item, schema));
   if (!value || typeof value !== "object") return value;
@@ -67,16 +69,6 @@ async function readRuntimeExports(root: string): Promise<RuntimeExports> {
     const [, exports] = parse(await readFile(join(root, path), "utf8"));
     return [specifier, new Set(exports.map(item => item.n))] as const;
   })));
-}
-
-function importedNames(clause: string) {
-  const tokens = clause.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n\r]*/g, " ").trim();
-  const named = tokens.match(/\{([^}]*)\}/)?.[1]?.split(",").flatMap(binding => {
-    const name = binding.trim().split(/\s+/)[0];
-    return name ? [name] : [];
-  }) ?? [];
-  if (/^import\s*[^\s{*]/.test(tokens)) named.unshift("default");
-  return named;
 }
 
 /** Validate executable source without evaluating app code in the server. */
@@ -117,22 +109,22 @@ export function pageToolNames(page: Pick<Page, "tools" | "content" | "transfer">
   return [...new Set([...page.tools, ...(page.content ? [page.content.tool] : []), ...(page.transfer ? [page.transfer.tool] : [])])];
 }
 function owner(caller: Caller | undefined, modules: ModuleState[]) {
-  if (caller?.kind !== "module" || !caller.module || !caller.moduleId || !caller.hash) throw fail("只有身份和版本完整的应用可以登记页面", "forbidden");
+  if (caller?.kind !== "module" || !caller.module || !caller.moduleId || !caller.hash) throw new PageRejection("只有身份和版本完整的应用可以登记页面", "forbidden");
   if (!modules.some(item => item.id === caller.moduleId && item.name === caller.module && item.status === "active" && item.activeHash === caller.hash)) throw stale();
   return { module: caller.module, moduleId: caller.moduleId, hash: caller.hash };
 }
 function toolContracts(page: Pick<PageRecord, "moduleId" | "tools" | "content" | "transfer">, tools: Map<string, PageTool>) {
   return Object.fromEntries(pageToolNames(page).map(name => {
     const tool = tools.get(name);
-    if (!tool || tool.moduleId !== page.moduleId) throw fail(`应用没有可供 Web 调用的工具 ${name}`, "conflict");
+    if (!tool || tool.moduleId !== page.moduleId) throw new PageRejection(`应用没有可供 Web 调用的工具 ${name}`, "conflict");
     const transfer = page.transfer?.tool === name;
     if (transfer ? tool.visibility?.length !== 1 || tool.visibility[0] !== "modules" || tool.agentCallable !== false
-      : !tool.visibility?.includes("owner")) throw fail(`应用没有可供 Web 调用的工具 ${name}`, "conflict");
+      : !tool.visibility?.includes("owner")) throw new PageRejection(`应用没有可供 Web 调用的工具 ${name}`, "conflict");
     const ref = tool.inputSchema.properties?.ref;
-    if (page.content?.tool === name && (!ref || typeof ref !== "object" || !("type" in ref) || ref.type !== "string" || tool.inputSchema.required?.some(key => key !== "ref"))) throw fail(`内容工具 ${name} 必须接受 {ref}，不能要求其他参数`, "conflict");
+    if (page.content?.tool === name && (!ref || typeof ref !== "object" || !("type" in ref) || ref.type !== "string" || tool.inputSchema.required?.some(key => key !== "ref"))) throw new PageRejection(`内容工具 ${name} 必须接受 {ref}，不能要求其他参数`, "conflict");
     if (transfer && (!ref || typeof ref !== "object" || !("type" in ref) || ref.type !== "string" || !tool.inputSchema.properties?.action ||
       tool.inputSchema.required?.some(key => key !== "ref" && key !== "action") || page.tools.includes(name) || page.content?.tool === name)) {
-      throw fail(`File transfer tool ${name} must accept {action, ref} and be separate from browser-callable tools`, "conflict");
+      throw new PageRejection(`File transfer tool ${name} must accept {action, ref} and be separate from browser-callable tools`, "conflict");
     }
     return [name, fingerprint(tool.inputSchema)];
   }));
@@ -202,12 +194,12 @@ export function createPages(deps: Deps) {
     const identity = owner(caller, await modules());
     const exports = deps.moduleDir ? await (runtime ??= readRuntimeExports(deps.moduleDir).catch(error => { runtime = undefined; throw error; })) : undefined;
     const errors = pageErrors(args, exports);
-    if (errors.length) throw fail(errors.join("；"));
+    if (errors.length) throw new PageRejection(errors.join("；"));
     const definition: Definition = pageDefinition.parse(args), current = await deps.tools(identity.module);
     const contracts = toolContracts({ ...definition, ...identity }, current);
     const all = await load(), others = all.filter(page => !(page.moduleId === identity.moduleId && page.hash === identity.hash && page.id === definition.id));
     const sameVersion = others.filter(page => page.moduleId === identity.moduleId && page.hash === identity.hash);
-    if (sameVersion.length >= 20) throw fail("每个应用版本最多 20 个页面");
+    if (sameVersion.length >= 20) throw new PageRejection("每个应用版本最多 20 个页面");
     const { javascript, css, vendorCss, vendorJavascript, ...metadata } = definition;
     const existing = all.find(page => page.moduleId === identity.moduleId && page.hash === identity.hash && page.id === definition.id);
     const next = { ...metadata, ...identity, contracts,
@@ -245,7 +237,7 @@ export function createPages(deps: Deps) {
         return { removed: next.length !== all.length };
       }
       if (name === "pages") return { items: (await load()).filter(own).map(({ id, title, description, icon, updatedAt }) => ({ id, title, description, icon, updatedAt })) };
-      throw fail(`Unknown tool ${name}`, "not_found");
+      throw new PageRejection(`Unknown tool ${name}`, "not_found");
     }); },
     missing(app: ModuleState, ids: string[]) { return read(async () => {
       const registered = await load();
@@ -294,8 +286,8 @@ export function createPages(deps: Deps) {
 export async function describeCatalog(options: { sdk?: boolean; moduleDir?: string } = {}) {
   const base = { runtime: "react", components: ["PageShell", "PageHeader", "FilterBar", "PageGrid", "SectionPanel", "SectionCard", "StatusBanner", "ItemRow", "RowActionMenu", "BoundedList", "SettingsForm", "SettingRow", "StickyFormBar", "SplitWorkspace", "DecisionCard", "DataTable", "StatCard", "SettingsSection", "FieldGroup", "Button", "Input", "Textarea", "Select", "FilterablePicker", "Dialog", "AlertDialog", "Sheet", "Tabs", "Badge", "Markdown", "ScrollArea", "ScrollList", "useSelectionMotion", "FileTypeIcon", "CheckControl", "Disclosure", "Progress", "ContextMeter", "InputGroup", "InputGroupAddon", "InputGroupButton", "InputGroupTextarea", "Attachment", "AttachmentGroup", "Trace", "CodeBlock", "Questionnaire", "ConversationKit"], rules: [
     "Compose slot components first (PageHeader + FilterBar + SectionPanel + ItemRow / BoundedList / SettingsForm / SplitWorkspace) and add module-scoped layout CSS as needed. Custom CSS in buildChronaPage is capped at 64 KiB. Prefer semantic color tokens for themed elements. Shared overlays inherit the module container.",
-    "Import { buildChronaPage } from \"@chrona/web-ui/build-page\" in build.ts to bundle a default React component wrapped with defineChronaPage. Import UI and data hooks from \"@chrona/web-ui\". The browser import map supplies React, React DOM, Query and icons.",
-    "author.template variant:page supplies complete locked sources and workspace shims (.chrona/, bunfig.toml, tsconfig.json) and writes dist/page.js and optional dist/page.css with bun run build.",
+    "Declare a page step in build.config.ts with the target SDK digest, inputs and outputs. Export a default React component wrapped with defineChronaPage. Import UI and hooks from \"@chrona/web-ui\".",
+    "Use author.template with variant page, then chrona package prepare and chrona package build with the selected Web SDK.",
     "Keep list rows compact (ItemRow: max 1 inline primary button + RowActionMenu ⋯ for secondary/destructive actions), cap feeds with BoundedList, and collapse healthy/empty states to a single-line StatusBanner.",
     "Declare register: true and call web.page-set from on('register', ...). Repeat identical registrations safely. Keep initialization and business writes in separate handlers.",
     "Register page-set {id,title,description?,localizations?,icon?,layout,surface?,match?,javascript,css?,vendorCss?,vendorJavascript?,props?,tools?,content?,transfer?} from the active version. Set localizations.en and localizations.zh-CN with optional title and description overrides for launchers. Use the module settings tool for management settings, and verify both themes, both languages, and 1440×900, 1024×768 and 390×844 viewports.",

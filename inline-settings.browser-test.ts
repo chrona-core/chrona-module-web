@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { expect, test } from "./browser-test.fixture";
 
-test("module settings retain drafts and send credentials only to the secrets endpoint", async ({ page }) => {
+test("[WEB-082] module settings retain drafts and send credentials only to the secrets endpoint", async ({ page }) => {
   const bundle = await Bun.build({ entrypoints: [join(import.meta.dir, "src/settings-inline.browser-test.tsx")], target: "browser", minify: true, define: { "process.env.NODE_ENV": '"production"' } });
   expect(bundle.success).toBe(true);
   const script = await bundle.outputs[0]!.text();

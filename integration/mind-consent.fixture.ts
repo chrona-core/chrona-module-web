@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { moduleInstallResultSchema } from "../../Chrona/packages/contracts/src/steward/module-lifecycle";
 import { testProviderManifest } from "../../Chrona/packages/kernel/src/__testing__/test-provider-process";
@@ -100,16 +100,20 @@ on("tool", async event => {
 });
 `,
       });
-      await instance.prepareReleases({ chat: resolve(import.meta.dir, "../../chrona-module-chat"),
-        mind: resolve(import.meta.dir, "../../chrona-module-mind"), [providerName]: provider, notify });
-      // Register exact Chat observation reads for this browser fixture only.
-      const chatEntry = join(instance.root, "external", "chat", "index.ts");
-      const chatSource = await readFile(chatEntry, "utf8");
-      const register = /( await chrona.call\(\{moduleId,tool:'page-set'\},[\s\S]*?\}\);\n)/;
-      assert(register.test(chatSource), "Chat main page registration is required for the observation fixture");
-      await writeFile(chatEntry, chatSource.replace(register, `$1
- await chrona.call({moduleId,tool:'page-set'},{id:'observation-test',title:'Observation Test',javascript:'export default function Page() { return null; }',tools:['observations','snapshot']});
-`));
+      await instance.prepareReleases({ chat: resolve(import.meta.dir, "../../release/chat"),
+        mind: resolve(import.meta.dir, "../../release/mind"), [providerName]: provider, notify });
+      // Expose the two owner reads only on this fixture's copy of the Chat page.
+      const chat = join(instance.root, "external", "chat");
+      const entryPath = join(chat, "index.ts"), record = join(chat, "chrona-material.json");
+      const source = await readFile(entryPath, "utf8");
+      const modified = source.replace('"observation-scope"]', '"observation-scope", "observations", "snapshot"]');
+      assert.notEqual(modified, source);
+      const materialRecord = await Bun.file(record).json();
+      materialRecord.artifacts.find((file: { path: string }) => file.path === "index.ts").sha256 = new Bun.CryptoHasher("sha256").update(modified).digest("hex");
+      await rm(entryPath);
+      await rm(record);
+      await writeFile(entryPath, modified);
+      await writeFile(record, JSON.stringify(materialRecord));
       await writeFile(clock, "0");
       const preload = join(instance.root, "mind-clock.ts");
       await writeFile(preload, `import { readFileSync } from "node:fs";
@@ -121,10 +125,10 @@ globalThis.setInterval = (callback, delay, ...args) => interval(callback, delay 
 `);
       const launcher = join(instance.root, "bin", "bun");
       const quote = (path: string) => "'" + path.replaceAll("'", "'\\''") + "'";
-      const script = (await readFile(launcher, "utf8")).replace("#!/bin/sh\n", `#!/bin/sh
+      await writeFile(launcher, `#!/bin/sh
 if [ "$CHRONA_MODULE_NAME" = mind ]; then exec ${quote(process.execPath)} --preload ${quote(preload)} "$@"; fi
-`);
-      await writeFile(launcher, script);
+exec ${quote(process.execPath)} "$@"
+`, { mode: 0o700 });
     },
     async install() {
       const installed = new Map<string, { id: string; hash: string }>();

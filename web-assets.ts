@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { lstat, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { importMap, runtimeImports } from "./runtime-map";
 
@@ -9,7 +10,22 @@ const bootScriptHash = createHash("sha256").update(bootScript).digest("base64");
 const headers = { "cache-control": "no-cache", "x-content-type-options": "nosniff", "referrer-policy": "same-origin",
   "content-security-policy": `default-src 'self'; script-src 'self' blob: 'sha256-${importMapHash}' 'sha256-${bootScriptHash}'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; frame-src blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'` };
 
-export function webAssets(root: string) {
+type PreviousChunks = { hash: string; digests: Record<string, string> };
+async function previousChunk(root: string, previous: PreviousChunks | undefined, name: string) {
+  if (!previous || !/^[a-f0-9]{64}$/.test(previous.hash)) return;
+  const digest = previous.digests[name];
+  if (!digest) return;
+  const path = join(root, "..", previous.hash, name);
+  try {
+    const info = await lstat(path);
+    if (!info.isFile() || info.size > 16 * 1024 * 1024 || await realpath(path) !== path) return;
+    const bytes = await Bun.file(path).bytes();
+    if (createHash("sha256").update(bytes).digest("hex") === digest) return bytes;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.error(JSON.stringify({ component: "web", event: "chunk_read_failed" }));
+  }
+}
+export function webAssets(root: string, previous?: PreviousChunks) {
   const tags = new Map<string, string>();
   return async (request: Request) => {
     const path = new URL(request.url).pathname;
@@ -18,8 +34,9 @@ export function webAssets(root: string) {
     const style = path === "/style.css";
     const name = script || style ? path.slice(1) : "index.html";
     const file = Bun.file(join(root, name));
-    if (!(await file.exists())) return new Response("Not found", { status: 404 });
-    const body = name === "index.html" ? (await file.text()).replace("<!--CHRONA_IMPORT_MAP-->", `<script type="importmap">${importMap}</script>`) : file;
+    const asset = await file.exists() ? file : chunk && await previousChunk(root, previous, name);
+    if (!asset) return new Response("Not found", { status: 404 });
+    const body = name === "index.html" ? (await file.text()).replace("<!--CHRONA_IMPORT_MAP-->", `<script type="importmap">${importMap}</script>`) : asset;
     const mime = script ? "text/javascript" : style ? "text/css" : "text/html";
     const output = new Headers({ ...headers, "content-type": `${mime}; charset=utf-8` });
     if (script || style) {

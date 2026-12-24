@@ -74,10 +74,9 @@ export async function providerDashboard(call: Call, deferModels = false): Promis
   ]);
   const optionalCall = (entry: NonNullable<typeof chat>, args: Record<string, unknown> = {}) => bounded(call(entry.target, args, { expectedTarget: entry.pin, timeoutMs: 5000 }), 5000);
   const configured = remote ? optionalCall(remote).then(value => remoteHosts.parse(value)).catch(() => null) : Promise.resolve(null);
-  const preference = chat ? optionalCall(chat, { action: "read" }).then(value => {
-    const raw = z.object({ values: z.object({ defaultProvider: z.string().nullable().optional() }) }).parse(value).values.defaultProvider;
-    return raw ? raw : null;
-  }).catch(() => null) : Promise.resolve(null);
+  const preference = chat ? list("modules.compatibility", { settingsModuleId: chat.link.id }).then(value =>
+    z.object({ generation: z.object({ base: z.object({ baseline: z.string(), revision: z.string() }),
+      values: z.object({ defaultProvider: z.string() }) }).nullable() }).parse(value).generation) : null;
   const probes = Promise.all(providers.map(async provider => {
     const [env, catalog] = await Promise.all([
       provider.available && supports(provider, "environment") ? inspect(call, provider.id, "environment").then(value => ({ data: environment.parse(value) })).catch(error => ({ error: reason(error) })) : undefined,
@@ -126,7 +125,7 @@ export async function providerDashboard(call: Call, deferModels = false): Promis
       else if (!record.tokenConfigured) Object.assign(driver, { statusState: "missing_credentials", available: false, statusReason: "请在远端主机设置中录入 Token" });
     }
   }
-  return { preferred, chatModule: chat?.link ?? null, remoteModule: remote?.link ?? null,
+  return { preferred: preferred?.values.defaultProvider || null, chatModule: chat && preferred ? { ...chat.link, base: preferred.base } : null, remoteModule: remote?.link ?? null,
     items,
     hosts: [...hosts.values()].sort((a, b) => Number(b.key === "local:local") - Number(a.key === "local:local") || a.hostName.localeCompare(b.hostName)) };
 }

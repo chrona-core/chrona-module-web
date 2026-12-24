@@ -4,7 +4,7 @@
 
 ## 构建与登记
 
-从 `@chrona/web-ui` 导入组件，默认导出 React 组件或 `defineChronaPage(Component)`。使用 `@chrona/web-ui/build-page` 的 `buildChronaPage({ entry, module, css })` 生成 `javascript` 和可选 `css`，保留共享运行时的 ESM 导入。模块自写浏览器端 JS 的构建产物上限为 256 KiB。自写 CSS 上限为 64 KiB，主题色优先使用语义变量。
+从 `@chrona/web-ui` 导入组件，默认导出 React 组件或 `defineChronaPage(Component)`。在 `build.config.ts` 声明 `page` 步骤、输入、输出及目标 Web SDK 摘要，标准构建调用 `buildChronaPage` 生成 `javascript` 和可选 `css`，保留共享运行时的 ESM 导入。模块自写浏览器端 JS 的构建产物上限为 256 KiB。自写 CSS 上限为 64 KiB，主题色优先使用语义变量。
 
 需要分开交付 npm 依赖时，在 `package.json` 的 `chronaPageVendorJavascript` 中按导入路径列出所需导出，例如 `{ "some-package": ["default", "namedExport"] }`，可用 `["*"]` 导出模块的全部命名导出。直接依赖须由 `bun.lock` 锁定。构建时将包根目录传入 `vendorRoot`，把返回的 `vendorJavascript` 保存为 `dist/` 下对应的文件，并在 `page-set` 同时传入这些文件的内容。使用动态 `import()` 时，浏览器在执行导入后再请求对应依赖文件。依赖样式可通过 `vendorStyles` 构建，随 `vendorCss` 注册，并以 `chronaPageVendorStyles` 记录对应的包入口供 Author 校验。
 
@@ -12,7 +12,7 @@
 
 在清单声明 `register: true`，用 `registrationKeys: { "web.page-set": ["main"] }` 列出必须存在的页面 ID，在可重复执行的 `register` 处理器中调用 `web.page-set`，声明 `id`、`title`、`layout: "document" | "workspace"`、所用的应用 `tools` 及构建结果。可附 `description`、`icon`、JSON `props` 和 `content: { tool }`。用可选的 `localizations: { en: { title, description }, "zh-CN": { title, description } }` 提供入口文案。Web 按当前语言逐字段选择，缺少的字段使用顶层 `title` 或 `description`。模块管理设置通过 owner `settings` 工具提供。构建器合并 CSS 并拒绝 `@import`，Web 在样式响应中统一加上 `module-custom` 层及应用和修订号作用域。CSS 使用组件类和语义 token。
 
-主页面的图标和双语入口文案可从应用自己的 `meta.json` 读取，字段约定见 [Author 开发说明](../chrona-module-author/DEVELOPMENT.md#应用展示元数据)。
+主页面的图标和双语入口文案由 `moduleConfig.metadata` 声明，从运行包的 `meta.json` 读取，字段约定见 [Author 开发说明](../chrona-module-author/DEVELOPMENT.md#应用展示元数据)。
 
 要在「应用」页提供标签，登记 `match: { slot: "apps.tab" }`，省略 `surface` 或设为 `"page"`。标签地址为 `/apps?tab=<module>/<id>`，组件通过 `useModuleHost().props.embedded === true` 识别嵌入场景。独立页面仍可通过 `/p/<module>/<id>` 打开。详见 [Web 可执行页面](docs/web-executable-components.md#应用页标签)。
 
@@ -29,4 +29,4 @@
 - 文档用 `PageShell`、`PageHeader` 和 `SectionCard`。工作区用 `SplitWorkspace`、`WorkspaceHeader`、`ScrollArea` 和 `Composer`。由应用提供 `WorkspaceHeader.statusTone` 和 `Composer.onSubmit`。
 - 使用共享的 Base UI 选择框、菜单、展开区和浮层。浮层继承所属模块的容器和布局样式。抽屉、对话框、警示确认、弹出菜单及通知依次叠放。使用 `useUnsavedChanges` 保护未保存草稿。
 - 使用 `tokens.css` 中的语义色。主操作使用 `primary`，破坏性确认使用 `danger`，取消和拒绝使用 `outline` 或 `ghost`。
-- 用 `bun run dev` 预览隔离夹具。浏览器检查 1440×900、1024×768 和 390×844，覆盖中英文、深浅色、空态、加载、错误和重试。窄屏检查横向滚动、底部输入框与导航栏位置。使用 `bun run build` 更新 `chrona-material.json`。
+- 用 `bun run dev` 预览隔离夹具。浏览器检查 1440×900、1024×768 和 390×844，覆盖中英文、深浅色、空态、加载、错误和重试。窄屏检查横向滚动、底部输入框与导航栏位置。修改 Web 浏览器入口、样式或 SDK 后用 `bun run release:browser` 同步浏览器文件及摘要。运行 `chrona package prepare . --cache ../build-cache` 和 `chrona package build . ../release/web --cache ../build-cache` 生成 Web 运行包。

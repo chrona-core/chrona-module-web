@@ -1,11 +1,13 @@
 
-import { appendFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createServerApp } from '../../Chrona/apps/server/src/app';
 import { createStewardRuntime } from '../../Chrona/apps/server/src/steward-runtime';
 import { moduleManifestSchema, runtimeStartSchema, type ProviderInteraction, type RuntimeOutcome } from '../../Chrona/packages/contracts/src/steward';
-import { installTestModuleVersion } from '../../Chrona/packages/kernel/src/__testing__/module-release-test-fixture';
+import { createSecrets } from '../../Chrona/packages/kernel/src/secrets/secrets';
+import { checkoutModule } from '../../Chrona/packages/kernel/src/modules/module-files';
+import { installTestModuleVersion, selectTestVersion } from '../../Chrona/packages/kernel/src/__testing__/module-release-test-fixture';
 import { testDb } from '../../Chrona/packages/kernel/src/__testing__/test-db';
 import { testModuleProcess } from '../../Chrona/packages/kernel/src/__testing__/module-test-process';
 import { testProviderManifest } from '../../Chrona/packages/kernel/src/__testing__/test-provider-process';
@@ -121,17 +123,6 @@ chrona.call = async (target, args, options) => {
     ] } });
     return sandbox.startModule!(input);
   } };
-  ports.packages = { async install({ dir }) {
-    const dependencies = join(dir, 'node_modules');
-    if (await Bun.file(join(dir, 'draft-mime.ts')).exists()) await cp(join(root, 'chrona-module-mail/node_modules'), dependencies, { recursive: true });
-    else {
-      await mkdir(dependencies);
-      if (await Bun.file(join(dir, 'authentication.ts')).exists()) {
-        await cp(join(root, 'chrona-module-mcp/node_modules/zod'), join(dependencies, 'zod'), { recursive: true, dereference: true });
-      }
-    }
-    return { errors: [], installed: { npm: true, python: false, packages: {} } };
-  } };
   await installTestModuleVersion(ports, backend, moduleManifestSchema.parse({ ...testProviderManifest, activated: true, tools: [
     ...testProviderManifest.tools.filter(tool => tool.name !== 'complete').map(tool => tool.name === 'transcript'
       ? { ...tool, readOnly: true, parameters: { ...tool.parameters, properties: { ...tool.parameters.properties, runId: asText } } } : tool),
@@ -140,25 +131,19 @@ chrona.call = async (target, args, options) => {
   ] }));
   const modules = new Map<string, { id: string; hash: string; manifest: ReturnType<typeof moduleManifestSchema.parse> }>();
   for (const name of ['web', 'chat', 'notify', 'mail', 'files', 'mermaid', 'mcp']) {
-    const files = await snapshotModuleMaterial(root, `chrona-module-${name}`);
-    if (name === 'mcp' && !files.some(file => file.path === 'authentication.ts')) {
-      const metadata = files.find(file => file.path === 'chrona-material.json')!;
-      const record = JSON.parse(Buffer.from(metadata.bytes).toString());
-      record.source.push('authentication.ts');
-      metadata.bytes = Buffer.from(JSON.stringify(record));
-      files.push({ path: 'authentication.ts', bytes: await readFile(join(root, 'chrona-module-mcp/authentication.ts')) });
-    }
+    const files = await snapshotModuleMaterial(join(root, 'release'), name);
     const manifest = moduleManifestSchema.parse(JSON.parse(Buffer.from(files.find(file => file.path === 'module.json')!.bytes).toString()));
     const hash = await storeVersionMaterial(join(dataDir, 'platform'), files);
-    const { id } = await db.module.create({ data: { workspaceId, name: manifest.name, status: 'active', activeHash: hash } });
+    await checkoutModule(join(dataDir, 'platform'), 'store/' + hash, files);
+    const { id } = await db.module.create({ data: { workspaceId, name: manifest.name } });
     await db.moduleVersion.create({ data: { moduleId: id, hash, manifest, source: 'user', status: 'approved', intent: {}, report: {} } });
+    await selectTestVersion(ports, id, hash);
     modules.set(manifest.name, { id, hash, manifest });
   }
-  for (const [name, config, apiKey] of [['web', 'web-host.json', setupKey], ['mcp', 'mcp-host.json', mcpKey]]) {
-    const directory = join(dataDir, 'platform', 'data', modules.get(name!)!.id);
-    await mkdir(directory, { recursive: true });
-    await writeFile(join(directory, config!), JSON.stringify({ apiKey }), { mode: 0o600 });
-  }
+  const webData = join(dataDir, 'platform', 'data', modules.get('web')!.id);
+  await mkdir(webData, { recursive: true });
+  await writeFile(join(webData, 'web-host.json'), JSON.stringify({ apiKey: setupKey }), { mode: 0o600 });
+  await createSecrets(dataDir).write('mcp_client', { apiKey: mcpKey });
   const writer = await db.module.create({ data: { workspaceId, name: 's9-writer', status: 'active' } });
   const writesFile = join(dataDir, 'writes');
   await writeFile(writesFile, '');

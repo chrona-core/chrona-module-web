@@ -89,14 +89,15 @@ test("[WEB-026] [HOST-042] I11 opens, restarts and upgrades registered Mermaid a
   const openPreview = async (link: string, file: string) => {
     const url = page.url();
     await thread.getByRole("link", { name: link, exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: file, exact: true });
-    await expect(dialog).toBeVisible();
+    const pane = page.getByRole("region", { name: file, exact: true });
+    await expect(pane).toBeVisible();
     await expect(page).toHaveURL(url);
-    return dialog;
+    return pane;
   };
   const closePreview = async () => {
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const tabs = page.getByRole("group", { name: "File tabs" });
+    await tabs.getByRole("button", { name: /^Close / }).click();
+    await expect(tabs).toHaveCount(0);
   };
 
   try {

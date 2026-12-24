@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { contentRefSchema } from "@chrona/contracts/steward";
 import { testDb } from "../../Chrona/packages/kernel/src/__testing__/test-db";
-import webManifest from "../module.json";
+import webManifest from "../../release/web/module.json";
 import type { StewardPorts } from "../../Chrona/packages/kernel/src/ports";
 import { readWorkspaceFile, FILE_MAX_BYTES } from "../../Chrona/packages/kernel/src/workspace-files";
 import { readRunContent } from "../../Chrona/packages/kernel/src/execution/run-content";

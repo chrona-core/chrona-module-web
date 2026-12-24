@@ -6,8 +6,7 @@ import { moduleManifestSchema } from "../../Chrona/packages/contracts/src/stewar
 import { inspectSqliteRuntimeLock } from "../../Chrona/packages/db/src/sqlite-runtime-lock";
 import { seedTestModuleRelease } from "../../Chrona/packages/kernel/src/__testing__/module-release-test-fixture";
 
-const webRoot = resolve(import.meta.dir, "..");
-const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+const webRoot = resolve(import.meta.dir, "../../release/web");
 
 async function copyRelease(resources: string, name: string, source: string) {
   const materialFile = "chrona-material.json";
@@ -19,12 +18,13 @@ async function copyRelease(resources: string, name: string, source: string) {
   }
 }
 
-export async function prepareReleases(root: string, resources: string, additional: Record<string, string> = {}, notifyCallback?: string, moduleCa?: string, gitReleases: Record<string, string> = {}) {
+export async function prepareReleases(root: string, resources: string, additional: Record<string, string> = {}, notifyCallback?: string) {
   const releases = { web: webRoot, ...additional };
   for (const [name, source] of Object.entries(releases)) await copyRelease(resources, name, source);
   if (notifyCallback) {
     const path = join(resources, "notify", "module.json");
     const manifest = moduleManifestSchema.parse(await Bun.file(path).json());
+    await rm(path);
     await writeFile(path, JSON.stringify({ ...manifest, uses: [...manifest.uses, notifyCallback] }));
   }
   const example = join(resources, "example-notes");
@@ -37,21 +37,7 @@ export async function prepareReleases(root: string, resources: string, additiona
 
   for (const name of Object.keys(additional)) await seedTestModuleRelease(resources, name);
 
-  // The native installer reuses the exact locked fixture packages. Git release builds use Bun's shell to retain access to this launcher.
-  const bin = join(root, "bin");
-  await mkdir(bin);
-  const script = `#!/bin/sh
-if [ "$1" = install ]; then
-  exec ${quote(process.execPath)} --no-env-file ${quote(join(import.meta.dir, "offline-web-dependencies.fixture.ts"))} ${quote(resources)} ${quote(JSON.stringify(releases))} ${quote(JSON.stringify(gitReleases))}
-fi
-${moduleCa ? `export NODE_EXTRA_CA_CERTS=${quote(moduleCa)}` : ""}
-${Object.keys(gitReleases).length ? `if [ "$1" = run ] && [ "$2" = build ]; then
-  shift
-  exec ${quote(process.execPath)} run --shell=bun "$@"
-fi` : ""}
-exec ${quote(process.execPath)} "$@"
-`;
-  await writeFile(join(bin, "bun"), script, { mode: 0o700 });
+  await mkdir(join(root, "bin"));
   return hashes;
 }
 
@@ -75,18 +61,13 @@ export async function createInitialInstallationInstance(prefix = "chrona-e01-", 
   const currentPort = () => Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response() });
   return {
     root, dataDir, origin,
-    async prepareReleases(additional?: Record<string, string>, notifyCallback?: string, moduleCa?: string, gitReleases?: Record<string, string>) {
-      const hashes = await prepareReleases(root, resources, additional, notifyCallback, moduleCa, gitReleases);
+    async prepareReleases(additional?: Record<string, string>, notifyCallback?: string) {
+      const hashes = await prepareReleases(root, resources, additional, notifyCallback);
       env.PATH = [join(root, "bin"), env.PATH].join(delimiter);
       return hashes;
     },
     async prepareSetup() {
       const setup = join(root, "resources");
-      const packagedSetup = join(setup, "setup");
-      await mkdir(packagedSetup, { recursive: true });
-      for (const file of ["setup.mjs", "catalog.json"]) {
-        await copyFile(resolve(import.meta.dir, "../../chrona-module-setup", file), join(packagedSetup, file));
-      }
       await cp(resolve(import.meta.dir, "../../Chrona/packages/app-sdk"), join(root, "resources", "module-sdk"), { recursive: true });
       await mkdir(join(root, "resources", "prisma"));
       await symlink(cliMigrationsDir, join(root, "resources", "prisma", "migrations"), "dir");
@@ -96,6 +77,7 @@ export async function createInitialInstallationInstance(prefix = "chrona-e01-", 
       env.CHRONA_RESOURCE_DIR = setup;
     },
     async refreshRelease(name: string, source: string) {
+      await rm(join(resources, name), { recursive: true, force: true });
       await copyRelease(resources, name, source);
       return (await seedTestModuleRelease(resources, name)).hash;
     },
@@ -193,6 +175,10 @@ export function exampleFiles({ heading = "Personal note", migration = false }: {
   return {
     "module.json": JSON.stringify(moduleManifestSchema.parse({ manifestVersion: 1, version: "0.1.0",
       name: "example-notes", entry: "index.ts", activated: true, keepAlive: true, uses: ["web.page-set"], tests: ["test.ts"],
+      settingsSchema: {
+        title: { type: "string", scope: "module", description: "Note title", default: "Untitled", apply: "immediate" },
+        archive: { type: "boolean", scope: "module", description: "Archive", default: false, apply: "restart" },
+      },
       ...(migration ? { data: { schema: 2, migrate: "migrate.ts" } } : {}),
       tools: [
         { name: "read-note", description: "Read the saved personal note", visibility: ["owner"], idempotent: true,

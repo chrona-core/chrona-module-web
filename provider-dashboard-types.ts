@@ -13,4 +13,4 @@ export type ProviderHostGroup = {
   directoryPolicy?: { mode: "unrestricted" | "restricted"; allowedRoots: string[] }; manageModule?: ModuleLink;
   drivers: ProviderDriverCard[];
 };
-export type ProviderDashboardView = { preferred: string | null; chatModule: ModuleLink | null; remoteModule: ModuleLink | null; items: ProviderItem[]; hosts: ProviderHostGroup[] };
+export type ProviderDashboardView = { preferred: string | null; chatModule: (ModuleLink & { base: { baseline: string; revision: string } }) | null; remoteModule: ModuleLink | null; items: ProviderItem[]; hosts: ProviderHostGroup[] };

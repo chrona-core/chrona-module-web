@@ -1,6 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
 import { cp, mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { createScriptSandbox } from "../../Chrona/packages/host/src/runtime/script-sandbox";
+import { snapshotModuleMaterial, storeVersionMaterial } from "../../Chrona/packages/kernel/src/modules/module-artifacts";
+import { registerLocalRuntime } from "../../Chrona/packages/kernel/src/execution/local-runtime";
+import manifest from "../../release/web/module.json";
 import { moduleManifestSchema } from "@chrona/contracts/steward";
 import { callSync, type Caller } from "../../Chrona/packages/kernel/src/modules/module-calls";
 import { registerSystemModules } from "../../Chrona/packages/kernel/src/system/system-modules";
@@ -8,7 +13,8 @@ import { moduleSupervisor } from "../../Chrona/packages/kernel/src/modules/modul
 import { createModules } from "../../Chrona/packages/kernel/src/modules/modules";
 import { testModuleProcess } from "../../Chrona/packages/kernel/src/__testing__/module-test-process";
 import { testDb } from "../../Chrona/packages/kernel/src/__testing__/test-db";
-import { installTestModuleVersion, seedTestModuleRelease } from "../../Chrona/packages/kernel/src/__testing__/module-release-test-fixture";
+import { installTestModuleVersion, seedTestModuleRelease, selectTestVersion } from "../../Chrona/packages/kernel/src/__testing__/module-release-test-fixture";
+import { ensureVersionMaterial } from "../../Chrona/packages/kernel/src/modules/module-source";
 import { moduleContext } from "../../Chrona/packages/kernel/src/modules/module-context";
 import { propose } from "../../Chrona/packages/kernel/src/modules/module-proposal";
 import { createPages } from "../pages";
@@ -17,6 +23,49 @@ import "../../Chrona/packages/kernel/src/modules/module-effects";
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await close(); });
+test("[WEB-024] [KERNEL-126] three incompatible registrations keep the Web process and the existing page revision", async () => {
+  registerSystemModules();
+  registerLocalRuntime();
+  const db = testDb(), dataDir = await mkdtemp(join(tmpdir(), "chrona-web-rejection-"));
+  const moduleSdk = resolve(import.meta.dir, "../../Chrona/packages/app-sdk");
+  const sandbox = createScriptSandbox({ executionMode: "trusted-local", dataDir, moduleSdk });
+  let starts = 0;
+  const ports: StewardPorts = { db, dataDir, moduleSdk, now: () => new Date(), publicUrl: null,
+    sandbox: { ...sandbox.health, startModule(options) { starts++; return sandbox.startModule(options); } } };
+  const supervisor = moduleSupervisor(ports);
+  try {
+    const { id: workspaceId } = await db.workspace.create({ data: { name: "page registration" } });
+    const material = await snapshotModuleMaterial(resolve(import.meta.dir, "../../release"), "web");
+    const hash = await storeVersionMaterial(join(dataDir, "platform"), material);
+    const web = await db.module.create({ data: { workspaceId, name: "web", dataSchema: manifest.data.schema } });
+    const version = await db.moduleVersion.create({ data: { moduleId: web.id, hash, manifest: JSON.parse(JSON.stringify(moduleManifestSchema.parse(manifest))), source: "user", status: "approved", intent: {}, report: {} } });
+    await ensureVersionMaterial(moduleContext(ports, workspaceId), version);
+    await selectTestVersion(ports, web.id, hash);
+    const client = await db.module.create({ data: { workspaceId, name: "client" } });
+    const clientHash = await installTestModuleVersion({ db, dataDir }, client, moduleManifestSchema.parse({
+      manifestVersion: 1, name: "client", version: "1.0.0", entry: "index.ts", tests: ["test.ts"], activated: true, uses: ["web.page-set"], effects: [],
+    }));
+    const caller = { kind: "module" as const, module: client.name, moduleId: client.id, hash: clientHash };
+    const register = (javascript: string) => supervisor.deliver(web.id, hash, { now: new Date().toISOString(), params: {}, trigger: {
+      kind: "tool", id: "page-set", caller, firedAt: new Date().toISOString(), args: { id: "main", title: "Client", javascript },
+    } });
+    const valid = "export default function Client() { return null; }";
+    const first = await register(valid);
+    expect(first).toMatchObject({ result: { result: { id: "main", revision: expect.any(String) } } });
+    for (let i = 0; i < 3; i++) {
+      await expect(register('import { MissingPageComponent } from "@chrona/web-ui"; export default MissingPageComponent;'))
+        .rejects.toMatchObject({ code: "invalid", message: expect.stringContaining("MissingPageComponent") });
+    }
+    if ("error" in first) throw new Error(first.error);
+    expect(await register(valid)).toMatchObject({ result: first.result });
+    expect(starts).toBe(1);
+  } finally {
+    await supervisor.stop();
+    await db.$disconnect();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
 async function fixture() {
   registerSystemModules();
   const db = testDb(), dataDir = await mkdtemp("/tmp/chrona-lifecycle-");
@@ -33,12 +82,13 @@ async function fixture() {
       await writeFile(join(code, "module.json"), JSON.stringify(manifest));
       await writeFile(join(code, "index.ts"), "// Synthetic peer transport; never executed\n");
       await writeFile(join(code, "test.ts"), "// Synthetic release fixture\n");
-      const git = await seedTestModuleRelease(resources, name);
-      const candidate = await propose(moduleContext(ports, workspace.id), { root: resources, dir: name, sourceCommit: git.commit, gitBundle: git, intent: { changes: ["Offline release fixture"] } }, "user");
+      await seedTestModuleRelease(resources, name);
+      const candidate = await propose(moduleContext(ports, workspace.id), { root: resources, dir: name, intent: { changes: ["Offline release fixture"] } }, "user");
       const moduleId = candidate.moduleId!, activeHash = candidate.hash;
       await db.moduleVersion.update({ where: { moduleId_hash: { moduleId, hash: activeHash } }, data: { status: "approved" } });
-      module = await db.module.update({ where: { id: moduleId }, data: { activeHash } });
       await cp(code, join(dataDir, "platform/store", activeHash), { recursive: true });
+      await selectTestVersion(ports, moduleId, activeHash);
+      module = await db.module.findUniqueOrThrow({ where: { id: moduleId } });
     } else {
       const created = await db.module.create({ data: { workspaceId: workspace.id, name } });
       const activeHash = await installTestModuleVersion(ports, created, manifest, name);
@@ -87,7 +137,7 @@ test("web removal approval backs up data, removes the app and schedules, and cle
   const timer = await f.db.timer.create({ data: { workspaceId: f.workspace.id, moduleId: f.target.id, timerId: "retained mail timer", rule: { kind: "every", minutes: 60 }, status: "active", nextAt: f.ports.now() } });
   const pages = createPages({ dataDir: join(f.dataDir, "pages"), modules: () => f.db.module.findMany({ where: { workspaceId: f.workspace.id }, select: { id: true, name: true, status: true, activeHash: true } }), tools: async () => new Map() });
   await pages.tool("page-set", { id: "inbox", title: "收件箱", javascript: "export default function mount() { return () => {}; }" }, { kind: "module", module: "gmail", moduleId: f.target.id, hash: f.target.activeHash! });
-  const result = await f.call("modules.remove", { moduleId: f.target.id, reason: "用户在网页申请删除应用" }) as { status: string; approvalId: string };
+  const result = await f.call("modules.remove", { moduleId: f.target.id, deleteData: true, reason: "用户在网页申请删除应用" }) as { status: string; approvalId: string };
   expect(result.status).toBe("pending_approval");
   expect(await f.db.module.findUnique({ where: { id: f.target.id } })).not.toBeNull();
   expect(await f.db.timer.findUniqueOrThrow({ where: { id: timer.id } })).toMatchObject({ status: "active" });
@@ -104,7 +154,7 @@ test("web removal approval backs up data, removes the app and schedules, and cle
   const audit = await f.db.audit.findFirstOrThrow({ where: { kind: "module_removed", subjectId: f.target.id } });
   expect(await readFile(join((audit.details as { backup: string }).backup, "data", "mail.json"), "utf8")).toBe("[1]");
   const pi = await f.app("pi", [], true);
-  const removePi = await f.call("modules.remove", { moduleId: pi.id, reason: "remove ordinary Provider application" }) as { status: string; approvalId: string };
+  const removePi = await f.call("modules.remove", { moduleId: pi.id, deleteData: true, reason: "remove ordinary Provider application" }) as { status: string; approvalId: string };
   expect(removePi.status).toBe("pending_approval");
   expect(await f.db.module.findUniqueOrThrow({ where: { id: pi.id } })).toMatchObject({ activeHash: pi.activeHash });
   expect(await f.db.moduleVersion.findUniqueOrThrow({ where: { moduleId_hash: { moduleId: pi.id, hash: pi.activeHash! } } })).toMatchObject({ source: "user", status: "approved" });
@@ -113,7 +163,7 @@ test("web removal approval backs up data, removes the app and schedules, and cle
   expect(await f.db.moduleVersion.count({ where: { moduleId: pi.id } })).toBe(0);
   expect(await f.db.audit.findFirstOrThrow({ where: { kind: "module_removed", subjectId: pi.id } })).toMatchObject({ details: { hash: pi.activeHash } });
   const owner: Caller = { kind: "owner", via: "test" };
-  const removeWeb = await f.call("modules.remove", { moduleId: f.entry.id, reason: "remove ordinary application" }, owner) as { status: string; approvalId: string };
+  const removeWeb = await f.call("modules.remove", { moduleId: f.entry.id, deleteData: true, reason: "remove ordinary application" }, owner) as { status: string; approvalId: string };
   expect(removeWeb.status).toBe("pending_approval");
   expect(await f.db.module.findUniqueOrThrow({ where: { id: f.entry.id } })).toMatchObject({ activeHash: f.entry.activeHash });
   await f.call("approvals.resolve", { approval: removeWeb.approvalId, decision: "approve" }, owner);

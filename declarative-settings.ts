@@ -30,10 +30,11 @@ export const settingsView = z.object({
   sections: z.array(z.object({ id: key, title: z.string(), description: z.string().optional(), banners: z.array(banner).optional(), validate: z.boolean().optional(), fields: z.array(z.union([scalar, secretScalar, collection])) })),
 });
 const write = z.object({ action: z.literal("write"), values }).strict();
+const base = z.strictObject({ baseline: key, revision: key });
 const upsert = z.object({ action: z.literal("upsert-item"), collection: key, item: values }).strict();
 const remove = z.object({ action: z.literal("delete-item"), collection: key, itemKey: key }).strict();
 export const settingsAction = z.discriminatedUnion("action", [
-  write, upsert, remove,
+  write.extend({ base: base.optional() }), upsert, remove,
   z.object({ action: z.literal("validate"), input: z.discriminatedUnion("action", [write, upsert, remove]) }).strict(),
   z.object({ action: z.literal("item-action"), collection: key, itemKey: key, actionId: key }).strict(),
   z.object({ action: z.literal("test-connection") }).strict(),
@@ -44,4 +45,4 @@ export type SecretScalar = z.infer<typeof secretScalar>;
 export type CollectionField = z.infer<typeof collection>;
 export type SettingsView = z.infer<typeof settingsView>;
 export type SettingsAction = z.infer<typeof settingsAction>;
-export type ModuleSettings = { supported: boolean; credentials: { name: string; configured: boolean }[]; view?: SettingsView };
+export type ModuleSettings = { base?: z.infer<typeof base>; supported: boolean; credentials: { name: string; configured: boolean }[]; view?: SettingsView };

@@ -13,3 +13,4 @@ export async function buildRegistrationTest(outdir: string) {
   await Bun.write(path, await result.outputs[0]!.text());
   return path;
 }
+if (import.meta.main) console.log(await buildRegistrationTest(process.argv[2]!));

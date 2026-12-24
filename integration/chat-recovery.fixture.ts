@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { cp, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { createServerApp } from "../../Chrona/apps/server/src/app";
@@ -8,12 +8,17 @@ import { createStewardRuntime } from "../../Chrona/apps/server/src/steward-runti
 import { moduleManifestSchema, runtimeOutcomeSchema, runtimeStartSchema, runtimeTranscriptSchema, type AgentProviderRegistration, type RuntimeEvent, type RuntimeStart } from "../../Chrona/packages/contracts/src/steward";
 import { installTestModuleVersion } from "../../Chrona/packages/kernel/src/__testing__/module-release-test-fixture";
 import { testModuleProcess } from "../../Chrona/packages/kernel/src/__testing__/module-test-process";
+import { backupSqliteDatabase, restoreSqliteDatabase } from "../../Chrona/packages/db/src/sqlite-backup";
+import { buildGeneration } from "../../Chrona/packages/kernel/src/modules/generation-store";
+import { trialPages } from "../../Chrona/packages/kernel/src/modules/generation-trial";
+import { installedGeneration, activateGeneration } from "../../Chrona/packages/kernel/src/modules/module-generation";
 import { testDb } from "../../Chrona/packages/kernel/src/__testing__/test-db";
 import { testProviderManifest } from "../../Chrona/packages/kernel/src/__testing__/test-provider-process";
 import { snapshotModuleMaterial, storeVersionMaterial } from "../../Chrona/packages/kernel/src/modules/module-artifacts";
 import { moduleSupervisor } from "../../Chrona/packages/kernel/src/modules/module-supervisor";
 import { callSync, kernelOrigin } from "../../Chrona/packages/kernel/src/modules/module-calls";
 import { createApprovals } from "../../Chrona/packages/kernel/src/approvals";
+import { ensureVersionMaterial } from "../../Chrona/packages/kernel/src/modules/module-source";
 import { moduleContext } from "../../Chrona/packages/kernel/src/modules/module-context";
 import { recordModuleActivation } from "../../Chrona/packages/kernel/src/modules/module-evolution";
 import { recordModuleOutputMismatch } from "../../Chrona/packages/kernel/src/modules/module-diagnostics";
@@ -49,7 +54,7 @@ const registration: AgentProviderRegistration = {
   endpoints: { health: "health", start: "start", status: "status", inject: "inject", abort: "abort", release: "release", transcript: "transcript", inspect: "inspect" },
   inspections: [...["environment", "directories", "models", "preview", "workspace"].map(query => ({ query, scope: "provider" as const, version: 1 })),
     { query: 'preview', scope: 'provider', version: 3 }, { query: 'workspace', scope:'provider', version:2 },
-    { query: 'commands', scope: 'run', version: 1 }, { query: 'template', scope: 'run', version: 1 }],
+    { query: 'commands', scope: 'run', version: 1 }, { query: 'commands', scope: 'provider', version: 2 }, { query: 'template', scope: 'run', version: 1 }],
 };
 
 export const liveTracePrompt = "Stream text around tool calls";
@@ -99,15 +104,17 @@ async function syntheticProvider(root: string, projectPath: string, stream = fal
   const byOperation = new Map<string, { outcome: Outcome | null; interrupt?: () => Promise<unknown> }>();
   const bySession = new Map<string, Item[]>();
   const tasks: Promise<void>[] = [];
+  const registered = Promise.withResolvers<void>();
   const peer = testModuleProcess(async ({ trigger }, call) => {
     async function invoke(target: string, args: AgentProviderRegistration | { callbackId: string; event: RuntimeEvent }) {
       const reply = await call("call", { target, args, mode: "sync", reply: true, key: randomUUID() }) as { result?: { output: unknown }; error?: { message: string } };
       if (reply.error) throw new Error(`${target}: ${reply.error.message}`);
       return reply.result?.output;
     }
-    if (trigger.kind === "activated") {
+    if (trigger.kind === "register") {
       await invoke("agent.register", { ...declaration, id: alternateProviderId, name: "Alternate fixture" });
       await invoke("agent.register", declaration);
+      registered.resolve();
       return {};
     }
     if (trigger.kind !== "tool") return {};
@@ -131,6 +138,9 @@ async function syntheticProvider(root: string, projectPath: string, stream = fal
         assert.ok(args.operationId);
         assert.deepEqual(input, { name: 'weekly' });
         data = { text: 'Weekly summary of $1' };
+      } else if (query === 'commands' && args.version === 2) {
+        assert.ok(!args.operationId);
+        data = { commands: [{name:'compact',source:'builtin'}, {name:'fixture-op',source:'builtin'}] };
       } else if (query === 'commands') {
         assert.ok(args.operationId);
         data = { commands: [{ name: 'audit', source: 'extension', description: 'Review the change' },
@@ -180,7 +190,15 @@ async function syntheticProvider(root: string, projectPath: string, stream = fal
       const at = new Date().toISOString();
       const text = (suffix: string, value: string): Extract<Item, { kind: "text" }> => ({ kind: "text", id: `${operationId}:${suffix}`, at, text: value });
       tasks.push((async () => {
-        if (request.prompt === stopPrompt || request.prompt === failurePrompt) {
+        if (request.providerOptions?.command === 'compact') {
+          const marker = { type:'compaction' as const, id:'1', reason:'manual' as const };
+          await emit({kind:'session',value:{...marker,state:'running'}});
+          await updateTool.promise;
+          await emit({kind:'session',value:{...marker,state:'retrying',attempt:2}});
+          await finishStream.promise;
+          await emit({kind:'session',value:{...marker,state:'completed',lastMessageId:'older-assistant',summary:'Archived project notes',
+            tokensBefore:8000,estimatedTokensAfter:2000,durationMs:1540,inputTokens:7000,outputTokens:450}});
+        } else if (request.prompt === stopPrompt || request.prompt === failurePrompt) {
           transcript.push(text("before", liveText));
           if (stream) await emit({ kind: "output", value: { sequence: 1, from: 0, text: liveText } });
           if (request.prompt === failurePrompt) {
@@ -310,7 +328,8 @@ async function syntheticProvider(root: string, projectPath: string, stream = fal
           transcript.push(text("final", `${finalText}\n\n [${fileLabel}](${path})\n\n[${unindentedFileLabel}](${path})`));
         } else {
           assert.ok(request.prompt === siblingPrompt || request.prompt === '/weekly notes');
-          transcript.push(text("final", siblingText));
+          await emit({kind:'session',value:{type:'commands',commands:[{name:'audit',source:'extension'},{name:'weekly',source:'prompt'}]}});
+          transcript.push({...text("final", siblingText), messageId:'older-assistant'});
         }
         operation.outcome = { outcome: "finished", sessionId: operationId, error: null, ...(stream ? { stopEvidence: "provider_idle" as const } : {}) };
         await emit({ kind: "settled", operationId, outcome: operation.outcome });
@@ -338,12 +357,12 @@ async function syntheticProvider(root: string, projectPath: string, stream = fal
     return { result: { released: true } };
   });
   const errors: string[] = [];
-  return { starts, answers, injections, toolItems, intermediateResults, toolResults, errors, peer,
+  return { starts, answers, injections, toolItems, intermediateResults, toolResults, errors, peer, registered: registered.promise,
     stop: { aborts, lateOutput, lateDelivered: () => lateDelivered }, stream: { generateTool, startTool, initialOutput, appendOffline, appended, updateTool, nextTool, secondToolStarted: () => secondToolStarted, failTool, finishStream, transcriptReads: () => transcriptReads },
     async close() { lateOutput.resolve(); await antigravity?.stop(); bridge.stop(); generateTool.resolve(); startTool.resolve(); updateTool.resolve(); nextTool.resolve(); failTool.resolve(); appendOffline.resolve(); finishStream.resolve(); await Promise.all(tasks); } };
 }
 
-export async function createChatRecoveryInstance({ withNotify = false, mailCertificate, stream, runPreview, remote, argumentsLive }: { argumentsLive?: boolean; remote?: boolean; withNotify?: boolean; mailCertificate?: string; stream?: boolean; runPreview?: boolean } = {}) {
+export async function createChatRecoveryInstance({ withNotify = false, mailCertificate, stream, runPreview, remote, argumentsLive, restore }: { restore?: string; argumentsLive?: boolean; remote?: boolean; withNotify?: boolean; mailCertificate?: string; stream?: boolean; runPreview?: boolean } = {}) {
   await using cleanup = new AsyncDisposableStack();
   const dataDir = await mkdtemp(join(tmpdir(), "chrona-e02-"));
   cleanup.defer(() => rm(dataDir, { recursive: true, force: true }));
@@ -359,8 +378,13 @@ export async function createChatRecoveryInstance({ withNotify = false, mailCerti
     finally { if (databaseDir) await rm(databaseDir, { recursive: true, force: true }); }
   });
   const databases = await db.$queryRawUnsafe<{ name: string; file: string }[]>("PRAGMA database_list");
-  databaseDir = dirname(databases.find(row => row.name === "main")!.file);
-  const workspaceId = (await db.workspace.create({ data: { name: "Isolated E02" } })).id;
+  const databaseUrl = "file:" + databases.find(row => row.name === "main")!.file;
+  databaseDir = dirname(databaseUrl.slice(5));
+  if (restore) {
+    await db.$disconnect();
+    restoreSqliteDatabase(databaseUrl, restore, { dataDir, force: true, preserveSecrets: true, verifyManifest: true });
+  }
+  const workspaceId = (restore ? await db.workspace.findFirstOrThrow() : await db.workspace.create({ data: { name: "Isolated E02" } })).id;
   const projectPath = join(dataDir, "browser-project");
   await mkdir(join(projectPath, ".git"), { recursive: true });
   const report = join(projectPath, fileName);
@@ -369,15 +393,8 @@ export async function createChatRecoveryInstance({ withNotify = false, mailCerti
   cleanup.defer(() => provider.close());
   const steward = createStewardRuntime(db, { dataDir, tickSeconds: 0.25, timers: globalThis });
   const { ports } = steward;
-  const mailRoot = resolve(import.meta.dir, "../../chrona-module-mail");
+  const release = resolve(import.meta.dir, "../../release");
   const sdk = resolve(import.meta.dir, "../../Chrona/packages/app-sdk");
-  ports.packages = { async install({ dir }) {
-    const dependencies = join(dir, "node_modules");
-    if (mailCertificate && await Bun.file(join(dir, "draft-mime.ts")).exists()) {
-      await cp(join(mailRoot, "node_modules"), dependencies, { recursive: true });
-    } else await mkdir(dependencies);
-    return { errors: [], installed: { npm: true, python: false, packages: {} } };
-  } };
   const sandbox = ports.sandbox!;
   ports.sandbox = { ...sandbox, startModule(input) {
     if (input.identity.name === testProviderManifest.name) return provider.peer.startModule(input);
@@ -389,8 +406,8 @@ export async function createChatRecoveryInstance({ withNotify = false, mailCerti
     }
     return sandbox.startModule!(input);
   } };
-  const backend = await db.module.create({ data: { workspaceId, name: testProviderManifest.name, status: "active", activeHash: "fixture" } });
-  const manifest = moduleManifestSchema.parse({ ...testProviderManifest, activated: true, tools: [
+  const backend = restore ? await db.module.findFirstOrThrow({ where: { workspaceId, name: testProviderManifest.name } }) : await db.module.create({ data: { workspaceId, name: testProviderManifest.name } });
+  const manifest = moduleManifestSchema.parse({ ...testProviderManifest, register: true, requires: { "kernel.lifecycle": "^1.1.0" }, tools: [
     ...testProviderManifest.tools.filter(tool => tool.name !== "complete").map(tool => tool.name === "transcript"
       ? { ...tool, parameters: { ...tool.parameters, properties: { ...tool.parameters.properties, runId: { type: "string" } } } } : tool),
     { name: 'worktree', description: 'Create a test worktree', visibility: ['modules'], idempotent: true, agentTool: false,
@@ -399,30 +416,60 @@ export async function createChatRecoveryInstance({ withNotify = false, mailCerti
       parameters: { type: "object", properties: { query: { type: "string" }, version: { type: "number" }, args: { type: "object", properties: {}, additionalProperties: true },
         providerId: { type: "string" }, operationId: { type: "string" }, configurationRevision: { type: "string" } } }, output: {} },
   ] });
-  await installTestModuleVersion(ports, backend, manifest);
-  const webRoot = resolve(import.meta.dir, "..");
-  const fileViewer = await realpath(join(webRoot, "../chrona-module-files"));
+  if (!restore) {
+    await installTestModuleVersion(ports, backend, manifest);
+    await db.module.update({ where: { id: backend.id }, data: { dataSchema: manifest.data.schema } });
+  }
   const modules = new Map<string, { id: string; hash: string }>();
-  const directories = [webRoot, await realpath(join(webRoot, "../chrona-module-chat")), fileViewer];
-  if (withNotify || mailCertificate) directories.push(await realpath(join(webRoot, "../chrona-module-notify")));
-  if (mailCertificate) directories.push(mailRoot);
-  for (const directory of directories) {
+  const directories = ["web", "chat", "files"].map(name => join(release, name));
+  if (withNotify || mailCertificate) directories.push(join(release, "notify"));
+  if (mailCertificate) directories.push(join(release, "mail"));
+  if (restore) {
+    const context = moduleContext(ports, workspaceId);
+    const state = await db.$transaction(tx => installedGeneration(tx, workspaceId));
+    const selections = [];
+    for (const row of state.modules) {
+      assert.equal(row.status, "paused");
+      const version = await db.moduleVersion.findFirstOrThrow({ where: { moduleId: row.id, hash: row.activeHash!, status: "approved" } });
+      await ensureVersionMaterial(context, version);
+      modules.set(row.name, { id: row.id, hash: version.hash });
+      selections.push({ name: row.name, hash: version.hash, resume: true });
+    }
+    const trial = await trialPages(context, Object.fromEntries(selections.map(item => [item.name, item.hash])), {});
+    assert.deepEqual(trial.registrations.map(item => [item.name, item.pages.sort()]).sort(), [
+      ["chat", ["main"]], ["files", ["main", "preview", "sidebar", "workspace"]],
+    ]);
+    assert.ok(state.generationId);
+    await activateGeneration(context, state.generationId, state.baseline);
+  } else for (const directory of directories) {
     const manifest = moduleManifestSchema.parse(await Bun.file(join(directory, "module.json")).json());
     const files = await snapshotModuleMaterial(dirname(directory), basename(directory));
 
     const hash = await storeVersionMaterial(join(dataDir, "platform"), files);
-    const { id } = await db.module.create({ data: { workspaceId, name: manifest.name, status: "active", activeHash: hash } });
-    await db.moduleVersion.create({ data: { moduleId: id, hash, manifest, source: "user", status: "approved", intent: {}, report: {} } });
+    const { id } = await db.module.create({ data: { workspaceId, name: manifest.name, status: "paused", dataSchema: manifest.data.schema } });
+    const version = await db.moduleVersion.create({ data: { moduleId: id, hash, manifest, source: "user", status: "approved", intent: {}, report: {} } });
+    await ensureVersionMaterial(moduleContext(ports, workspaceId), version);
     modules.set(manifest.name, { id, hash });
+  }
+  if (!restore) {
+    const context = moduleContext(ports, workspaceId);
+    const lock = Object.fromEntries([...modules].map(([name, item]) => [name, item.hash]));
+    lock[backend.name] = (await db.module.findUniqueOrThrow({ where: { id: backend.id } })).activeHash!;
+    const declarations = Object.fromEntries(Object.keys(lock).map(name => [name, {}]));
+    const sources = { "chrona.config.ts": "export const systemConfig = " + JSON.stringify({ modules: declarations }) };
+    const target = await buildGeneration(context, { sources }, lock);
+    await activateGeneration(context, target.id);
   }
   const config = join(dataDir, "platform", "data", modules.get("web")!.id);
   await mkdir(config, { recursive: true, mode: 0o700 });
+  if (restore) assert.equal(await Bun.file(join(config, "web-host.json")).exists(), false);
   await writeFile(join(config, "web-host.json"), JSON.stringify({ apiKey: setupKey }), { mode: 0o600 });
   const viewer = modules.get("files")!;
   const activation = withNotify ? await recordModuleActivation(moduleContext(ports, workspaceId), db,
     { moduleId: viewer.id, hash: viewer.hash, previousHash: null }) : null;
   cleanup.defer(() => steward.stop());
   await moduleSupervisor(ports).reconcile();
+  await provider.registered;
   const app = await createServerApp({ steward });
   const eventConnections = new Set<ReadableStreamDefaultReader<Uint8Array>>();
   let closeEvents: (() => void) | undefined;
@@ -458,6 +505,29 @@ export async function createChatRecoveryInstance({ withNotify = false, mailCerti
   const resources = cleanup.move();
   const owner = { ...kernelOrigin(workspaceId), caller: { kind: "owner" as const, via: null } };
   return { dataDir, databaseDir, origin: server.url.origin, projectPath, report, modules, provider,
+    pageInvocationCount: () => db.moduleInvocation.count({ where: { mode: 'sync', runId: null, OR: [
+      { target: 'web', tool: { in: ['page-set', 'publish'] } },
+      { target: 'chat', tool: { in: ['execute', 'draft'] }, callerModuleId: modules.get('web')!.id },
+    ] } }),
+    async document(path: string, content?: string) {
+      return (await callSync(ports, owner, content === undefined ? "files.read" : "files.write",
+        content === undefined ? { path } : { path, content })).output;
+    },
+    async stopDrained() {
+      await server.stop(false);
+      const supervisor = moduleSupervisor(ports);
+      const deadline = Date.now() + 10_000;
+      while (!supervisor.tryQuiesce()) {
+        if (Date.now() >= deadline) throw new Error("Cannot export a busy instance");
+        await Bun.sleep(20);
+      }
+      await steward.stop();
+      await db.$disconnect();
+    },
+    async exportStopped(path: string) {
+      await this.stopDrained();
+      backupSqliteDatabase(databaseUrl, path, dataDir, undefined, { preserveSecrets: true, manifest: true });
+    },
     async questionNotice() {
       const facts = await db.kernelFact.findMany({ where: { workspaceId } });
       return facts.map(row => row.payload as { type: string; data: { run: string; questionId: string } }).find(row => row.type === 'notice')?.data;

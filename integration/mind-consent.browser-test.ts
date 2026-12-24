@@ -34,9 +34,8 @@ for (const viewport of viewports) {
     const chatPage = (id: string) => `${instance.origin}/p/chat/main?conversation=${id}`;
     let host: ReturnType<typeof instance.start> | undefined;
     const tool = async <T>(target: string, args: object = {}): Promise<T> => {
-      const [module, name] = target.split(".");
-      const id = name === "observations" || name === "snapshot" ? "observation-test" : "main";
-      const page = await pageToolReference(request, api, module, id);
+      const [module] = target.split(".");
+      const page = await pageToolReference(request, api, module, "main");
       const output = await json<{ json: string }>(await request.post(`${api}/call`, { data: { target, args, page }, timeout: 8_000 }));
       const result = JSON.parse(output.json);
       expect(result.error ?? null, output.json).toBeNull();

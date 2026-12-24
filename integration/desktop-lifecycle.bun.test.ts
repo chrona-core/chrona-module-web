@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PrismaClient } from "@chrona/db/generated/prisma/client";
 import { ensureSqliteDatabase } from "@chrona/db/sqlite-migrations";
+import { selectTestVersion } from "../../Chrona/packages/kernel/src/__testing__/module-release-test-fixture";
 import { testDb } from "../../Chrona/packages/kernel/src/__testing__/test-db";
 import { moduleManifestSchema } from "@chrona/contracts/steward";
 import { candidateReceiptSchema } from "../../Chrona/packages/contracts/src/steward/module-candidates";
@@ -114,15 +115,16 @@ localTest("ordinary desktop candidate activation, update and disable stop actual
     const workspaceId = (await db.workspace.create({ data: { name: "Isolated desktop lifecycle acceptance" } })).id;
     const platform = join(root, "platform");
     // Only the known Author fixture is seeded approved. Both application versions go through real checks.
-    const authorFiles = await snapshotModuleMaterial(join(import.meta.dir, "../.."), "chrona-module-author");
+    const authorFiles = await snapshotModuleMaterial(join(import.meta.dir, "../../release"), "author");
     const authorManifest = moduleManifestSchema.parse(JSON.parse(Buffer.from(authorFiles.find(file => file.path === "module.json")!.bytes).toString("utf8")));
     expect(authorManifest.admin).toBe(true);
     expect(authorManifest.uses).toContain("modules.*");
     expect(authorManifest.model).toBeUndefined();
     const hash = await storeVersionMaterial(platform, authorFiles);
     await checkoutModule(platform, `store/${hash}`, authorFiles);
-    const author = await db.module.create({ data: { workspaceId, name: "author", activeHash: hash, status: "active", dataSchema: authorManifest.data.schema } });
+    const author = await db.module.create({ data: { workspaceId, name: "author" } });
     await db.moduleVersion.create({ data: { moduleId: author.id, hash, manifest: authorManifest, source: "user", status: "approved", intent: {}, report: {} } });
+    await selectTestVersion(ports, author.id, hash);
     const call = async (target: string, args: Record<string, unknown>, key: string = crypto.randomUUID()) => { return (await callSync(ports, { workspaceId, caller: { kind: "owner", via: null }, chain: [], path: [] }, target, args, { key })).output; };
     const directory = (await call("modules.list", { detail: true }) as { items: { id: string; name: string; activeHash: string }[] }).items;
     const discovered = directory.find(item => item.name === "author")!;
