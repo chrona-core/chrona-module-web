@@ -45,11 +45,15 @@ export async function createRegistrationTest(entry: string, options: { manifest?
   let activated: Activated | undefined;
   let handleTool: ToolHandler | undefined;
   const disconnectHandlers: (() => void | Promise<void>)[] = [];
+  const kvResources = new Map<string, Map<string, unknown>>();
   const sdk = {
     ModelError, readItems,
     storage: { resource(name: string, kind: string) {
       const resource = manifest.storage?.[name];
-      if (kind === "kv" && resource?.kind === "kv") return new Map();
+      if (kind === "kv" && resource?.kind === "kv") {
+        if (!kvResources.has(name)) kvResources.set(name, new Map());
+        return kvResources.get(name)!;
+      }
       if (kind === "sqlite" && resource?.kind === "sqlite") return () => {
         const db = new Database(join(root, `${name}.sqlite`));
         disconnectHandlers.push(() => db.close());

@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { createRegistrationTest } from "./registration-test";
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await close(); });
-async function fixture(body: string, visibility = ["owner"], toolBody = "") {
+async function fixture(body: string, visibility = ["owner"], toolBody = "", storage?: Record<string, { kind: "kv" }>) {
   const root = await mkdtemp("/tmp/chrona-registration-"); cleanups.push(() => rm(root, { recursive: true, force: true }));
-  await writeFile(join(root, "module.json"), JSON.stringify({ manifestVersion: 1, version: "0.1.0", name: "music", entry: "index.ts", activated: true, effects: [], uses: ["web.page-set"], tests: ["test.ts"], tools: [{ name: "play", description: "play", visibility, idempotent: true, parameters: { type: "object", properties: {}, required: [] }, output: { type: "object", properties: {}, additionalProperties: false } }] }));
+  await writeFile(join(root, "module.json"), JSON.stringify({ manifestVersion: 1, version: "0.1.0", name: "music", entry: "index.ts", activated: true, storage, effects: [], uses: ["web.page-set"], tests: ["test.ts"], tools: [{ name: "play", description: "play", visibility, idempotent: true, parameters: { type: "object", properties: {}, required: [] }, output: { type: "object", properties: {}, additionalProperties: false } }] }));
   await writeFile(join(root, "index.ts"), `import {chrona,on} from 'chrona'; on('activated',async()=>{${body}});${toolBody}`);
   const harness = await createRegistrationTest(join(root, "index.ts")); cleanups.push(harness.close); return harness;
 }
@@ -17,6 +17,18 @@ test("actual activated handler registers a page with caller, active version and 
   expect(await harness.pages.get("music", "player")).toMatchObject({ ...input, moduleId: harness.caller.moduleId, hash: harness.caller.hash });
   expect(harness.calls[0]!.result).toMatchObject({ id: "player", revision: expect.any(String) });
   await harness.activate(); expect(await harness.pages.list()).toHaveLength(1);
+});
+test("registration KV values are shared only within the same resource name and test instance", async () => {
+  const start = () => fixture(`
+    const queue = storage.resource('queue', 'kv');
+    assert.equal(queue.get('track'), undefined);
+    queue.set('track', 'song');
+    assert.equal(storage.resource('queue', 'kv').get('track'), 'song');
+    assert.equal(storage.resource('history', 'kv').get('track'), undefined);
+  `, ["owner"], `import assert from 'node:assert/strict'; import { storage } from 'chrona/storage';`,
+  { queue: { kind: "kv" }, history: { kind: "kv" } });
+  await (await start()).activate();
+  await (await start()).activate();
 });
 test("business smoke check catches a missing handler and output contract mismatch before submission", async () => {
   const missing = await fixture("");
