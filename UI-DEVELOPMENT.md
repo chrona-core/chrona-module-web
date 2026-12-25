@@ -12,9 +12,9 @@
 
 需要在多个 vendor 入口之间共享类身份（例如 CodeMirror）时，在 package.json 声明 `"chronaPageSharedChunks": true`。构建器生成的共享依赖也放在 vendorJavascript 中，一起登记。其他应用保持原来的单入口构建。
 
-在清单声明 `register: true`，用 `registrationKeys: { "web.page-set": ["main"] }` 列出必须存在的页面 ID，在可重复执行的 `register` 处理器中调用 `web.page-set`，声明 `id`、`title`、`layout: "document" | "workspace"`、所用的应用 `tools` 及构建结果。可附 `description`、`icon`、JSON `props` 和 `content: { tool }`。用可选的 `localizations: { en: { title, description }, "zh-CN": { title, description } }` 提供入口文案。Web 按当前语言逐字段选择，缺少的字段使用顶层 `title` 或 `description`。模块管理设置通过 owner `settings` 工具提供。构建器合并 CSS 并拒绝 `@import`，Web 在样式响应中统一加上 `module-custom` 层及应用和修订号作用域。CSS 使用组件类和语义 token。
+固定页面在 `module.config.ts` 的 `page.registrations` 按 ID 声明，SDK 自动调用 `web.page-set`。仅依赖运行状态的登记需要可重复执行的 `register` 处理器。页面声明包括 `title`、`layout: "document" | "workspace"` 和所用的应用 `tools`。可附 `description`、`icon`、JSON `props` 和 `content: { tool }`。用可选的 `localizations: { en: { title, description }, "zh-CN": { title, description } }` 提供入口文案。Web 按当前语言逐字段选择，缺少的字段使用顶层 `title` 或 `description`。基础设置在 `module.config.ts` 的 `settings` 声明，凭据与自定义操作可由 owner `settings` 工具补充。构建器合并 CSS 并拒绝 `@import`，Web 在样式响应中统一加上 `module-custom` 层及应用和修订号作用域。CSS 使用组件类和语义 token。
 
-主页面的图标和双语入口文案由 `moduleConfig.metadata` 声明，从运行包的 `meta.json` 读取，字段约定见 [Author 开发说明](../chrona-module-author/DEVELOPMENT.md#应用展示元数据)。
+主页面的图标和双语入口文案由 `module.config.ts` 的 `metadata` 声明，从运行包的 `meta.json` 读取，字段约定见 [Author 开发说明](../chrona-module-author/DEVELOPMENT.md#应用展示元数据)。
 
 要在「应用」页提供标签，登记 `match: { slot: "apps.tab" }`，省略 `surface` 或设为 `"page"`。标签地址为 `/apps?tab=<module>/<id>`，组件通过 `useModuleHost().props.embedded === true` 识别嵌入场景。独立页面仍可通过 `/p/<module>/<id>` 打开。详见 [Web 可执行页面](docs/web-executable-components.md#应用页标签)。
 
