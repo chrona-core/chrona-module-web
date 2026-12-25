@@ -99,7 +99,7 @@ function Review({ row, current, label, date }: { row: Entry; current: Generation
       {affected.length > 0 && <ItemRow title={t("Affected apps", "受影响的应用")} subtitle={affected.join(", ")} />}
       {![...plan.changes, ...plan.kernelChanges, ...plan.impacts].length && <ItemRow title={t("Configuration revision only", "仅配置修订变化")} />}
       {[...preview.blockers, ...preview.warnings, ...plan.pending].map(reason => <StatusBanner key={reason} title={reason} tone="warning" />)}
-      {plan.maintenance && <StatusBanner tone="warning" title={t("Stop the service before switching with the CLI.", "需停服后通过命令行切换。")}><code style={{ overflowWrap: "anywhere" }}>chrona generation activate {id}</code></StatusBanner>}
+      {plan.maintenance && <StatusBanner tone="warning" title={t("Run this command on the host to restore the system and its configuration.", "在主机上运行以下命令，恢复系统及其配置。")}><code style={{ overflowWrap: "anywhere" }}>chrona rollback {id}</code></StatusBanner>}
       {baseline !== plan.baseline ? <StatusBanner tone="warning" title={t("Selection changed. Compare again.", "当前选择已变化，请重新比较。")} /> :
         !blocked && <Button size="sm" variant="primary" disabled={action.pending} onClick={() => void action.act(apply)}>{t("Switch generation", "切换代际")}</Button>}
     </div>}

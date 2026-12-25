@@ -283,7 +283,12 @@ const MODULE_ROUTES: Record<string, (module: string, body: Args) => Promise<unkn
   "POST disable": module => call("modules.disable", { moduleId: module, reason: "用户在网页操作" }, { key: crypto.randomUUID() }),
   "POST register": (module, body) => call("modules.register", { moduleId: module, hash: body.hash }, { key: crypto.randomUUID() }),
   "POST enable": module => call("modules.enable", { moduleId: module, reason: "用户在网页操作" }, { key: crypto.randomUUID() }),
-  "POST remove": module => call("modules.remove", { moduleId: module, deleteData: true, reason: "用户在网页申请删除应用及数据" }, { key: crypto.randomUUID() }),
+  "POST remove": (moduleId, body) => {
+    const parsed = z.object({ deleteData: z.boolean().default(false) }).safeParse(body);
+    if (!parsed.success) throw new ModelError("invalid", "Invalid removal request");
+    const { deleteData } = parsed.data;
+    return call("modules.remove", { moduleId, deleteData, reason: deleteData ? "用户在网页申请删除应用及数据" : "用户在网页卸载应用并保留数据" }, { key: crypto.randomUUID() });
+  },
 };
 async function moduleRoute({ request, path, body }: ApiContext): Promise<ApiResult> {
   const route = `${request.method} ${path[2]}`;

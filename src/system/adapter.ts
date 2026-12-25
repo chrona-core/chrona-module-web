@@ -26,7 +26,7 @@ export function systemCall(host: SystemHost) {
     "module-disable": args => post(`/modules/${id(args)}/disable`, {}),
     "module-register": args => post(`/modules/${id(args)}/register`, { hash: args.hash }),
     "module-enable": args => post(`/modules/${id(args)}/enable`, {}),
-    "module-remove": args => post(`/modules/${id(args)}/remove`, {}),
+    "module-remove": args => post(`/modules/${id(args)}/remove`, args.deleteData === true ? { deleteData: true } : {}),
     settings: () => host.web("/settings"),
     "kernel-update": () => host.web("/kernel-update"),
     "update-source": args => post("/kernel-update", args),

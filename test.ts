@@ -94,7 +94,7 @@ const module = await startModule(launch, { stubs: Object.fromEntries([
   stub("modules.disable", () => ({ status: "paused" })),
   stub("modules.register", () => ({ requested: true })),
   stub("modules.enable", () => ({ status: "active" })),
-  stub("modules.remove", () => ({ status: "pending_approval", approvalId: "remove-1" })),
+  stub("modules.remove", args => args.deleteData ? { status: "pending_approval", approvalId: "remove-1" } : { status: "done" }),
   stub("modules.health", args => {
     if (diagnosticsFailure) throw new Error("Fixture diagnostics unavailable");
     if (args.moduleId === "nonexistent") throw new Error("Application not found");
@@ -314,11 +314,17 @@ try {
   for (const operation of ["disable", "enable", "remove"]) {
     const result = await post(`/api/web/modules/example/${operation}`, { reason: "untrusted replacement" });
     assert.equal(result.status, 200);
-    assert.deepEqual(calls.at(-1), [`modules.${operation}`, { moduleId: "example", ...(operation === "remove" ? { deleteData: true, reason: "用户在网页申请删除应用及数据" } : { reason: "用户在网页操作" }) }]);
+    assert.deepEqual(calls.at(-1), [`modules.${operation}`, { moduleId: "example", ...(operation === "remove" ? { deleteData: false, reason: "用户在网页卸载应用并保留数据" } : { reason: "用户在网页操作" }) }]);
     await lifecycle(`$web.module-${operation}`, { id: "app/name" });
     assert.deepEqual(lifecycleCalls.at(-1), [`/modules/app%2Fname/${operation}`, { method: "POST", body: {} }]);
     assert.equal((await get(`/api/web/modules/example/${operation}`)).status, 404);
   }
+  await lifecycle("$web.module-remove", { id: "example", deleteData: true });
+  assert.deepEqual(lifecycleCalls.at(-1), ["/modules/example/remove", { method: "POST", body: { deleteData: true } }]);
+  const removal = await post("/api/web/modules/example/remove", { deleteData: true });
+  assert.deepEqual(await removal.json(), { status: "pending_approval", approvalId: "remove-1" });
+  assert.deepEqual(calls.at(-1), ["modules.remove", { moduleId: "example", deleteData: true, reason: "用户在网页申请删除应用及数据" }]);
+  assert.equal((await post("/api/web/modules/example/remove", { deleteData: "true" })).status, 400);
   // WEB-076: owner routes carry the reviewed source and use the explicit request identity.
   const generation = { sources: { "chrona.config.ts": "export const systemConfig = {modules:{}}" } };
   assert.equal((await get("/api/web/generations/current")).status, 200);

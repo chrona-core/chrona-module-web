@@ -24,16 +24,23 @@ export function Onboarding() {
 
 function Wizard({ initial }: { initial: OnboardingProgress }) {
   const t = useTranslation(), zh = useLocale() === "zh-CN", action = useAction();
-  const [progress, setProgress] = useState(initial);
-  const { status, selected, preferred, step } = progress;
+  const [draft, setProgress] = useState<OnboardingProgress>();
+  const saved = draft ?? initial;
   const heading = useRef<HTMLHeadingElement>(null);
-  const catalog = useQuery<{ items: Offer[] }>("onboarding-catalog", {}, 0, status === "incomplete" && step !== "configure");
-  const approvals = useQuery<ApprovalData[]>("approvals", {}, 0, status === "incomplete" && step === "review");
+  const catalog = useQuery<{ items: Offer[] }>("onboarding-catalog", {}, 0, saved.status === "incomplete" && saved.step !== "configure");
   const offers = catalog.data?.items ?? [];
+  const firstVisit = !draft && saved.status === "incomplete" && saved.step === "select" && !saved.selected.length;
+  const base = ["chat", "direct"].map(name => offers.find(item => item.name === name));
+  const preinstalled = firstVisit && !catalog.error && base.every(item => item?.status === "installed");
+  const progress: OnboardingProgress = preinstalled
+    ? { ...saved, step: base.some(item => item?.approvalId) ? "review" : "configure", selected: ["direct"], preferred: "direct" }
+    : saved;
+  const { status, selected, preferred, step } = progress;
+  const approvals = useQuery<ApprovalData[]>("approvals", {}, 0, status === "incomplete" && step === "review");
   const providers = offers.filter(item => item.category === "Providers").sort((a, b) => Number(b.name === "direct") - Number(a.name === "direct"));
   const [choices, choose] = useState<string[]>([]);
   const requested = ["chat", ...selected].map(name => offers.find(item => item.name === name));
-  const ready = requested.every(item => item?.status === "installed");
+  const ready = requested.every(item => item?.status === "installed" && !item.approvalId);
   const title = (item: Offer) => zh ? item.titleZh : item.title;
   const refresh = () => { catalog.retry(); approvals.retry(); };
   useEffect(() => { heading.current?.focus(); }, [step]);
@@ -70,8 +77,13 @@ function Wizard({ initial }: { initial: OnboardingProgress }) {
     })}>{t("重新打开向导")}</Button>} />
     {action.error && <Alert>{action.error}</Alert>}
   </PageShell>;
-  if (step === "configure") return <ProviderSettings onboarding selected={preferred} selectedModules={selected}
-    onBack={() => save({ ...progress, step: "review" })} onSkip={skip}
+  if (firstVisit && !catalog.data) return <PageShell width="narrow">
+    <PageHeader level={1} title={t("设置 Chrona")} actions={<Button disabled={action.pending} onClick={() => void action.act(skip)}>{t("稍后设置")}</Button>} />
+    <QueryStatus query={catalog} />
+    {action.error && <Alert>{action.error}</Alert>}
+  </PageShell>;
+  if (step === "configure") return <ProviderSettings onboarding preinstalled={preinstalled} selected={preferred} selectedModules={selected}
+    onBack={() => save({ ...progress, step: preinstalled ? "select" : "review" })} onSkip={skip}
     onComplete={() => save({ ...progress, step: "recommend" })} />;
 
   if (step === "recommend") {

@@ -193,7 +193,7 @@ test("[WEB-082] [WEB-066] [STORE-027] [STORE-017] [DIRECT-001] [DIRECT-002] firs
     await page.goto(`${instance.origin}/onboarding`);
     await expect(page.getByText("Setup skipped", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Reopen setup" }).click();
-    const directProvider = page.getByRole("checkbox", { name: "Direct" });
+    const directProvider = page.getByRole("checkbox", { name: /^(Direct|直连模型)$/ });
     const piProvider = page.getByRole("checkbox", { name: "Pi" });
     await directProvider.check();
     await piProvider.check();
@@ -258,6 +258,58 @@ test("[WEB-082] [WEB-066] [STORE-027] [STORE-017] [DIRECT-001] [DIRECT-002] firs
     expect(providersResponse.ok()).toBe(true);
     const progress = await progressResponse.json();
     const dashboard = await providersResponse.json();
+    const submitted: string[] = [];
+    page.on("request", request => { if (/onboarding\/(install|selected)$/.test(request.url())) submitted.push(request.url()); });
+    await test.step("[WEB-066] A fresh wizard checks the installed apps before opening Direct", async () => {
+      const fresh = { status: "incomplete", step: "select", selected: [], preferred: null };
+      expect((await page.request.post(api + "/onboarding", { data: fresh })).ok()).toBe(true);
+      const catalog = "**/api/web/onboarding/catalog", release = Promise.withResolvers<void>();
+      await page.route(catalog, async route => {
+        const result = await (await route.fetch()).json();
+        result.items.find((item: Module) => item.name === "direct").approvalId = "pending";
+        await release.promise;
+        await route.fulfill({ json: result });
+      });
+      await page.route("**/api/web/approvals", route => route.fulfill({ json: [
+        { id: "pending", action: "activate_module", title: "Review Direct", createdAt: new Date().toISOString() },
+      ] }));
+      try {
+        await page.reload();
+        await expect(page.getByRole("button", { name: "稍后设置" })).toBeVisible();
+        await expect(directProvider).toHaveCount(0);
+        await expect(page.getByLabel("API Key")).toHaveCount(0);
+        release.resolve();
+        await expect(page.getByText("Review Direct")).toBeVisible();
+        await expect(page.getByRole("button", { name: "继续配置模型" })).toHaveCount(0);
+      } finally {
+        release.resolve();
+        await page.unroute(catalog);
+        await page.unroute("**/api/web/approvals");
+      }
+      for (const language of ["en", "zh-CN"]) for (const theme of ["light", "dark"]) {
+        await page.evaluate(({ language, theme }) => {
+          localStorage.setItem("chrona.web.language", language);
+          localStorage.setItem("chrona.theme", theme);
+        }, { language, theme });
+        await page.reload();
+        await expect(page.getByRole("heading", { name: language === "en" ? "Connect a model" : "连接模型" })).toBeVisible();
+        await expect(page.getByLabel("API Key")).toBeVisible();
+        await expect(directProvider).toHaveCount(0);
+        await expect(page.getByRole("button", { name: language === "en" ? "Next, choose apps" : "下一步，选择应用" })).toBeDisabled();
+        for (const viewport of viewports) {
+          await page.setViewportSize(viewport);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+          if (language === "zh-CN" && theme === "dark" && viewport.width === 390) await page.screenshot({ path: info.outputPath("preinstalled.png") });
+        }
+      }
+      expect(submitted).toEqual([]);
+      expect(await (await page.request.get(api + "/onboarding")).json()).toEqual(fresh);
+      await page.getByRole("button", { name: "选择其他提供方" }).click();
+      await expect(directProvider).toBeChecked();
+      await directProvider.uncheck();
+      await expect(piProvider).toBeEnabled();
+      expect((await page.request.post(api + "/onboarding", { data: progress })).ok()).toBe(true);
+    });
     let codexRegistered = false;
     await page.route(onboardingRoute, route => route.fulfill({ json: { ...progress, selected: ["direct", "codex"] } }));
     await page.route(providersRoute, route => {
@@ -293,8 +345,6 @@ test("[WEB-082] [WEB-066] [STORE-027] [STORE-017] [DIRECT-001] [DIRECT-002] firs
     expect((await changeChat({ channelToolMode: "none" }, original.base)).status()).toBe(409);
     await expect.poll(async () => (await readChat()).view.values.channelToolMode).toBe("selected");
     await next.click();
-    const submitted: string[] = [];
-    page.on("request", request => { if (/onboarding\/(install|selected)$/.test(request.url())) submitted.push(request.url()); });
     const remind = page.getByRole("checkbox", { name: "提醒" });
     const notify = page.getByRole("checkbox", { name: "通知" });
     await expect(remind).not.toBeChecked();
@@ -362,7 +412,7 @@ test("[WEB-082] [WEB-066] [STORE-027] [STORE-017] [DIRECT-001] [DIRECT-002] firs
   } finally { releaseStream.resolve(); model.stop(true); await instance.dispose(); }
 });
 
-test("[WEB-080] [WEB-081] [JOURNEY-008] E01 installs approved applications and restores access through the CLI", async ({ page, context }) => {
+test("[WEB-017] [WEB-076] [WEB-080] [WEB-081] [JOURNEY-008] E01 installs approved applications and restores access through the CLI", async ({ page, context }, info) => {
   test.skip(process.platform === "win32", "The existing CLI signal checks and offline Bun launcher require POSIX");
   test.setTimeout(120_000);
   const instance = await createInitialInstallationInstance();
@@ -478,7 +528,8 @@ test("[WEB-080] [WEB-081] [JOURNEY-008] E01 installs approved applications and r
       await expect(panel.getByText("Current · " + original.generationId.slice(0, 12))).toBeVisible();
       await panel.getByRole("button", { name: "Publication history" }).click();
       await panel.getByRole("button", { name: "Compare" }).first().click();
-      await expect(panel.getByText(/Stop the service before switching/)).toBeVisible();
+      const target = original.history.find((row: { generationId: string }) => row.generationId !== original.generationId);
+      await expect(panel.getByText("chrona rollback " + target.generationId, { exact: true })).toBeVisible();
       await expect(panel.getByRole("button", { name: "Switch generation" })).toHaveCount(0);
       const history = async () => {
         const response = await page.request.get(api + "/config/history");
@@ -531,10 +582,16 @@ test("[WEB-080] [WEB-081] [JOURNEY-008] E01 installs approved applications and r
         await section.getByRole("button", { name: language === "en" ? "Publication history" : "发布历史" }).click();
         await section.getByRole("button", { name: language === "en" ? "Apps and verification" : "应用与验证状态" }).click();
         await section.getByRole("button", { name: language === "en" ? "Compare" : "比较差异" }).last().click();
-        await expect(section.getByText(/chrona generation activate/)).toBeVisible();
+        await expect(section.getByText(/chrona rollback [a-f0-9]{64}/)).toBeVisible();
         for (const viewport of viewports) {
           await page.setViewportSize(viewport);
           await expect(section.getByText(/example-notes · [a-f0-9]{12}/)).toBeVisible();
+          if (language === "en" && theme === "light" && viewport.width === 390) {
+            const command = section.getByText(/chrona rollback/);
+            await command.evaluate(element => element.scrollIntoView({ block: "center" }));
+            await expect(command).toBeInViewport({ ratio: 1 });
+            await page.screenshot({ path: info.outputPath("rollback.png") });
+          }
           expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
         }
       }
@@ -554,15 +611,46 @@ test("[WEB-080] [WEB-081] [JOURNEY-008] E01 installs approved applications and r
       await expect(title).toHaveValue("Team notes");
       expect(await readNote()).toEqual(saved);
     });
+    const generationId = await test.step("[WEB-017] Deny data deletion, then uninstall while keeping the note", async () => {
+      const api = instance.origin + "/api/web";
+      const before = (await (await page.request.get(api + "/generations/current")).json()).generation;
+      await page.goto(instance.origin + "/modules/" + example.moduleId);
+      for (const language of ["zh-CN", "en"]) for (const theme of ["dark", "light"]) {
+        await page.evaluate(({ language, theme }) => {
+          localStorage.setItem("chrona.web.language", language);
+          localStorage.setItem("chrona.theme", theme);
+        }, { language, theme });
+        await page.reload();
+        await expect(page.getByRole("button", { name: language === "en" ? "Uninstall and keep data" : "卸载并保留数据" })).toBeVisible();
+        await expect(page.getByRole("button", { name: language === "en" ? "Delete app and data" : "删除应用及数据" })).toBeVisible();
+        for (const viewport of viewports) {
+          await page.setViewportSize(viewport);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+          if (language === "en" && theme === "light" && viewport.width === 390) await page.screenshot({ path: info.outputPath("uninstall.png") });
+        }
+      }
+      await page.getByRole("button", { name: "Delete app and data" }).click();
+      await expect(page.getByRole("button", { name: "Confirm deletion" })).toBeVisible();
+      expect(await readNote()).toEqual(saved);
+      await page.getByRole("button", { name: "Deny" }).click();
+      await expect(page.getByRole("status").filter({ hasText: "Denied" })).toBeVisible();
+      await page.getByRole("button", { name: "Uninstall and keep data" }).click();
+      const dialog = page.getByRole("alertdialog");
+      await expect(dialog).toContainText("App data and files will be kept");
+      expect(await readNote()).toEqual(saved);
+      const result = page.waitForResponse(response => response.url() === `${api}/modules/${example.moduleId}/remove`);
+      await dialog.getByRole("button", { name: "Confirm" }).click();
+      expect(await (await result).json()).toMatchObject({ status: "done" });
+      return before.generationId;
+    });
     await stop(running);
     expect(() => process.kill(saved.pid, 0)).toThrow();
 
     await test.step("Recover the unavailable Web entry through local CLI commands", async () => {
       const selected = { id: web.moduleId, activeHash: web.hash };
       const webState = async () => (await instance.admin<Module[]>("modules")).find(module => module.id === web.moduleId);
-      const [{ generationId }] = JSON.parse((await instance.cli("generation", "list")).stdout);
-      // Removing the app creates a separate software generation and retains its data for rollback.
-      await instance.admin("remove", example.moduleId!);
+      const [current] = JSON.parse((await instance.cli("generation", "list")).stdout);
+      expect(current.generationId).not.toBe(generationId);
       await instance.admin("disable", web.moduleId!);
       expect(await webState()).toMatchObject({ ...selected, status: "paused" });
       const unavailable = await start();

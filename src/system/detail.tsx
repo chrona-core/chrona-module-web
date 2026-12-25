@@ -82,10 +82,10 @@ function AppOverview({ app, pages }: { app: App; pages?: RegisteredPage[] }) {
     {launchers.length > 0 && <div className="row">
       {launchers.map(page => <a className="app-management-link" key={page.id} href={pageHref(page)}>{page.title}<ArrowUpRight size={16} aria-hidden="true" /></a>)}
     </div>}
-    {canChangeStatus && <section className="app-management-lifecycle">
+    {(canChangeStatus || canRemove) && <section className="app-management-lifecycle">
       <h3>{t("运行管理")}</h3>
       <div className="row">
-        <SystemAction props={{
+        {canChangeStatus && <SystemAction props={{
           icon: <StatusIcon size={16} aria-hidden="true" />,
           variant: "outline",
           label: paused ? t("恢复") : t("暂停"),
@@ -94,7 +94,11 @@ function AppOverview({ app, pages }: { app: App; pages?: RegisteredPage[] }) {
           confirm: paused
             ? t("恢复 {{value1}}？应用及随暂停停止的日程将恢复运行。", { value1: app.name })
             : t("暂停 {{value1}}？应用和它的日程会停止，数据和文件会保留。", { value1: app.name }),
-        }} />
+        }} />}
+        {canRemove && <SystemAction props={{
+          variant: "outline", label: t("卸载并保留数据"), tool: "module-remove", args: { id: app.id },
+          confirm: t("卸载 {{value1}}？应用数据和文件会保留。", { value1: app.name }),
+        }} />}
       </div>
     </section>}
     {canRemove && <section className="app-management-lifecycle app-management-danger">

@@ -62,8 +62,8 @@ function HostSubtitle({ host }: { host: ProviderHostGroup }) {
   </span>;
 }
 
-export function ProviderSettings({ selected, onboarding = false, selectedModules, onBack, onSkip, onComplete }: {
-  selected: string | null; onboarding?: boolean; selectedModules?: string[]; onBack?: () => Promise<void>; onSkip?: () => Promise<void>; onComplete?: () => Promise<void>;
+export function ProviderSettings({ selected, onboarding = false, preinstalled, selectedModules, onBack, onSkip, onComplete }: {
+  selected: string | null; onboarding?: boolean; preinstalled?: boolean; selectedModules?: string[]; onBack?: () => Promise<void>; onSkip?: () => Promise<void>; onComplete?: () => Promise<void>;
 }) {
   const t = useTranslation(), action = useAction();
   const client = useQueryClient();
@@ -104,13 +104,13 @@ export function ProviderSettings({ selected, onboarding = false, selectedModules
     providers.retry();
   });
   if (onComplete) return <PageShell width="narrow">
-    <PageHeader level={1} title={t("开始使用 Chat")} badge={<Badge>3 / 3</Badge>} actions={<>
-      {onBack && <Button disabled={action.pending} onClick={() => void action.act(onBack)}>{t("返回安装")}</Button>}
+    <PageHeader level={1} title={t("开始使用 Chat")} badge={!preinstalled && <Badge>3 / 3</Badge>} actions={<>
+      {onBack && <Button disabled={action.pending} onClick={() => void action.act(onBack)}>{t(preinstalled ? "选择其他提供方" : "返回安装")}</Button>}
       {onSkip && <Button disabled={action.pending} onClick={() => void action.act(onSkip)}>{t("稍后设置")}</Button>}
     </>} />
     <QueryStatus query={providers} />
     {action.error && <Alert>{action.error}</Alert>}
-    {data && <SectionPanel title={t("3. 配置模型并开始对话")} headingRef={wizardHeading}>
+    {data && <SectionPanel title={t(preinstalled ? "连接模型" : "3. 配置模型并开始对话")} headingRef={wizardHeading}>
       {candidates.length > 1 && <Select label={t("新对话默认")} value={defaultDriver?.id || ""}
         options={candidates.map(driver => ({ value: driver.id, label: driver.name }))}
         onChange={setDefaultId} />}

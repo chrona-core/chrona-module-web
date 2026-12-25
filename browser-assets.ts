@@ -32,8 +32,12 @@ export const browserAssets = [
     "sha256": "7506f86868ea3a3e379f36f79503923a15f4da5ea8174ed5a1345f1aae6f7eff"
   },
   {
-    "path": "runtime/chunk-7qjh5p13.js",
-    "sha256": "6fd8a9939a815435e285d3f93a05f0959c7b8304e3184d13dad494317613818e"
+    "path": "runtime/chunk-6jhdpxcd.js",
+    "sha256": "b788b11c863c695b06c6f7953fbfd08a1e3c67a58d6ea98f55b1ae0de0ed85ec"
+  },
+  {
+    "path": "runtime/chunk-9qps46g9.js",
+    "sha256": "ca500f03377c32a7a1450cd41a482094bdf633248c594e802c4e596047b574e9"
   },
   {
     "path": "runtime/chunk-aq89fb7m.js",
@@ -44,28 +48,24 @@ export const browserAssets = [
     "sha256": "4648d39b46e764a0b7606929ee9d1f5aa2dc550951dfc4ec94328b80bd0143a5"
   },
   {
-    "path": "runtime/chunk-fg0f07d2.js",
-    "sha256": "24441969857d6d7fef551b78b4098840bfde4c222e069fb7f53467e246aedfd6"
+    "path": "runtime/chunk-my9drtma.js",
+    "sha256": "f43a019e83f54afd87ae70b2a759676b4e3443e1da1eef57431fb937a82b73df"
   },
   {
-    "path": "runtime/chunk-np4w1mss.js",
-    "sha256": "d646209525ca902094e6e9aaa339aaeb56a19cc7cbbb4528c5c33b697a5693ea"
-  },
-  {
-    "path": "runtime/chunk-p31062sc.js",
-    "sha256": "0e2f2e61f381eacf4c4cd336cac7d5cc515db1be600b6dd6e888efdc989a4492"
-  },
-  {
-    "path": "runtime/chunk-rc05m5b8.js",
-    "sha256": "c87b01821e2a6afd7135c86044234c89cca83ae89c7d440171920a55385a45a5"
+    "path": "runtime/chunk-rpcr4z4r.js",
+    "sha256": "623e57d58c841c0b7500be7d47e46580359cee6c0d4de48390c1648f3df9cc21"
   },
   {
     "path": "runtime/chunk-vqw7vtqk.js",
     "sha256": "0e6dc84c9ee58509a41c4ec57918fdbd485879ef164bd5d179827f381a2e11c9"
   },
   {
+    "path": "runtime/chunk-zjgm73nv.js",
+    "sha256": "c6e86640b5fbb3227eb7ab1ed5792ff48a34c27c96fae803436643c7cd6cbbb8"
+  },
+  {
     "path": "runtime/icons.js",
-    "sha256": "7431b37e28dd2c9f46cffb89afff3003e4ba69c5f799a914edbd7d84741b39b8"
+    "sha256": "d9ffd9709c3160a4328486a3d7c7b9ff95142ed708ca44712d4123b7695adb38"
   },
   {
     "path": "runtime/jsx-runtime.js",
@@ -73,7 +73,7 @@ export const browserAssets = [
   },
   {
     "path": "runtime/main.js",
-    "sha256": "a7bace751693d0fa9266dbbb58f69b92cec7eed8428141378b734da3c6647cc1"
+    "sha256": "ffded24e8e753ccf1651fea3d635c03dea0b7dde0b391c360c9a9cb9473ec87f"
   },
   {
     "path": "runtime/react-dom-client.js",
@@ -93,6 +93,6 @@ export const browserAssets = [
   },
   {
     "path": "runtime/web-ui.js",
-    "sha256": "868031cd5441e0f1863a10a0b8d4e76079c91c847223c332ab05d7a72c2b0221"
+    "sha256": "e211ca7deb0ade9e702ca896a05c4a8e7bba06eb578430593246889743066587"
   }
 ];

@@ -30,12 +30,12 @@ export function AppRemoval({ props: { moduleId, name } }: { props: { moduleId: s
       <p>{t("删除")} {name} {t("及其数据、文件、日程和设置；删除前会自动备份。")}</p>
       {approval ? <Approval props={{ approval, destructive: true }} /> : <p role="status">{t("删除申请已提交，尚未删除。请到")}<a href="/">{t("首页的「待你决定」")}</a>{t("批准或拒绝。")}</p>}
     </div> : <ShadcnButton type="button" variant="danger" className="app-management-remove" disabled={action.pending} onClick={() => void action.act(async () => {
-      const result = await action.call("module-remove", { id: moduleId }) as { approvalId?: string };
+      const result = await action.call("module-remove", { id: moduleId, deleteData: true }) as { approvalId?: string };
       if (!result.approvalId) throw new Error(t("未收到删除申请，请刷新查看待你决定。"));
       setApprovalId(result.approvalId);
       const today = await action.call("today", {}) as { approvals: ApprovalData[] };
       setApproval(today.approvals.find(item => item.id === result.approvalId) ?? null);
-    })}><Trash2 size={16} aria-hidden="true" />{t("删除应用")}</ShadcnButton>}
+    })}><Trash2 size={16} aria-hidden="true" />{t("删除应用及数据")}</ShadcnButton>}
     {action.error ? <p role="alert" className="error">{action.error}</p> : null}
   </div>;
 }
