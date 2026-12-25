@@ -76,6 +76,7 @@ async function bootstrap() {
 }
 function invalidate(scopes: string[]) {
   const keys = new Set(scopes.flatMap(scope => scope === "settings" ? [scope, "config-history", "generations", "providers", "provider-models", "module-settings"] : scope === "modules" ? [scope, "overview", "diagnostics"] : scope === "runs" ? [scope, "runtime"] : [scope]));
+  if (keys.has("modules") || keys.has("approvals")) keys.add("onboarding-catalog");
   return queryClient.invalidateQueries({ predicate: query => query.queryKey[0] === "system" && keys.has(String(query.queryKey[1])) });
 }
 function useEvents(authenticated: boolean, epoch: number) {

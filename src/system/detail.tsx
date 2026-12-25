@@ -96,7 +96,7 @@ function AppOverview({ app, pages }: { app: App; pages?: RegisteredPage[] }) {
             : t("暂停 {{value1}}？应用和它的日程会停止，数据和文件会保留。", { value1: app.name }),
         }} />}
         {canRemove && <SystemAction props={{
-          variant: "outline", label: t("卸载并保留数据"), tool: "module-remove", args: { id: app.id },
+          variant: "outline", label: t("卸载并保留数据"), tool: "module-remove", args: { id: app.id, deleteData: false },
           confirm: t("卸载 {{value1}}？应用数据和文件会保留。", { value1: app.name }),
         }} />}
       </div>

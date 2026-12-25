@@ -27,7 +27,7 @@ function Wizard({ initial }: { initial: OnboardingProgress }) {
   const [draft, setProgress] = useState<OnboardingProgress>();
   const saved = draft ?? initial;
   const heading = useRef<HTMLHeadingElement>(null);
-  const catalog = useQuery<{ items: Offer[] }>("onboarding-catalog", {}, 0, saved.status === "incomplete" && saved.step !== "configure");
+  const catalog = useQuery<{ items: Offer[] }>("onboarding-catalog", {}, "fresh", saved.status === "incomplete" && saved.step !== "configure");
   const offers = catalog.data?.items ?? [];
   const firstVisit = !draft && saved.status === "incomplete" && saved.step === "select" && !saved.selected.length;
   const base = ["chat", "direct"].map(name => offers.find(item => item.name === name));
@@ -36,7 +36,7 @@ function Wizard({ initial }: { initial: OnboardingProgress }) {
     ? { ...saved, step: base.some(item => item?.approvalId) ? "review" : "configure", selected: ["direct"], preferred: "direct" }
     : saved;
   const { status, selected, preferred, step } = progress;
-  const approvals = useQuery<ApprovalData[]>("approvals", {}, 0, status === "incomplete" && step === "review");
+  const approvals = useQuery<ApprovalData[]>("approvals", {}, "fresh", status === "incomplete" && step === "review");
   const providers = offers.filter(item => item.category === "Providers").sort((a, b) => Number(b.name === "direct") - Number(a.name === "direct"));
   const [choices, choose] = useState<string[]>([]);
   const requested = ["chat", ...selected].map(name => offers.find(item => item.name === name));

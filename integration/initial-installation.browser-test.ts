@@ -263,6 +263,10 @@ test("[WEB-082] [WEB-066] [STORE-027] [STORE-017] [DIRECT-001] [DIRECT-002] firs
     await test.step("[WEB-066] A fresh wizard checks the installed apps before opening Direct", async () => {
       const fresh = { status: "incomplete", step: "select", selected: [], preferred: null };
       expect((await page.request.post(api + "/onboarding", { data: fresh })).ok()).toBe(true);
+      await page.reload();
+      await expect(page.getByLabel("API Key")).toBeVisible();
+      await page.getByRole("link", { name: "模型", exact: true }).click();
+      await expect(page).toHaveURL(`${instance.origin}/settings/providers`);
       const catalog = "**/api/web/onboarding/catalog", release = Promise.withResolvers<void>();
       await page.route(catalog, async route => {
         const result = await (await route.fetch()).json();
@@ -274,12 +278,14 @@ test("[WEB-082] [WEB-066] [STORE-027] [STORE-017] [DIRECT-001] [DIRECT-002] firs
         { id: "pending", action: "activate_module", title: "Review Direct", createdAt: new Date().toISOString() },
       ] }));
       try {
-        await page.reload();
+        await page.goBack();
+        await expect(page.getByText("加载中……", { exact: true })).toBeVisible();
         await expect(page.getByRole("button", { name: "稍后设置" })).toBeVisible();
         await expect(directProvider).toHaveCount(0);
         await expect(page.getByLabel("API Key")).toHaveCount(0);
         release.resolve();
         await expect(page.getByText("Review Direct")).toBeVisible();
+        await expect(page.getByLabel("API Key")).toHaveCount(0);
         await expect(page.getByRole("button", { name: "继续配置模型" })).toHaveCount(0);
       } finally {
         release.resolve();
@@ -640,7 +646,9 @@ test("[WEB-017] [WEB-076] [WEB-080] [WEB-081] [JOURNEY-008] E01 installs approve
       expect(await readNote()).toEqual(saved);
       const result = page.waitForResponse(response => response.url() === `${api}/modules/${example.moduleId}/remove`);
       await dialog.getByRole("button", { name: "Confirm" }).click();
-      expect(await (await result).json()).toMatchObject({ status: "done" });
+      const response = await result;
+      expect(response.request().postDataJSON()).toEqual({ deleteData: false });
+      expect(await response.json()).toMatchObject({ status: "done" });
       return before.generationId;
     });
     await stop(running);
