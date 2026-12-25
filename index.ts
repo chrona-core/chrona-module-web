@@ -231,12 +231,41 @@ async function moduleSettings(moduleId: string, body?: Args) {
   const supported = visibility?.length === 1 && visibility[0] === "owner" && Object.hasOwn(properties ?? {}, "action");
   const hash = config?.hash ?? reference?.source?.hash;
   const options = { expectedTarget: { moduleId, ...(hash ? { hash } : {}) } };
+  if (config && (action.action === "upsert-item" || action.action === "delete-item" || action.action === "validate")) {
+    const input = action.action === "validate" ? action.input : action;
+    if (input.action !== "write" && config.schema[input.collection]?.type === "collection") {
+      if (!supported || !config.managed || !["immediate", "next-task", "reload"].includes(config.schema[input.collection]!.apply)) throw new ModelError("forbidden", "请修改配置源码。");
+      if (action.base?.baseline !== config.base.baseline || action.base.revision !== config.base.revision) {
+        throw new ModelError("conflict", "配置已变化，请刷新后重试。");
+      }
+      const change = input.action === "upsert-item" ? { action: input.action, collection: input.collection, item: input.item }
+        : { action: input.action, collection: input.collection, itemKey: input.itemKey };
+      const checked = settingsActionResult.parse(await applicationCall(target, { action: "validate", input: change }, options));
+      if (action.action === "validate") return checked;
+      const rows = checked.settings?.[input.collection];
+      if (!checked.ok || !Array.isArray(rows)) throw new ModelError("invalid", checked.message);
+      await publishSettings(call, { ...action.base, change: { name: module.name, settings: { [input.collection]: rows } } });
+      return { supported: true, credentials };
+    }
+  }
   if (config && action.action === "write") {
+    if (Object.keys(action.values).some(key => config.schema[key]?.type === "collection")) throw new ModelError("invalid", "请逐项编辑集合。");
     if (!action.base || action.base.baseline !== config.base.baseline || action.base.revision !== config.base.revision) {
       throw new ModelError("conflict", "配置已变化，请刷新后重试。");
     }
+    const keys = Object.keys(action.values);
+    if (keys.some(key => !Object.hasOwn(config.schema, key))) {
+      // Authorization-bound controls belong to the application, never to the settings file.
+      if (!supported || keys.some(key => Object.hasOwn(config.schema, key))) throw new ModelError("invalid", "不能混合修改配置与动态选项。");
+      const current = declarativeSettingsView.parse(await applicationCall(target, { action: "read" }, options));
+      const fields = current.sections.flatMap(section => section.fields);
+      if (!keys.every(key => fields.some(field => field.key === key && field.kind !== "secret" && field.kind !== "collection"))) throw new ModelError("invalid", "未知设置。");
+      const view = declarativeSettingsView.parse(await applicationCall(target, { action: "write", values: action.values }, options));
+      return { supported: true, credentials, base: config.base, view: declaredView(config, view) };
+    }
     const settings = Object.fromEntries(Object.entries(action.values).filter(([key, value]) => config.values[key] !== value));
     if (!Object.keys(settings).length) return { supported: true, credentials };
+    if (!config.managed || Object.keys(settings).some(key => !["immediate", "next-task", "reload"].includes(config.schema[key]!.apply))) throw new ModelError("forbidden", "请修改配置源码。");
     const actions = properties?.action as { enum?: string[] } | undefined;
     if (supported && actions?.enum?.includes("validate")) {
       const validation = properties?.input ? { input: { action: "write", values: { ...config.values, ...settings } } } : { values: settings };

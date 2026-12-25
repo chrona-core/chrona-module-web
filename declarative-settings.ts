@@ -34,12 +34,12 @@ const base = z.strictObject({ baseline: key, revision: key });
 const upsert = z.object({ action: z.literal("upsert-item"), collection: key, item: values }).strict();
 const remove = z.object({ action: z.literal("delete-item"), collection: key, itemKey: key }).strict();
 export const settingsAction = z.discriminatedUnion("action", [
-  write.extend({ base: base.optional() }), upsert, remove,
-  z.object({ action: z.literal("validate"), input: z.discriminatedUnion("action", [write, upsert, remove]) }).strict(),
+  write.extend({ base: base.optional() }), upsert.extend({ base: base.optional() }), remove.extend({ base: base.optional() }),
+  z.object({ action: z.literal("validate"), base: base.optional(), input: z.discriminatedUnion("action", [write, upsert, remove]) }).strict(),
   z.object({ action: z.literal("item-action"), collection: key, itemKey: key, actionId: key }).strict(),
   z.object({ action: z.literal("test-connection") }).strict(),
 ]);
-export const settingsActionResult = z.object({ ok: z.boolean(), message: z.string(), credentialField: key.optional(), view: settingsView.optional() });
+export const settingsActionResult = z.object({ ok: z.boolean(), message: z.string(), credentialField: key.optional(), settings: values.optional(), view: settingsView.optional() });
 export type ScalarField = z.infer<typeof scalar>;
 export type SecretScalar = z.infer<typeof secretScalar>;
 export type CollectionField = z.infer<typeof collection>;

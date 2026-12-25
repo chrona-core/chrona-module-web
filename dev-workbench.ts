@@ -92,6 +92,8 @@ class ModelError extends Error { constructor(readonly code: string, message: str
 const data = join(temporary, "data");
 await mkdir(data);
 await Bun.write(join(data, "web-host.json"), JSON.stringify({ apiKey: "local-workbench-only" }));
+process.env.CHRONA_DATA = data;
+process.env.CHRONA_RESOURCES = JSON.stringify({ workspace: { kind: 'tree', area: 'data' } });
 const fixture = {
   ModelError,
   readItems: async (call: (target: string, args: Record<string, unknown>) => Promise<unknown>, target: string, args = {}) =>
@@ -112,6 +114,7 @@ const fixture = {
       if (state === "error" && target === "activity.runtime") throw new ModelError("unavailable", "Fixture runtime unavailable");
       switch (target) {
         case "modules.list": return list(apps);
+        case "modules.compatibility": return { generation: null };
         case "modules.disable":
         case "modules.enable": {
           const app = apps.find(app => app.id === input?.moduleId);

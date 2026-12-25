@@ -84,7 +84,7 @@ export function DeclarativeSettingsForm({ id, base, view, declared, refresh }: {
     if (dirty) next.add(id); else next.delete(id);
     return next;
   });
-  const command = (input: SettingsAction) => action.call("module-settings-write", { id, input: base && input.action === "write" ? { ...input, base } : input });
+  const command = (input: SettingsAction) => action.call("module-settings-write", { id, input: base && (input.action === "write" || input.action === "upsert-item" || input.action === "delete-item" || input.action === "validate") ? { ...input, base } : input });
   const run = (work: () => Promise<void>) => void action.act(async () => { setMessage(""); await work(); refresh(); });
   const banners = (items: SettingsView["banners"]) => items?.map((banner, index) => <StatusBanner key={index} tone={banner.tone === "danger" || banner.tone === "warning" || banner.tone === "success" || banner.tone === "info" ? banner.tone : "neutral"} title={banner.text} />);
   const binding = (field: CollectionField) => field.secretBinding && declared.includes(field.secretBinding.secretName) ? field.secretBinding : undefined;
@@ -124,7 +124,7 @@ export function DeclarativeSettingsForm({ id, base, view, declared, refresh }: {
     run(async () => {
       if (input?.value && credential) {
         const itemKey = String(changes[field.itemKey]);
-        const validation = field.validate ? await validate(change) : undefined;
+        const validation = base || field.validate ? await validate(change) : undefined;
         await saveSecret(credential.secretName, [[validation?.credentialField ?? itemKey, input]]);
         mark(credential.secretName, [itemKey], true);
       }

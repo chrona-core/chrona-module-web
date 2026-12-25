@@ -73,7 +73,7 @@ export const browserAssets = [
   },
   {
     "path": "runtime/main.js",
-    "sha256": "8140fb4a96551efef99c8bf3f435fb2029ad515690e2d6c7f05bf92517c49d7b"
+    "sha256": "012291e8eef6c783bb64f68a52d61bdda1d68103e61194b5ba4e85ecab95e8f7"
   },
   {
     "path": "runtime/react-dom-client.js",

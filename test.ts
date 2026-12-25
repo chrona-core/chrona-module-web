@@ -394,8 +394,20 @@ try {
   assert.equal((await post(settingsPath, changed)).status, 200);
   assert.deepEqual(calls.at(-1), ["modules.switch", { generation: { ...sourceBase, change: { name: "files", settings: { label: "B" } } }, planId }]);
   assert.equal(settingsCalls().length, beforeDeniedSettings);
-  declaredSettings = null;
+  // CONFIG-001: only static rows returned by the application reach the managed edit.
   settingsVisibility = ["owner"];
+  declaredSettings = { base: sourceBase, managed: true, hash: "h", values: { items: [] }, schema: {
+    items: { type: "collection", description: "Items", apply: "reload" },
+  } };
+  const add = { action: "upsert-item", collection: "items", item: { id: "a" } };
+  assert.equal((await post(settingsPath, add)).status, 409);
+  assert.equal((await post(settingsPath, { action: "write", values: { items: [] }, base: sourceBase })).status, 400);
+  settingsResponse = { ok: true, message: "ready", settings: { items: [add.item], ignored: true } };
+  assert.equal((await post(settingsPath, { ...add, base: sourceBase })).status, 200);
+  assert.deepEqual(calls.findLast(([target]) => target === "files.settings"), ["files.settings", { action: "validate", input: add }]);
+  assert.deepEqual(calls.at(-1), ["modules.switch", { generation: { ...sourceBase, change: { name: "files", settings: { items: [add.item] } } }, planId }]);
+  declaredSettings = null;
+  settingsResponse = undefined;
   assert.equal((await post("/api/web/modules/okx/settings", { values: { "max-loss": 50 } })).status, 400);
   assert.equal((await get("/api/web/modules/okx/settings")).status, 404);
   assert.equal((await get("/api/web/modules/a1/permissions")).status, 404);

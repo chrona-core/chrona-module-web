@@ -5,14 +5,20 @@ type Args = Record<string, unknown>;
 type Call = (target: string, args?: Args, options?: { key: string }) => Promise<unknown>;
 export type DeclaredSettings = {
   base: { baseline: string; revision: string }; managed: boolean; values: Args; hash: string;
-  schema: Record<string, { type: "string" | "boolean" | "number"; description: string; apply: string; choices?: string[]; min?: number; max?: number }>;
+  schema: Record<string, { type: "string" | "boolean" | "number" | "collection"; description: string; apply: string; choices?: string[]; min?: number; max?: number }>;
 };
 export function declaredView(config: DeclaredSettings, view?: SettingsView): SettingsView {
   const sections = view?.sections ?? [];
   const fields = new Map(sections.flatMap(section => section.fields.map(field => [field.key, field] as const)));
+  const effective = { ...view?.values, ...config.values };
   const extra: ScalarField[] = [];
   for (const [key, spec] of Object.entries(config.schema)) {
     const existing = fields.get(key);
+    if (spec.type === "collection") {
+      // The application decorates configured rows with credential state and live actions.
+      if (existing?.kind === "collection" && view) effective[key] = view.values[key];
+      continue;
+    }
     const label = spec.description;
     const field: ScalarField = existing && existing.kind !== "secret" && existing.kind !== "collection" ? existing :
       spec.choices ? { key, label, kind: "select", options: spec.choices.map(value => ({ value, label: value })) } :
@@ -24,7 +30,7 @@ export function declaredView(config: DeclaredSettings, view?: SettingsView): Set
     }
   }
   if (extra.length) sections.push({ id: "generation", title: "应用设置", fields: extra });
-  return { version: 1, ...view, sections, values: { ...view?.values, ...config.values } };
+  return { version: 1, ...view, sections, values: effective };
 }
 const invalid = () => Object.assign(new Error("设置参数无效"), { code: "invalid" });
 const object = (value: unknown): value is Args => !!value && typeof value === "object" && !Array.isArray(value);
