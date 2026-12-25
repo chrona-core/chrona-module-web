@@ -313,7 +313,7 @@ function App() {
   if (mind && mind !== selected) links.unshift({ href: feedbackHref(mind, selected, url), label: "反馈此页" });
   return <EventsDisconnected.Provider value={disconnected}>
     {maintenance && <div role="status" className="kernel-maintenance">{t("内核正在更新，恢复后将自动重连。请保留此页面。")}</div>}
-    <AppShell authenticated={authenticated} path={path} pageTitle={selected?.title} pageActions={activePage && <SystemProviders host={host}><WorkPageSettings key={pageLocation(activePage)} page={activePage} open={pageInstance !== undefined && settingsLocation === pageInstance} setOpen={open => setSettingsLocation(open ? pageInstance : undefined)} /></SystemProviders>} layout={selected?.layout ?? "document"} navigationPages={pages.filter(page => page.match?.slot !== "apps.home")} links={links} logout={async () => { try { await host.auth!("/logout", { method: "POST", body: {} }); } catch (error) { log("logout_failed", error); } }}>{content}{activeModal && <ModuleModalOverlay request={activeModal} title={modalPage && localizePage(modalPage, locale).title} loading={modalInventory.isPending} onClose={() => setModal(null)}>
+    <SystemProviders host={host}><AppShell authenticated={authenticated} path={path} pageTitle={selected?.title} pageActions={activePage && <WorkPageSettings key={pageLocation(activePage)} page={activePage} open={pageInstance !== undefined && settingsLocation === pageInstance} setOpen={open => setSettingsLocation(open ? pageInstance : undefined)} />} layout={selected?.layout ?? "document"} navigationPages={pages.filter(page => page.match?.slot !== "apps.home")} links={links} logout={async () => { try { await host.auth!("/logout", { method: "POST", body: {} }); } catch (error) { log("logout_failed", error); } }}>{content}{activeModal && <ModuleModalOverlay request={activeModal} title={modalPage && localizePage(modalPage, locale).title} loading={modalInventory.isPending} onClose={() => setModal(null)}>
     {modalPage && <PageView key={`${modalPage.revision}:${JSON.stringify(activeModal.props)}`} page={{ ...modalPage, props: { ...modalPage.props, ...activeModal.props } }}
       deps={{ ...registeredDeps(modalPage, request, navigate), fileHandlers: deps?.fileHandlers, renderInline: deps?.renderInline, closeModal: () => { if (currentModal.current === modal) setModal(null); },
         ...(modal?.action && { offerDraftText(text: string) {
@@ -327,7 +327,7 @@ function App() {
         fallback: <ModuleModalFallback copyText={activeModal.fallbackCopyText ?? activeModal.props.path} />,
         loadingFallback: <ModuleModalFallback loading />,
       })} />}
-  </ModuleModalOverlay>}</AppShell></EventsDisconnected.Provider>;
+  </ModuleModalOverlay>}</AppShell></SystemProviders></EventsDisconnected.Provider>;
 }
 
 createRoot(document.getElementById("web-root")!).render(<QueryClientProvider client={queryClient}><ToastProvider><ConfirmationProvider><App /></ConfirmationProvider></ToastProvider></QueryClientProvider>);

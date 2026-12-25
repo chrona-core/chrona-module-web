@@ -1,12 +1,13 @@
 import { applicationCall, chrona, ModelError, on, onDisconnect, readItems } from "chrona";
 import { z } from "zod";
+import { isDeepStrictEqual } from "node:util";
 import { storage } from "chrona/storage";
 import { settingsAction, settingsActionResult, settingsView as declarativeSettingsView } from "./declarative-settings";
 import { createPages, pageDirectory, PageRejection, pageToolNames, vendorJavascriptFile, type Caller, type ModuleState } from "./pages";
 import { shareVendorImports } from "./page-resources";
 import { transferPageFile } from "./page-transfer";
 import { todayView } from "./today";
-import { declaredView, publishSettings, settingsView, updateSettings, type DeclaredSettings } from "./settings";
+import { declaredView, derived, settingsControls, online, publishSettings, settingsView, updateSettings, type DeclaredSettings } from "./settings";
 import { appOverview, systemApps } from "./app-overview";
 import { decodeBase64 } from "./attachments";
 import { createWebHttp, readWebHostConfiguration } from "./http";
@@ -220,7 +221,8 @@ async function moduleSettings(moduleId: string, body?: Args) {
   ]);
   const module = modules.find(item => item.id === moduleId);
   if (!module) throw Object.assign(new Error("没有这个模块"), { code: "not_found" });
-  const credentials = secrets.filter(secret => secret.modules.includes(module.name)).map(({ name, configured }) => ({ name, configured }));
+  if (config) settingsControls(config);
+  const credentials = secrets.filter(secret => secret.modules.includes(module.name)).map(({ name, configured }) => ({ name, configured, accounts: config?.accounts?.[name] }));
   const target = { moduleId, tool: "settings" };
   const reference = module.status !== "active" ? null : await call("modules.tools", { target }).catch((error: unknown) => {
     if (error && typeof error === "object" && "code" in error && error.code === "not_found") return null;
@@ -231,12 +233,52 @@ async function moduleSettings(moduleId: string, body?: Args) {
   const supported = visibility?.length === 1 && visibility[0] === "owner" && Object.hasOwn(properties ?? {}, "action");
   const hash = config?.hash ?? reference?.source?.hash;
   const options = { expectedTarget: { moduleId, ...(hash ? { hash } : {}) } };
-  if (config && (action.action === "upsert-item" || action.action === "delete-item" || action.action === "validate")) {
+  if (config?.settingsTool && !supported && action.action !== "read") throw new ModelError("forbidden", "请修改配置源码。");
+  if (config && (action.action === "write" || action.action === "upsert-item" || action.action === "delete-item" || action.action === "validate")) {
     const input = action.action === "validate" ? action.input : action;
+    if (input.action !== "delete-item") {
+      const fields = input.action === "write" ? config.schema : config.schema[input.collection]?.fields;
+      for (const [name, value] of Object.entries(input.action === "write" ? input.values : input.item)) {
+        if (fields?.[name]?.type === "strings" && (!Array.isArray(value) || value.some(item => typeof item !== "string"))) {
+          throw new ModelError("invalid", `${name}: expected string[]`);
+        }
+      }
+    }
     if (input.action !== "write" && config.schema[input.collection]?.type === "collection") {
-      if (!supported || !config.managed || !["immediate", "next-task", "reload"].includes(config.schema[input.collection]!.apply)) throw new ModelError("forbidden", "请修改配置源码。");
+      if (!online(config, input.collection) || derived(config, input.collection)) throw new ModelError("forbidden", "请修改配置源码。");
       if (action.base?.baseline !== config.base.baseline || action.base.revision !== config.base.revision) {
         throw new ModelError("conflict", "配置已变化，请刷新后重试。");
+      }
+      const spec = config.schema[input.collection]!;
+      const key = spec.itemKey!;
+      const id = input.action === "upsert-item" ? input.item[key] : input.itemKey;
+      const current = config.values[input.collection] as Args[];
+      const index = current.findIndex(row => row[key] === id);
+      const protectedFields = config.origins?.[input.collection]?.rows?.[String(id)];
+      if (protectedFields && Object.keys(protectedFields).some(name => input.action === "delete-item" || !isDeepStrictEqual(input.item[name], current[index]?.[name]))) {
+        throw new ModelError("forbidden", "请修改配置源码。");
+      }
+      const explicit = config.explicit?.[input.collection] as Args[] | undefined;
+      function intent(rows: Args[]) {
+        if (!config?.explicit) return rows;
+        return rows.map(row => {
+          const original = explicit?.find(old => old[key] === row[key]);
+          const effective = current.find(old => old[key] === row[key]);
+          if (!effective) return row;
+          return Object.fromEntries(Object.entries(row).filter(([field, value]) => field === key ||
+            Object.hasOwn(original ?? {}, field) || !isDeepStrictEqual(value, effective[field])));
+        });
+      }
+      if (!supported) {
+        const rows = [...current];
+        if (input.action === "delete-item") {
+          if (index < 0) throw new ModelError("not_found", "没有这条记录。");
+          rows.splice(index, 1);
+        } else rows[index < 0 ? rows.length : index] = Object.fromEntries(Object.entries(input.item).filter(([name, value]) => protectedFields?.[name] || !spec.fields?.[name]?.optional || value !== "" && value !== null));
+        const generation = { ...action.base, change: { name: module.name, settings: { [input.collection]: intent(rows) } } };
+        if (action.action === "validate") await call("modules.compatibility", { generation });
+        else await publishSettings(call, generation);
+        return { ok: true, message: "" };
       }
       const change = input.action === "upsert-item" ? { action: input.action, collection: input.collection, item: input.item }
         : { action: input.action, collection: input.collection, itemKey: input.itemKey };
@@ -244,7 +286,7 @@ async function moduleSettings(moduleId: string, body?: Args) {
       if (action.action === "validate") return checked;
       const rows = checked.settings?.[input.collection];
       if (!checked.ok || !Array.isArray(rows)) throw new ModelError("invalid", checked.message);
-      await publishSettings(call, { ...action.base, change: { name: module.name, settings: { [input.collection]: rows } } });
+      await publishSettings(call, { ...action.base, change: { name: module.name, settings: { [input.collection]: intent(rows) } } });
       return { supported: true, credentials };
     }
   }
@@ -263,9 +305,9 @@ async function moduleSettings(moduleId: string, body?: Args) {
       const view = declarativeSettingsView.parse(await applicationCall(target, { action: "write", values: action.values }, options));
       return { supported: true, credentials, base: config.base, view: declaredView(config, view) };
     }
-    const settings = Object.fromEntries(Object.entries(action.values).filter(([key, value]) => config.values[key] !== value));
+    const settings = Object.fromEntries(Object.entries(action.values).filter(([key, value]) => !isDeepStrictEqual(config.values[key], value)));
     if (!Object.keys(settings).length) return { supported: true, credentials };
-    if (!config.managed || Object.keys(settings).some(key => !["immediate", "next-task", "reload"].includes(config.schema[key]!.apply))) throw new ModelError("forbidden", "请修改配置源码。");
+    if (Object.keys(settings).some(key => !online(config, key) || derived(config, key))) throw new ModelError("forbidden", "请修改配置源码。");
     const actions = properties?.action as { enum?: string[] } | undefined;
     if (supported && actions?.enum?.includes("validate")) {
       const validation = properties?.input ? { input: { action: "write", values: { ...config.values, ...settings } } } : { values: settings };

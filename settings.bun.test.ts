@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { settingsView, updateSettings } from "./settings";
+import { declaredView, settingsView, updateSettings } from "./settings";
 
 type Args = Record<string, unknown>;
 const kernel = { timezone: "UTC", runTimeoutMinutes: null, moduleModel: null, wake: { minIntervalMs: 60_000 }, modelUsage: [] };
@@ -68,4 +68,27 @@ test("kernel write and read failures propagate without touching applications", a
     }, input({ moduleModel: null }))).rejects.toThrow("kernel failure");
     expect(f.calls.every(([target]) => ["modules.compatibility", "modules.switch"].includes(target))).toBe(true);
   }
+});
+
+test("[WEB-084] declared lists replace comma-formatted settings by stable row key without losing live state", () => {
+  const view = declaredView({ base, managed: true, hash: "h", schema: {
+    channelTools: { type: "strings", apply: "next-task", description: "Tools" },
+    accounts: { type: "collection", itemKey: "id", apply: "reload", description: "Accounts", fields: {
+      id: { type: "string" }, keywords: { type: "strings", optional: true },
+    } },
+  }, values: { channelTools: ["files.read", "chat.list"], accounts: [{ id: "a", keywords: ["hello, world"] }, { id: "b", keywords: [] }] } }, {
+    version: 1, sections: [{ id: "general", title: "General", fields: [
+      { kind: "string", key: "channelTools", label: "Allowed tools", description: "Comma separated" },
+      { kind: "collection", key: "accounts", label: "Accounts", itemKey: "id", itemTitleField: "id", fields: [
+        { kind: "string", key: "keywords", label: "Keywords", description: "Comma separated" },
+      ] },
+    ] }], values: { channelTools: "files.read, chat.list", accounts: [{ id: "b", keywords: "" }, { id: "a", keywords: "hello, world", _secretConfigured: true }] },
+  });
+  expect(view.sections[0]!.fields).toMatchObject([
+    { kind: "strings", label: "Allowed tools", description: "Tools" },
+    { kind: "collection", fields: [{ kind: "strings", label: "Keywords" }] },
+  ]);
+  expect(view.values).toEqual({ channelTools: ["files.read", "chat.list"], accounts: [
+    { id: "b", keywords: [] }, { id: "a", keywords: ["hello, world"], _secretConfigured: true },
+  ] });
 });

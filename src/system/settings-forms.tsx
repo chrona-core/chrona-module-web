@@ -1,9 +1,10 @@
+import { SettingSource } from "./setting-source";
 import { useConfirmation } from "../overlays";
 import { translate as t, useTranslation } from "../locale";
 import { ControlInput as ShadcnInput } from "../controls";
 import { Button as ShadcnButton } from "../controls";
 import { SettingRow } from "../steward-ui";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useAction } from "./action";
 import { useQuery } from "./query";
 import type { GenerationView } from "./generations";
@@ -38,7 +39,10 @@ function useSaveSettings() {
       action.refresh();
     });
   };
-  return { ...action, message, save };
+  const data = current.data;
+  const source = (field: string, value: unknown) => <SettingSource origin={data?.origins?.[field]} value={value} />;
+  const locked = (field: string) => !data?.last || ["expression", "inherited"].includes(data.origins?.[field]?.kind ?? "");
+  return { ...action, message, save, source, locked };
 }
 type Save = ReturnType<typeof useSaveSettings>;
 function Status({ save }: { save: Save }) {
@@ -54,6 +58,7 @@ export function RunTimeoutSettings({ props: { settings } }: { props: { settings:
   const id = useId();
   const save = useSaveSettings();
   const [minutes, setMinutes] = useState(String(settings.runTimeoutMinutes ?? ""));
+  useEffect(() => setMinutes(String(settings.runTimeoutMinutes ?? "")), [settings.runTimeoutMinutes]);
   const persist = (value: string) => save.save({ runTimeoutMinutes: value === "" ? null : Number(value) }, value === "" ? t("已取消任务总超时限制") : t("任务总超时已保存"));
   return <form onSubmit={event => { event.preventDefault(); persist(minutes); }}>
     <SettingRow
@@ -61,8 +66,10 @@ export function RunTimeoutSettings({ props: { settings } }: { props: { settings:
       htmlFor={id}
       description={t("默认不限时。填写 1–525600 的整数；留空并保存可取消限制。仅对新启动的前台和后台任务生效，已启动的任务不受影响。")}
     >
+      {save.source("runTimeoutMinutes", settings.runTimeoutMinutes ?? null)}
+      {save.locked("runTimeoutMinutes") ? <span>{settings.runTimeoutMinutes ?? t("留空表示不限时")}</span> : <>
       <ShadcnInput id={id} name="runTimeoutMinutes" type="number" min={1} max={525600} step={1} placeholder={t("留空表示不限时")} value={minutes} disabled={save.pending} onChange={event => setMinutes(event.target.value)} />
-      <div className="row"><ShadcnButton type="submit" size="sm" className="primary" disabled={save.pending}>{t("保存任务总超时")}</ShadcnButton><ShadcnButton variant="outline" size="sm" type="button" disabled={save.pending} onClick={() => { setMinutes(""); persist(""); }}>{t("清除限制")}</ShadcnButton><Status save={save} /></div>
+      <div className="row"><ShadcnButton type="submit" size="sm" className="primary" disabled={save.pending}>{t("保存任务总超时")}</ShadcnButton><ShadcnButton variant="outline" size="sm" type="button" disabled={save.pending} onClick={() => { setMinutes(""); persist(""); }}>{t("清除限制")}</ShadcnButton><Status save={save} /></div></>}
     </SettingRow>
   </form>;
 }
@@ -80,9 +87,11 @@ export function TimerIntervalSettings({ minIntervalMs }: { minIntervalMs: number
       htmlFor={`${id}-input`}
       description={<span id={`${id}-help`}>{t("同一个应用的两次定时唤醒至少相隔这么久。不同应用分别计时。")}</span>}
     >
+      {save.source("wake", { minIntervalMs })}
+      {save.locked("wake") ? <span>{minIntervalMs / 1000}</span> : <>
       <ShadcnInput id={`${id}-input`} name="minIntervalSeconds" type="number" min={1} max={86400} step={0.001}
         defaultValue={minIntervalMs / 1000} required disabled={save.pending} aria-describedby={`${id}-help`} />
-      <div className="row"><ShadcnButton type="submit" size="sm" variant="primary" disabled={save.pending}>{t("保存唤醒间隔")}</ShadcnButton><Status save={save} /></div>
+      <div className="row"><ShadcnButton type="submit" size="sm" variant="primary" disabled={save.pending}>{t("保存唤醒间隔")}</ShadcnButton><Status save={save} /></div></>}
     </SettingRow>
   </form>;
 }
@@ -100,8 +109,10 @@ function BudgetTimezone({ settings }: { settings: GlobalSettings }) {
       htmlFor={id}
       description={t("应用模型的每日额度按此时区重置，与通知的免打扰时段分开。")}
     >
+      {save.source("timezone", settings.timezone)}
+      {save.locked("timezone") ? <span>{settings.timezone}</span> : <>
       <ShadcnInput id={id} name="timezone" defaultValue={settings.timezone} required />
-      <div className="row"><ShadcnButton type="submit" size="sm" variant="primary" disabled={save.pending}>{t("保存预算时区")}</ShadcnButton><Status save={save} /></div>
+      <div className="row"><ShadcnButton type="submit" size="sm" variant="primary" disabled={save.pending}>{t("保存预算时区")}</ShadcnButton><Status save={save} /></div></>}
     </SettingRow>
   </form>;
 }
@@ -122,6 +133,8 @@ function KernelCapsSettings({ current }: { current: GlobalSettings["moduleModel"
       label={t("模型调用硬上限")}
       description={t("内核限制全部应用的模型调用额度和事件时长。未单独列出的应用共享每日合计上限。")}
     >
+      {save.source("moduleModel", current)}
+      {save.locked("moduleModel") ? <code style={{ overflowWrap: "anywhere" }}>{JSON.stringify(current)}</code> : <>
       <div className="settings-number-fields">{capNumbers.map(field => <NumberField key={field.name} {...field} value={current?.[field.name] ?? field.fallback} />)}</div>
       {caps.length > 0 && <span className="muted">{t("单独应用每日上限（应用标识 / 每日次数）：")}</span>}
       {caps.map((row, index) => <div className="cap-row" key={index}><CapFields row={row} change={value => setCaps(rows => rows.map((item, at) => at === index ? value : item))} /><ShadcnButton variant="ghost" size="xs" type="button" onClick={() => setCaps(rows => rows.filter((_, at) => at !== index))}>{t("移除此上限")}</ShadcnButton></div>)}
@@ -130,7 +143,7 @@ function KernelCapsSettings({ current }: { current: GlobalSettings["moduleModel"
         <ShadcnButton variant="outline" size="sm" type="button" onClick={() => setCaps(rows => [...rows, { module: "", calls: "" }])}>{t("加一个应用上限")}</ShadcnButton>
         {current ? <ShadcnButton variant="ghost" size="sm" type="button" disabled={save.pending} onClick={async () => { if (await confirm({ title: t("关闭后应用都不能调用模型，确定？"), danger: true })) save.save({ moduleModel: null }); }}>{t("关闭模型调用额度")}</ShadcnButton> : null}
         <Status save={save} />
-      </div>
+      </div></>}
     </SettingRow>
   </form>;
 }

@@ -1,5 +1,7 @@
 export interface BuildChronaPageOptions {
   entry: string;
+  registration?: { title: string; registrations?: Record<string, Record<string, unknown>>; [key: string]: unknown };
+  output?: string;
   module: string;
   css?: string;
   vendorStyles?: readonly string[];
@@ -8,6 +10,7 @@ export interface BuildChronaPageOptions {
 
 export interface BuiltChronaPage {
   javascript: string;
+  registration?: string;
   css?: string;
   vendorCss?: string;
   vendorJavascript?: Record<string, string>;

@@ -34,13 +34,23 @@ async function run() {
   const host: SystemHost = {
     async web(path, options) {
       if (path === "/pages" || path === "/modules") return [];
+      if (path === "/generations/current") return { generation: { origins: {
+        timezone: { kind: "expression", path: "chrona.config.ts", line: 4, expression: "sharedZone" },
+        moduleModel: { kind: "inherited", path: "chrona.config.ts" },
+      }, generationId: "test", baseline: "base", members: [], history: [], last: { current: true, revision: "rev", observations: [] } } };
+      if (path === "/config/history") {
+        const values = { kernel: {}, modules: {} };
+        return { config: { root: "config", revision: "rev", entries: [], changes: [], sourceDiff: "", pending: [], effective: values, defaults: values, overrides: values } };
+      }
       if (path === "/kernel-update") {
         if (options?.method === "POST") updates.push(options.body);
         return { current: { version: "0.4.0" }, phase: "idle", preferences: { source: "file:///srv/releases", autoCheck: true } };
       }
       if (path !== "/settings") throw new Error(`Unexpected path ${path}`);
       if (options?.method === "POST") {
-        const patch = options.body as { runTimeoutMinutes?: number | null; wake?: { minIntervalMs: number } }; patches.push(patch);
+        const body = options.body as { baseline: string; revision: string; settings: { runTimeoutMinutes?: number | null; wake?: { minIntervalMs: number } } };
+        if (body.baseline !== "base" || body.revision !== "rev") throw new Error("Missing settings baseline");
+        const patch = body.settings; patches.push(patch);
         if (pending) await pending.promise;
         if (fail) throw new Error("受控保存失败，请重试");
         if (patch.runTimeoutMinutes !== undefined) runTimeoutMinutes = patch.runTimeoutMinutes;
@@ -56,6 +66,8 @@ async function run() {
     await until(() => has("正在读取内核设置"));
     assert(element.querySelector('input[name="runTimeoutMinutes"]') === null && patches.length === 0, "loading does not show a premature form or save a default");
     loading.resolve(); await until(() => !!input());
+    assert(has("表达式 · chrona.config.ts:4") && has("sharedZone") && has("UTC") && has("继承值 · chrona.config.ts"), "global derived values show their sources");
+    assert(!element.querySelector('[name="timezone"]') && !has("保存预算时区") && !has("保存内核额度") && !has("编辑表达式") && !has("改为固定值"), "global derived settings are read-only");
     assert(input().value === "" && patches.length === 0, "default unlimited is blank and never written on mount");
     assert(input().labels?.[0]?.textContent === "任务总超时（分钟）", "timeout has its Chinese accessible label");
     assert(has("默认不限时") && has("仅对新启动的前台和后台任务生效") && has("已启动的任务不受影响"), "scope and unlimited behavior are explicit");

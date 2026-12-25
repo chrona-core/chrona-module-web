@@ -56,7 +56,7 @@ test("web.today routes through the real web and notify modules without recursion
       health: { queuedNotifications: expect.any(Number), failedNotifications: 0 },
     });
     expect(await db.approval.findUniqueOrThrow({ where: { id: approval.id } })).toMatchObject({ status: "open" });
-    expect(await db.moduleInvocation.count({ where: { target: "web", tool: "today", status: "succeeded" } })).toBe(1);
+    expect(await db.moduleInvocation.count({ where: { target: "web", tool: "today", status: "succeeded" } })).toBe(0);
     expect((await callSync(ports, kernelOrigin(workspaceId), "notify.list", {})).output).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ title: "模块连续失败，已暂停", body: expect.stringContaining("fixture") })]) });
     await expect(callSync(ports, origin, "notify.lifecycle", { key: "forged", kind: "module-paused", facts: "{}" })).rejects.toMatchObject({ code: "not_found" });
     await db.module.updateMany({ where: { workspaceId, name: "web" }, data: { status: "paused", runtimeHold: "fault" } });

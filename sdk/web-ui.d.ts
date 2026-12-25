@@ -328,6 +328,8 @@ export declare function StickyFormBar(props: {
   saveLabel?: string;
   discardLabel?: string;
 }): ReactNode;
+/** Render the current module's settings, or only the selected keys. Web handles validation, saving and settings.saved. Derived values are read-only. */
+export declare function ModuleSettings(props: { fields?: readonly string[] }): ReactNode;
 export declare function SettingsForm(props: {
   dirty: boolean;
   saving?: boolean;

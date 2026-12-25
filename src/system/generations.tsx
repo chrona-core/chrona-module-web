@@ -8,6 +8,7 @@ import { QueryStatus, useQuery } from "./query";
 
 type Entry = { generationId: string; at: string; source: string; status: string };
 export type GenerationView = {
+  origins?: Record<string, import("../../declarative-settings").Origin>;
   baseline: string; generationId: string; stableGenerationId?: string; history: Entry[];
   last: { revision: string; current: boolean; observations: { name: string; status: string }[] } | null;
   members: { name: string; enabled: boolean; status: string; hold?: string; hash: string }[];

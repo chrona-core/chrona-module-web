@@ -11,7 +11,9 @@ export function checkModelValues() {
   });
   // An explicit empty map lets an owner remove the last per-module override.
   assert.deepEqual(kernelCapsValue([], numbers), { maxCallsPerEvent: 3, maxOutputTokens: 4000, dailyCalls: 30, eventTimeoutMs: 123000, moduleDailyCalls: {} });
-  const render = (element: ReactElement) => renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(SystemContext.Provider, { value: { call: async () => { throw new Error("Rendering must not call tools"); }, refresh: () => {} } }, element)));
+  const client = new QueryClient();
+  client.setQueryData(["system", "generations", {}], { baseline: "test", last: { revision: "revision" } });
+  const render = (element: ReactElement) => renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(SystemContext.Provider, { value: { call: async () => { throw new Error("Rendering must not call tools"); }, refresh: () => {} } }, element)));
   const settings = { timezone: "UTC", moduleModel: kernelCapsValue([], numbers) };
   const caps = render(createElement(ModuleModelSettings, { props: { settings, section: "caps" } }));
   for (const name of ["maxCallsPerEvent", "maxOutputTokens", "dailyCalls", "eventTimeoutMs"]) assert.ok(caps.includes(`name="${name}"`), name);

@@ -8,6 +8,7 @@ const secretScalar = z.object({ ...common, kind: z.literal("secret"), secretName
 const condition = z.object({ field: key, equals: z.union([z.string(), z.boolean()]) });
 const scalar = z.discriminatedUnion("kind", [
   z.object({ ...common, kind: z.literal("string"), placeholder: z.string().optional(), required: z.boolean().optional(), monospace: z.boolean().optional() }),
+  z.object({ ...common, kind: z.literal("strings"), required: z.boolean().optional() }),
   z.object({ ...common, kind: z.literal("number"), placeholder: z.string().optional(), required: z.boolean().optional(), min: z.number().optional(), max: z.number().optional(), step: z.number().positive().optional() }),
   z.object({ ...common, kind: z.literal("boolean"), defaultValue: z.boolean().optional() }),
   z.object({ ...common, kind: z.literal("select"), options: z.array(z.object({ value: z.string(), label: z.string(), description: z.string().optional() })), allowCustom: z.boolean().optional(), required: z.boolean().optional(), placeholder: z.string().optional() }),
@@ -43,6 +44,11 @@ export const settingsActionResult = z.object({ ok: z.boolean(), message: z.strin
 export type ScalarField = z.infer<typeof scalar>;
 export type SecretScalar = z.infer<typeof secretScalar>;
 export type CollectionField = z.infer<typeof collection>;
-export type SettingsView = z.infer<typeof settingsView>;
+export type FieldOrigin = { kind: string; path: string; line?: number; expression?: string };
+export type Origin = FieldOrigin & {
+  kind: "literal" | "expression" | "inherited" | "default";
+  rows?: Record<string, Record<string, FieldOrigin>>;
+};
+export type SettingsView = z.infer<typeof settingsView> & { origins?: Record<string, Origin> };
 export type SettingsAction = z.infer<typeof settingsAction>;
-export type ModuleSettings = { base?: z.infer<typeof base>; supported: boolean; credentials: { name: string; configured: boolean }[]; view?: SettingsView };
+export type ModuleSettings = { base?: z.infer<typeof base>; supported: boolean; credentials: { name: string; configured: boolean; accounts?: string }[]; view?: SettingsView };

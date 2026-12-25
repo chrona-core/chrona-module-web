@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { expect, test, viewports } from "./browser-test.fixture";
 
-test("global Settings saves and clears the optional task timeout and timer interval across viewports", async ({ context }) => {
+test("[WEB-043] [WEB-083] global Settings saves and clears the optional task timeout and timer interval across viewports", async ({ context }) => {
   const bundle = await Bun.build({ entrypoints: [join(import.meta.dir, "src/settings-timeout.browser-test.tsx")], target: "browser", minify: true, define: { "process.env.NODE_ENV": '"production"' } });
   expect(bundle.success).toBe(true);
   const [script, base, primitives, shell] = await Promise.all([
@@ -26,7 +26,7 @@ test("global Settings saves and clears the optional task timeout and timer inter
         await page.goto(server.url.href);
         await page.waitForFunction(() => "timeoutSettingsTest" in window);
         const checks = await page.evaluate(() => (window as unknown as { timeoutSettingsTest: { run: () => Promise<string[]> } }).timeoutSettingsTest.run());
-        expect(checks.length).toBe(24);
+        expect(checks.length).toBe(26);
         expect(errors).toEqual([]);
       } finally { await page.close(); }
     }

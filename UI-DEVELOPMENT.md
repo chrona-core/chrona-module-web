@@ -1,10 +1,12 @@
 # Chrona Web 应用页面开发
 
+在页面、抽屉或对话框中从 `@chrona/web-ui` 导入 `ModuleSettings`。用 `<ModuleSettings fields={["history"]} />` 嵌入本应用指定设置，省略 `fields` 显示完整面板。不要嵌套在其他表单里。Web 根据声明选择开关、数字、文本、枚举、字符串列表或集合控件，合并应用提供的标签、凭据与行操作。筛选时不会附带其他字段和独立凭据。保存后用 `useModuleEvent("settings.saved", refresh)` 更新业务视图。顶层和集合行内的 `type: "strings"` 按项编辑，校验和写入均使用 `string[]`，不以逗号分隔。表达式和继承值只展示生效值与来源。集合行内的受保护字段只读，所在行不能删除，但其他字段仍可编辑。
+
 先通过活动 Web 应用的 `catalog` 读取组件、运行时和登记约定。应用拥有页面和业务状态，Web 提供认证、导航、主题、路由及页面错误恢复。注册页面在同一 React 树中运行，拥有与 Web 外壳相同的浏览器权限。
 
 ## 构建与登记
 
-从 `@chrona/web-ui` 导入组件，默认导出 React 组件或 `defineChronaPage(Component)`。在 `build.config.ts` 声明 `page` 步骤、输入、输出及目标 Web SDK 摘要，标准构建调用 `buildChronaPage` 生成 `javascript` 和可选 `css`，保留共享运行时的 ESM 导入。模块自写浏览器端 JS 的构建产物上限为 256 KiB。自写 CSS 上限为 64 KiB，主题色优先使用语义变量。
+从 `@chrona/web-ui` 导入组件，默认导出 React 组件或 `defineChronaPage(Component)`。在 `module.config.ts` 声明 `page: { entry: "src/App.tsx", styles: ["src/page.css"] }`，不手工固定 SDK 摘要，标准构建调用 `buildChronaPage` 生成 `javascript` 和可选 `css`，保留共享运行时的 ESM 导入。模块自写浏览器端 JS 的构建产物上限为 256 KiB。自写 CSS 上限为 64 KiB，主题色优先使用语义变量。
 
 需要分开交付 npm 依赖时，在 `package.json` 的 `chronaPageVendorJavascript` 中按导入路径列出所需导出，例如 `{ "some-package": ["default", "namedExport"] }`，可用 `["*"]` 导出模块的全部命名导出。直接依赖须由 `bun.lock` 锁定。构建时将包根目录传入 `vendorRoot`，把返回的 `vendorJavascript` 保存为 `dist/` 下对应的文件，并在 `page-set` 同时传入这些文件的内容。使用动态 `import()` 时，浏览器在执行导入后再请求对应依赖文件。依赖样式可通过 `vendorStyles` 构建，随 `vendorCss` 注册，并以 `chronaPageVendorStyles` 记录对应的包入口供 Author 校验。
 

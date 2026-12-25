@@ -394,12 +394,55 @@ try {
   assert.equal((await post(settingsPath, changed)).status, 200);
   assert.deepEqual(calls.at(-1), ["modules.switch", { generation: { ...sourceBase, change: { name: "files", settings: { label: "B" } } }, planId }]);
   assert.equal(settingsCalls().length, beforeDeniedSettings);
+  // WEB-083: derived values and their sources are read-only.
+  declaredSettings.origins = { label: { kind: "expression", expression: "shared", path: "modules/files.ts" } };
+  const protectedView = await (await get(settingsPath)).json();
+  assert.equal(protectedView.view.sections[0].fields[0].immutableOnEdit, true);
+  assert.equal((await post(settingsPath, changed)).status, 403);
+  assert.deepEqual(protectedView.view.origins, declaredSettings.origins);
+  for (const expression of ["other", null]) {
+    assert.equal((await post(settingsPath, { action: "expression", field: "label", expression, base: sourceBase })).status, 400);
+    assert.equal((await post("/api/web/settings", { action: "expression", field: "timezone", expression, base: sourceBase })).status, 400);
+  }
+  declaredSettings = { base: sourceBase, managed: true, hash: "h", values: { rules: [] }, schema: {
+    rules: { type: "collection", description: "Rules", apply: "reload", itemKey: "id", fields: {
+      id: { type: "string" }, amount: { type: "number", min: 0 }, mode: { type: "string", choices: ["low", "high"] }, active: { type: "boolean" },
+    } },
+  } };
+  const generated = await (await get(settingsPath)).json();
+  assert.deepEqual(generated.view.sections[0].fields[0].fields.map((field: Args) => field.kind), ["string", "number", "select", "boolean"]);
+  const rule = { id: "one", amount: 0, mode: "low", active: false };
+  const addRule = { action: "upsert-item", base: sourceBase, collection: "rules", item: rule };
+  assert.equal((await post(settingsPath, addRule)).status, 200);
+  assert.deepEqual(calls.at(-1), ["modules.switch", { generation: { ...sourceBase, change: { name: "files", settings: { rules: [rule] } } }, planId }]);
+  declaredSettings.values = { rules: [rule] };
+  declaredSettings.origins = { rules: { kind: "literal", path: "modules/files.ts", rows: { one: { amount: { kind: "expression", path: "modules/files.ts" } } } } };
+  assert.deepEqual((await (await get(settingsPath)).json()).view.origins, declaredSettings.origins);
+  assert.equal((await post(settingsPath, { ...addRule, item: { ...rule, amount: 2 } })).status, 403);
+  assert.equal((await post(settingsPath, { action: "delete-item", base: sourceBase, collection: "rules", itemKey: "one" })).status, 403);
+  const updated = { ...rule, active: true };
+  assert.equal((await post(settingsPath, { ...addRule, item: updated })).status, 200);
+  assert.deepEqual(calls.at(-1), ["modules.switch", { generation: { ...sourceBase, change: { name: "files", settings: { rules: [updated] } } }, planId }]);
+  declaredSettings.settingsTool = true;
+  assert.equal((await post(settingsPath, addRule)).status, 403);
+  declaredSettings.settingsTool = false;
+  declaredSettings.origins = { rules: { kind: "inherited", path: "modules/files.ts" } };
+  assert.equal((await post(settingsPath, addRule)).status, 403);
+  // WEB-084: a list is a single setting, including when explicitly cleared.
+  declaredSettings = { base: sourceBase, managed: true, hash: "h", values: { channelTools: ["files.read"] }, schema: {
+    channelTools: { type: "strings", description: "Tools", apply: "next-task" },
+  } };
+  const toolsWrite = { action: "write", base: sourceBase, values: { channelTools: [] } };
+  assert.equal((await post(settingsPath, { ...toolsWrite, values: { channelTools: "files.read" } })).status, 400);
+  assert.equal((await post(settingsPath, toolsWrite)).status, 200);
+  assert.deepEqual(calls.at(-1), ["modules.switch", { generation: { ...sourceBase, change: { name: "files", settings: { channelTools: [] } } }, planId }]);
   // CONFIG-001: only static rows returned by the application reach the managed edit.
   settingsVisibility = ["owner"];
   declaredSettings = { base: sourceBase, managed: true, hash: "h", values: { items: [] }, schema: {
-    items: { type: "collection", description: "Items", apply: "reload" },
+    items: { type: "collection", description: "Items", apply: "reload", itemKey: "id", fields: { id: { type: "string" }, keywords: { type: "strings" } } },
   } };
-  const add = { action: "upsert-item", collection: "items", item: { id: "a" } };
+  const add = { action: "upsert-item", collection: "items", item: { id: "a", keywords: ["hello, world"] } };
+  assert.equal((await post(settingsPath, { action: "validate", base: sourceBase, input: { ...add, item: { id: "a", keywords: [1] } } })).status, 400);
   assert.equal((await post(settingsPath, add)).status, 409);
   assert.equal((await post(settingsPath, { action: "write", values: { items: [] }, base: sourceBase })).status, 400);
   settingsResponse = { ok: true, message: "ready", settings: { items: [add.item], ignored: true } };

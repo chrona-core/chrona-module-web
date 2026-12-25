@@ -63,6 +63,26 @@ const tools = [
   { target: { moduleId: mindApp.id, tool: "list" }, label: "mind.list", moduleId: mindApp.id, inputSchema: { type: "object" } },
 ];
 let workbenchSettings = { compact: false };
+const declaredSettings = {
+  managed: true, hash: workbenchApp.activeHash, base: { baseline: "first", revision: "original" },
+  values: { compact: false, timezone: "UTC", privateField: "other", channelTools: ["files.read"],
+    rules: [{ id: "one", amount: 0, note: "first", senders: ["one@example.test"], keywords: ["hello, world"] }, { id: "two", amount: 2, note: "second" }] },
+  origins: {
+    timezone: { kind: "expression", path: "modules/workbench.ts", expression: "sharedZone" },
+    rules: { kind: "literal", path: "modules/workbench.ts", rows: { one: {
+      amount: { kind: "expression", path: "modules/workbench.ts" }, senders: { kind: "expression", path: "modules/workbench.ts" },
+    } } },
+  },
+  schema: {
+    compact: { type: "boolean", description: "Compact", apply: "reload" },
+    timezone: { type: "string", description: "Zone", apply: "reload" },
+    privateField: { type: "string", description: "Hidden", apply: "reload" },
+    channelTools: { type: "strings", description: "Tools", apply: "next-task" },
+    rules: { type: "collection", description: "Rules", apply: "reload", itemKey: "id", fields: {
+      id: { type: "string" }, amount: { type: "number" }, note: { type: "string" }, senders: { type: "strings", optional: true }, keywords: { type: "strings", optional: true },
+    } },
+  },
+};
 let hostAction = "update";
 let hostStatus = "Update available";
 const hostCollection = {
@@ -108,13 +128,19 @@ const fixture = {
     paths: { module: base, data, content: join(temporary, "content") },
     dependencies: { notify: "notify-id", remind: "remind-id" },
     serve: (callback: typeof handler) => { handler = callback; },
-    async call(address: string | { moduleId: string; tool: string }, input?: { approval?: string; moduleId?: string; target?: { moduleId: string; tool: string }; action?: string; values?: { compact: boolean }; collection?: string; itemKey?: string; actionId?: string }) {
+    async call(address: string | { moduleId: string; tool: string }, input?: { settingsModuleId?: string; generation?: { change: { settings: object } }; approval?: string; moduleId?: string; target?: { moduleId: string; tool: string }; action?: string; values?: { compact: boolean }; collection?: string; itemKey?: string; actionId?: string }) {
       const target = typeof address === "string" ? address : `${address.moduleId}.${address.tool}`;
       if (state === "slow") await Bun.sleep(350);
       if (state === "error" && target === "activity.runtime") throw new ModelError("unavailable", "Fixture runtime unavailable");
       switch (target) {
         case "modules.list": return list(apps);
-        case "modules.compatibility": return { generation: null };
+        case "modules.compatibility":
+          if (state === "declared-settings" && input?.settingsModuleId === workbenchApp.id) return { generation: declaredSettings };
+          return { generation: state === "declared-settings" && input?.generation ? { planId: "settings-plan", revision: "changed" } : null };
+        case "modules.switch":
+          if (state !== "declared-settings" || !input?.generation) return list();
+          Object.assign(declaredSettings.values, input.generation.change.settings);
+          return { status: "configured" };
         case "modules.disable":
         case "modules.enable": {
           const app = apps.find(app => app.id === input?.moduleId);
@@ -124,7 +150,7 @@ const fixture = {
         }
         case "modules.tools":
           if (!input?.target) return list(tools.map(tool => ({ ...tool, visibility: ["owner"] })));
-          if (input.target.moduleId !== workbenchApp.id || input.target.tool !== "settings") throw new ModelError("not_found", "No settings tool");
+          if (state === "declared-settings" || input.target.moduleId !== workbenchApp.id || input.target.tool !== "settings") throw new ModelError("not_found", "No settings tool");
           return { admission: { visibility: ["owner"] }, inputSchema: tools[0]!.inputSchema, source: { hash: workbenchApp.activeHash } };
         case "modules.overview": return { app: apps[0], permissions: { module: "workbench", secrets: [] } };
         case "approvals.list": return list(approvals);
@@ -299,7 +325,7 @@ export default defineChronaPage(function GoldenWorkspacePage() {
 });`;
 
 const settingsArchetypeSource = `import {
-  defineChronaPage, PageShell, SectionPanel, SettingsForm, SettingRow, Input, Select,
+  defineChronaPage, PageShell, SectionPanel, ModuleSettings, SettingsForm, SettingRow, Input, Select,
 } from "@chrona/web-ui";
 import { useState } from "react";
 
@@ -330,6 +356,7 @@ export default defineChronaPage(function GoldenSettingsPage() {
         </SettingRow>
       </SettingsForm>
     </SectionPanel>
+    <ModuleSettings fields={["compact", "timezone", "channelTools", "rules"]} />
   </PageShell>;
 });`;
 

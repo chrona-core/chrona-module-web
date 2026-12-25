@@ -84,7 +84,7 @@ export function Settings() {
       {settings && <UpdateSettings />}
       {settings && <SectionPanel title={t("运行限制")} flush>
         <div className="ui-setting-list">
-          <RunTimeoutSettings key={settings.runTimeoutMinutes ?? "unlimited"} props={{ settings }} />
+          <RunTimeoutSettings props={{ settings }} />
           {settings.wake && <TimerIntervalSettings key={settings.wake.minIntervalMs} minIntervalMs={settings.wake.minIntervalMs} />}
         </div>
       </SectionPanel>}

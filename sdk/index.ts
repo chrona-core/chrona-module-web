@@ -1,4 +1,5 @@
 export * from "../src/ui";
+export { ModuleSettings } from "../src/system/declarative-settings";
 export { FilterablePicker, type FilterablePickerProps, type PickerGroup } from "../src/picker";
 export * from "../src/steward-ui";
 export { defineChronaPage, InlineRenderer, useModuleHost, useModuleModal, useModuleQuery, useModuleMutation, useModuleEvent, useLocale, useModuleRoute, useModuleTranslation } from "../src/module-host";

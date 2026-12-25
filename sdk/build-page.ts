@@ -65,7 +65,31 @@ function checkRuntimeImports(source: string) {
   }
 }
 
-export async function buildChronaPage({ entry, module, css, vendorStyles = [], vendorRoot }: {
+type Registration = { title: string; registrations?: Record<string, Record<string, unknown>>; [key: string]: unknown };
+
+function registerPage({ registrations, ...presentation }: Registration, output: string, css: boolean, vendorCss: boolean, vendors: string[]) {
+  const base = output.slice(0, -3), dir = output.slice(0, output.lastIndexOf("/") + 1);
+  const files = { javascript: output, ...(css && { css: base + ".css" }), ...(vendorCss && { vendorCss: base + ".vendor.css" }) };
+  const pages = Object.entries(registrations ?? { main: {} }).map(([id, page]) =>
+    "slot" in page ? { id, match: page } : { ...page, id });
+  return `import { on as __pageOn, chrona as __pageHost } from "chrona";
+__pageOn("register", async () => {
+  const moduleId = __pageHost.dependencies.web;
+  if (!moduleId) throw new Error(${JSON.stringify(presentation.title + " requires Web")});
+  const read = path => Bun.file(__pageHost.paths.module + "/" + path).text();
+  const artifact = ${JSON.stringify(presentation)};
+  for (const [key, path] of Object.entries(${JSON.stringify(files)})) artifact[key] = await read(path);
+  for (const name of ${JSON.stringify(vendors)}) (artifact.vendorJavascript ??= {})[name] = await read(${JSON.stringify(dir)} + name);
+  for (const page of ${JSON.stringify(pages)}) {
+    const result = await __pageHost.call({ moduleId, tool: "page-set" }, { ...artifact, ...page });
+    if (result && typeof result === "object" && "error" in result) throw Error("Page registration failed: " + result.error);
+  }
+  return {};
+});`.replace(/[^\x00-\x7f]/g, char => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0"));
+}
+
+export async function buildChronaPage({ entry, module, css, vendorStyles = [], vendorRoot, registration, output = "dist/page.js" }: {
+  registration?: Registration; output?: string;
   entry: string; module: string; css?: string; vendorStyles?: readonly string[]; vendorRoot?: string;
 }) {
   if (!/^[a-z][a-z0-9-]{0,40}$/.test(module)) throw new Error("Invalid Chrona module name");
@@ -106,5 +130,6 @@ export async function buildChronaPage({ entry, module, css, vendorStyles = [], v
   const vendorJavascript = root && vendorPaths.size ? await buildChronaVendorJavascript(root, vendorImports) : undefined;
   checkRuntimeImports(javascript);
   for (const source of Object.values(vendorJavascript ?? {})) checkRuntimeImports(source);
-  return { javascript, ...(stylesheet ? { css: stylesheet } : {}), ...(vendorCss ? { vendorCss } : {}), ...(vendorJavascript ? { vendorJavascript } : {}) };
+  return { javascript, ...(registration && { registration: registerPage(registration, output, !!stylesheet, !!vendorCss, Object.keys(vendorJavascript ?? {})) }),
+    ...(stylesheet ? { css: stylesheet } : {}), ...(vendorCss ? { vendorCss } : {}), ...(vendorJavascript ? { vendorJavascript } : {}) };
 }

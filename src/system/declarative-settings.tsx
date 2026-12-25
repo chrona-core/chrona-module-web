@@ -1,11 +1,12 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import type { CollectionField, ModuleSettings, ScalarField, SecretScalar, SettingsAction, SettingsView } from "../../declarative-settings";
-import { Button, CheckControl, Combobox, Input, Select, SectionPanel, StatusBanner } from "../ui";
+import type { CollectionField, FieldOrigin, ModuleSettings, ScalarField, SecretScalar, SettingsAction, SettingsView } from "../../declarative-settings";
+import { Button, CheckControl, Combobox, Input, InputGroup, InputGroupButton, InputGroupInput, Select, SectionPanel, StatusBanner } from "../ui";
 import { Badge, ItemRow } from "../steward-ui";
 import { Dialog, useConfirmation } from "../overlays";
 import { useTranslation } from "../locale";
-import { WebRequestError } from "../module-host";
+import { SettingSource } from "./setting-source";
+import { WebRequestError, useModuleHost, emitModuleEvent } from "../module-host";
 import { confirmDiscard, useUnsavedChanges } from "../router";
 import { useAction } from "./action";
 import { Credentials } from "./credentials";
@@ -15,15 +16,33 @@ type Values = Record<string, unknown>;
 type Change = Extract<SettingsAction, { action: "write" | "upsert-item" | "delete-item" }>;
 const matches = (when: { field: string; equals: unknown } | undefined, values: Values) => !when || values[when.field] === when.equals;
 
+function StringList({ name, label, value, disabled, changed }: {
+  name: string; label: string; value: unknown; disabled?: boolean; changed(value: string[]): void;
+}) {
+  const t = useTranslation();
+  const [items, setItems] = useState<string[]>(() => Array.isArray(value) ? value : []);
+  const update = (next: string[]) => { setItems(next); changed(next); };
+  return <div className="ui-setting-control" role="group" aria-label={label}>
+    {items.map((item, index) => <InputGroup key={index} style={{ minWidth: 0 }}>
+      <InputGroupInput name={name} aria-label={`${label} ${index + 1}`} style={{ flex: 1 }} disabled={disabled} value={item}
+        onChange={event => update(items.map((text, at) => at === index ? event.target.value : text))} />
+      <InputGroupButton size="xs" aria-label={`${t("删除")} ${label} ${index + 1}`} disabled={disabled}
+        onClick={() => update(items.filter((_, at) => at !== index))}>{t("删除")}</InputGroupButton>
+    </InputGroup>)}
+    {!items.length && <span className="muted">{t("暂无记录。")}</span>}
+    <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => update([...items, ""])}>{t("添加")}</Button>
+  </div>;
+}
 
-function Field({ field, value, editing, pending, changed }: { changed(value: unknown): void; field: ScalarField; value: unknown; editing?: boolean; pending: boolean }) {
+function Field({ field, value, editing, pending, changed, origin }: { origin?: FieldOrigin; changed(value: unknown): void; field: ScalarField; value: unknown; editing?: boolean; pending: boolean }) {
   const t = useTranslation();
   const input = { name: field.key, disabled: pending || (editing && field.immutableOnEdit) };
   const initial = typeof value === "string" || typeof value === "number" ? value : "";
   return <div className="ui-setting-row">
-    <span className="ui-setting-info"><span className="ui-setting-label">{t(field.label)}</span>{field.description && <small className="ui-setting-desc">{t(field.description)}</small>}</span>
+    <span className="ui-setting-info"><span className="ui-setting-label">{t(field.label)}</span>{field.description && <small className="ui-setting-desc">{t(field.description)}</small>}<SettingSource origin={origin} value={value} /></span>
     <div className="ui-setting-control">
-      {field.kind === "boolean" ? <CheckControl {...input} aria-label={t(field.label)} onCheckedChange={changed} defaultChecked={(value ?? field.defaultValue) === true} /> :
+      {field.kind === "strings" ? <StringList {...input} label={t(field.label)} value={value} changed={changed} /> :
+        field.kind === "boolean" ? <CheckControl {...input} aria-label={t(field.label)} onCheckedChange={changed} defaultChecked={(value ?? field.defaultValue) === true} /> :
         field.kind === "select" && !field.allowCustom ? <Select {...input} hideLabel label={t(field.label)} defaultValue={String(initial)} required={field.required} onChange={changed}
           options={[{ value: "", label: field.placeholder ? t(field.placeholder) : "—" }, ...field.options.map(option => ({ value: option.value,
             label: option.description ? option.label + " · " + t(option.description) : option.label }))]} /> :
@@ -42,8 +61,13 @@ function Field({ field, value, editing, pending, changed }: { changed(value: unk
 function formValues(fields: ScalarField[], form: HTMLFormElement, previous: Values = {}, editing = false) {
   const data = new FormData(form);
   return Object.fromEntries(fields.map(field => {
+    if (editing && field.immutableOnEdit) return [field.key, previous[field.key]];
+    if (field.kind === "strings") {
+      const items = data.getAll(field.key);
+      return [field.key, !items.length && field.required === false && previous[field.key] === undefined ? undefined : items];
+    }
     const value = data.get(field.key);
-    return [field.key, editing && field.immutableOnEdit ? previous[field.key] : field.kind === "boolean" ? value !== null : field.kind === "number" ? value ? Number(value) : null : value];
+    return [field.key, field.kind === "boolean" ? value !== null : field.kind === "number" ? value ? Number(value) : null : value];
   }));
 }
 
@@ -51,15 +75,20 @@ export function useModuleSettings(id: string, enabled = true) {
   return useQuery<ModuleSettings>("module-settings", { id }, 0, enabled);
 }
 
-export function ModuleSettingsPanel({ id, name, onSave }: { id: string; name: string; onSave?: () => void }) {
+export function ModuleSettings({ fields }: { fields?: readonly string[] }) {
+  const { moduleId, module } = useModuleHost();
+  return <ModuleSettingsPanel id={moduleId} name={module} fields={fields} onSave={() => emitModuleEvent({ type: "module.event", moduleId, module, topic: "settings.saved", payload: null, at: new Date().toISOString() })} />;
+}
+export function ModuleSettingsPanel({ id, name, onSave, fields }: { id: string; name: string; onSave?: () => void; fields?: readonly string[] }) {
   const t = useTranslation();
   const query = useModuleSettings(id);
   const data = query.data;
   const bound = new Set(data?.view?.managedCredentials ?? data?.view?.sections.flatMap(section => section.fields.flatMap(field => field.kind === "collection" && field.secretBinding && !field.secretBinding.when ? [field.secretBinding.secretName] : [])));
-  const credentials = data?.credentials.filter(secret => !bound.has(secret.name)) ?? [];
+  const view = fields && data?.view ? { ...data.view, sections: data.view.sections.map(section => ({ ...section, fields: section.fields.filter(field => fields.includes(field.key)) })).filter(section => section.fields.length) } : data?.view;
+  const credentials = fields ? [] : data?.credentials.filter(secret => !bound.has(secret.name)) ?? [];
   return <>
     <QueryStatus query={query} />
-    {data?.view && <DeclarativeSettingsForm id={id} base={data.base} view={data.view} declared={data.credentials.map(secret => secret.name)} refresh={() => { query.retry(); onSave?.(); }} />}
+    {data && view && <DeclarativeSettingsForm id={id} base={data.base} view={view} declared={data.credentials.map(secret => secret.name)} refresh={() => { query.retry(); onSave?.(); }} />}
     {credentials.length > 0 && <SectionPanel title={t("访问凭据")}>
       <Credentials props={{ permissions: { module: name, secrets: credentials.map(secret => ({ ...secret, fields: data?.view?.credentialFields?.[secret.name] ?? [] })), model: null, capabilities: [], grants: [], approvals: [] } }} />
     </SectionPanel>}
@@ -72,7 +101,7 @@ export function DeclarativeSettingsForm({ id, base, view, declared, refresh }: {
   const action = useAction();
   const confirm = useConfirmation();
   const [message, setMessage] = useState("");
-  const [editor, setEditor] = useState<{ field: CollectionField; item?: Values }>();
+  const [editor, setEditor] = useState<{ field: CollectionField; item?: Values; origins?: Record<string, FieldOrigin> }>();
   const [editorValues, setEditorValues] = useState<Values>({});
   const [savedFields, setSavedFields] = useState<Record<string, boolean>>({});
   const [authorization, setAuthorization] = useState<{ url: string; redirectUri: string }>();
@@ -109,9 +138,10 @@ export function DeclarativeSettingsForm({ id, base, view, declared, refresh }: {
     catch (error) { if (!(error instanceof WebRequestError) || error.code !== "not_found") throw error; }
     mark(name, [field], false);
   };
-  const openEditor = (field: CollectionField, item?: Values) => {
+  const openEditor = (field: CollectionField, item?: Values, origins?: Record<string, FieldOrigin>) => {
     setEditorValues(item ?? {});
-    setEditor({ field, item });
+    if (origins) field = { ...field, fields: field.fields.map(child => origins[child.key] ? { ...child, immutableOnEdit: true } : child) };
+    setEditor({ field, item, origins });
   };
   const saveItem = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -146,7 +176,7 @@ export function DeclarativeSettingsForm({ id, base, view, declared, refresh }: {
         {scalar.length > 0 && <form method="post" aria-label={t(section.title)} className="declarative-settings-form" key={JSON.stringify(plain.map(field => view.values[field.key]))} onChange={() => dirtySection(section.id, true)} onSubmit={event => {
           event.preventDefault();
           const form = event.currentTarget;
-          const change = { action: "write", values: formValues(plain, form, view.values, true) } as const;
+          const change = { action: "write", values: formValues(plain.filter(field => !view.origins?.[field.key] || !field.immutableOnEdit), form, view.values, true) } as const;
           const inputs = Array.from(form.querySelectorAll<HTMLInputElement>("[data-settings-secret-name]"));
           run(async () => {
             const validation = section.validate && inputs.some(input => input.value) ? await validate(change) : undefined;
@@ -163,7 +193,7 @@ export function DeclarativeSettingsForm({ id, base, view, declared, refresh }: {
           });
         }}>
           <div className="ui-setting-list">{scalar.map(field => {
-            if (field.kind !== "secret") return <Field changed={() => dirtySection(section.id, true)} key={field.key} field={field} value={view.values[field.key]} pending={action.pending} editing />;
+            if (field.kind !== "secret") return <Field origin={view.origins?.[field.key]} changed={() => dirtySection(section.id, true)} key={field.key} field={field} value={view.values[field.key]} pending={action.pending} editing />;
             const saved = configured(field.secretName, field.secretField, field.configured);
             return <div className="ui-setting-row" key={field.key}>
               <label className="ui-setting-info" htmlFor={`${id}-${section.id}-${field.key}`}><span className="ui-setting-label">{t(field.label)}</span>{field.description && <small className="ui-setting-desc">{t(field.description)}</small>}</label>
@@ -183,11 +213,12 @@ export function DeclarativeSettingsForm({ id, base, view, declared, refresh }: {
           const items = Array.isArray(view.values[field.key]) ? view.values[field.key] as Values[] : [];
           return <div key={field.key} className="ui-stack">
             <div className="row" style={{ justifyContent: "space-between" }}>
-              <div><h3>{t(field.label)}</h3>{field.description && <p className="muted">{t(field.description)}</p>}</div>
-              <Button type="button" size="sm" disabled={action.pending} onClick={() => openEditor(field)}>{t(field.addLabel ?? "添加")}</Button>
+              <div><h3>{t(field.label)}</h3><SettingSource origin={view.origins?.[field.key]} value={items} />{field.description && <p className="muted">{t(field.description)}</p>}</div>
+              <Button type="button" size="sm" disabled={action.pending || field.immutableOnEdit} onClick={() => openEditor(field)}>{t(field.addLabel ?? "添加")}</Button>
             </div>
             {items.length ? <ul className={`ui-item-list ui-bordered-list${field.rowActions?.length ? " declarative-settings-item-actions" : ""}`}>{items.map(item => {
               const itemKey = String(item[field.itemKey]);
+              const origins = view.origins?.[field.key]?.rows?.[itemKey];
               const itemTitle = String(item[field.itemTitleField] ?? itemKey);
               const { rowAction } = field;
               const availableActions = item._actions;
@@ -217,8 +248,8 @@ export function DeclarativeSettingsForm({ id, base, view, declared, refresh }: {
                         setMessage(result.message);
                       });
                     }}>{t(rowAction.label)}</Button>)}
-                    <Button type="button" size="xs" variant="outline" disabled={action.pending} onClick={() => openEditor(field, item)}>{t("编辑")}</Button>
-                    <Button type="button" size="xs" variant="ghost" disabled={action.pending} onClick={async () => {
+                    <Button type="button" size="xs" variant="outline" disabled={action.pending || field.immutableOnEdit} onClick={() => openEditor(field, item, origins)}>{t("编辑")}</Button>
+                    <Button type="button" size="xs" variant="ghost" disabled={action.pending || field.immutableOnEdit || !!origins && Object.keys(origins).length > 0} onClick={async () => {
                       if (!await confirm({ title: t("删除 {{value1}}？", { value1: itemKey }), danger: true })) return;
                       run(async () => {
                         const credential = binding(field);
@@ -256,7 +287,7 @@ export function DeclarativeSettingsForm({ id, base, view, declared, refresh }: {
       });
     }}>
       <form method="post" className="ui-stack" onChange={event => { setDirtyEditor(true); setEditorValues(formValues(editor.field.fields, event.currentTarget, editor.item, !!editor.item)); }} onSubmit={saveItem}>
-        <div className="ui-setting-list">{editor.field.fields.map(field => <Field changed={value => { setDirtyEditor(true); setEditorValues(previous => ({ ...previous, [field.key]: value })); }} key={field.key} field={field} value={editor.item?.[field.key]} editing={!!editor.item} pending={action.pending} />)}
+        <div className="ui-setting-list">{editor.field.fields.map(field => <Field origin={editor.origins?.[field.key]} changed={value => { setDirtyEditor(true); setEditorValues(previous => ({ ...previous, [field.key]: value })); }} key={field.key} field={field} value={editor.item?.[field.key]} editing={!!editor.item} pending={action.pending} />)}
         {editorCredential && matches(editorCredential.when, editorValues) && <label className="ui-setting-row">
           <span className="ui-setting-info"><span className="ui-setting-label">{t(editorCredential.inputLabel)}</span>{editorCredential.inputDescription && <small className="ui-setting-desc">{t(editorCredential.inputDescription)}</small>}</span>
           <span className="ui-setting-control"><Input type="password" data-settings-credential disabled={action.pending}
