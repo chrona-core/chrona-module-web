@@ -172,14 +172,26 @@ test("[WEB-072] [FILES-010] [FILES-011] [FILES-012] Files browses, edits and mov
       expect(calls.filter(call => call.tool === "write")).toHaveLength(writes);
       await open("Cancel editing");
       await page.getByRole("alertdialog", { name: "Discard unsaved changes?" }).getByRole("button", { name: "Discard changes" }).click();
-      if (changed.truncated) await expect(page.getByText("Only the beginning is shown. Editing is unavailable.")).toBeVisible();
+      if (changed.truncated) await expect(page.getByText("Preview only. Edit loads the full text.")).toBeVisible();
       if (changed.content === undefined) await expect(page.getByText("No text preview is available for this file.")).toBeVisible();
-      if (changed.truncated || changed.content === undefined) await expect(buttons("Edit")).toHaveCount(0);
+      if (changed.truncated) await expect(buttons("Edit")).toBeVisible();
+      if (changed.content === undefined) await expect(buttons("Edit")).toHaveCount(0);
       simulatedFile = undefined;
       await page.reload();
       await page.locator('.files-directory').getByRole('button',{name:file,exact:true}).click();
       await expect(page.getByRole("heading", { name: "Updated heading" })).toBeVisible();
     }
+
+    const long = '文'.repeat(6000) + 'tail';
+    await open('Edit');
+    await replaceText(long);
+    await open('Save');
+    await expect(page.getByText('Preview only. Edit loads the full text.')).toBeVisible();
+    await open('Edit');
+    await replaceText(updated);
+    await open('Save');
+    await expect(page.getByRole('heading', { name: 'Updated heading' })).toBeVisible();
+    expect(calls.findLast(call => call.tool === 'write')?.args).toEqual({ path: file, content: updated, expectedContent: long });
 
     const openTrash = async () => {
       await open(`More file actions for ${file}`);
